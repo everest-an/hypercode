@@ -1,4 +1,4 @@
-﻿import { copyFile, readdir, stat } from "node:fs/promises"
+import { copyFile, readdir, stat } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -195,6 +195,12 @@ const getBase = (appId: string): Configuration => {
         NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac: true,
       },
       target: ["dmg", "zip"],
+      // Release builds set HC_NOTARIZE=1 and the Apple ID/team env; local and
+      // push builds stay unsigned/not-notarized and fast.
+      notarize:
+        process.env.HC_NOTARIZE === "1"
+          ? { teamId: process.env.APPLE_TEAM_ID }
+          : false,
     },
     protocols: {
       name: "HyperCode",
