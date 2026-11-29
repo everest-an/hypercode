@@ -1,0 +1,72 @@
+name: notarize-macos
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_tag:
+        description: "Existing draft release tag (e.g. v0.1.28)"
+        required: true
+        default: "v0.1.28"
+      target_tag:
+        description: "Release tag to update (use the same tag to replace assets in place)"
+        required: true
+        default: "v0.1.28"
+
+permissions:
+  contents: read
+
+jobs:
+  notarize:
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: Download signed dmg assets
+        run: |
+          set -euo pipefail
+          mkdir -p in
+          gh release download "${{ inputs.source_tag }}" \
+            --repo AwareLiquid/HyperCode \
+            --pattern "hypercode-desktop-mac-arm64.dmg" \
+            --dir in --clobber
+          gh release download "${{ inputs.source_tag }}" \
+            --repo AwareLiquid/HyperCode \
+            --pattern "hypercode-desktop-mac-x64.dmg" \
+            --dir in --clobber
+          ls -lh in
+
+      - name: Notarize and staple both dmg files
+        run: |
+          set -euo pipefail
+          for dmg in in/hypercode-desktop-mac-arm64.dmg in/hypercode-desktop-mac-x64.dmg; do
+            echo "==== $dmg"
+            mountpoint="/tmp/hc-mnt-$(basename "$dmg" .dmg)"
+            mkdir -p "$mountpoint"
+            hdiutil attach -nobrowse -readonly -mountpoint "$mountpoint" "$dmg"
+            app=$(find "$mountpoint" -maxdepth 2 -name "*.app" -print -quit)
+            test -n "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            xcrun notarytool submit "$dmg" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_APP_SPECIFIC_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait
+            xcrun stapler staple "$dmg"
+            xcrun stapler validate "$dmg"
+            spctl --assess --type open --context context:primary-signature -vv "$dmg" || true
+            hdiutil detach "$mountpoint"
+          done
+
+      - name: Upload notarized dmg assets
+        run: |
+          set -euo pipefail
+          gh release upload "${{ inputs.target_tag }}" \
+            --repo AwareLiquid/HyperCode \
+            in/hypercode-desktop-mac-arm64.dmg \
+            in/hypercode-desktop-mac-x64.dmg \
+            --clobber
+          echo "::notice::Notarized dmgs uploaded to ${{ inputs.target_tag }}."
