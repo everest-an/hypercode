@@ -6,11 +6,12 @@ run-name: "build-desktop ${{ inputs.version || 'snapshot' }}"
 # `scripts/verify-package.ts`); the desktop package now builds with `script/build.ts` and packs with
 # `script/pack.ts` (macOS pack is intentionally unsigned and emits opencode-desktop-mac-<arch>.app.tar).
 #
-# macOS (Apple Silicon only; macOS 27 "Golden Gate" runs exclusively on Apple Silicon):
-#   build CLI -> build app -> unsigned pack -> sign inside-out with Developer ID + notarize + staple
-#   -> hypercode-desktop-mac-arm64.{dmg,zip}. Signing uses .github/release/sign-desktop-macos-hc.sh because
+# macOS (matrix: Apple Silicon + Intel): build CLI (all targets, so the x64 baseline CLI exists) -> build app
+#   for the matrix target -> unsigned pack -> sign inside-out with Developer ID + notarize + staple
+#   -> hypercode-desktop-mac-<arch>.{dmg,zip}. Signing uses .github/release/sign-desktop-macos-hc.sh because
 #   electron-builder's temporary keychain fails on macOS 26. Snapshot builds (no version) stay unsigned.
-# Windows: build -> unsigned pack -> artifact only (signing + NSIS installer is a follow-up).
+# Windows: build CLI (all targets) -> build app -> electron-builder NSIS installer (unsigned, like 0.1.x;
+#   SmartScreen shows "Run anyway"). Produces hypercode-desktop-win-x64.exe.
 on:
   workflow_dispatch:
     inputs:
@@ -36,7 +37,13 @@ env:
 
 jobs:
   build-mac:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: darwin-arm64, arch: arm64, host: macos-26 }
+          - { target: darwin-x64, arch: x64, host: macos-26-intel }
+    runs-on: ${{ matrix.host }}
     env:
       APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
       RELEASE_VERSION: ${{ inputs.version }}
@@ -60,27 +67,29 @@ jobs:
           echo "::error::Release build requested but APPLE_ID secret is missing. Add MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID."
           exit 1
 
-      - name: Build CLI (darwin-arm64)
+      # Build every CLI target: the desktop resolves the x64 CLI to the baseline package, which only exists when
+      # the full target set is built.
+      - name: Build CLI (all targets)
         working-directory: packages/cli
         run: bun run build
 
-      - name: Build desktop app (darwin-arm64)
+      - name: Build desktop app (${{ matrix.target }})
         working-directory: packages/desktop
         env:
-          OPENCODE_TARGET: darwin-arm64
+          OPENCODE_TARGET: ${{ matrix.target }}
           NODE_OPTIONS: "--max-old-space-size=4096"
           VITE_SENTRY_DSN: ${{ vars.WEB_SENTRY_DSN }}
           VITE_SENTRY_ENVIRONMENT: production
           VITE_SENTRY_RELEASE: desktop@${{ inputs.version || '0.0.0' }}
         run: bun run build
 
-      # Unsigned pack for both snapshot and release. pack.ts emits opencode-desktop-mac-arm64.app.tar to the
+      # Unsigned pack for both snapshot and release. pack.ts emits opencode-desktop-mac-<cpu>.app.tar to the
       # repo-root dist/desktop. HC_NOTARIZE is intentionally not set here, so pack never asks electron-builder
       # to sign or notarize.
-      - name: Pack unsigned (darwin-arm64)
+      - name: Pack unsigned (${{ matrix.target }})
         working-directory: packages/desktop
         env:
-          OPENCODE_TARGET: darwin-arm64
+          OPENCODE_TARGET: ${{ matrix.target }}
           OPENCODE_VERSION: ${{ inputs.version }}
         run: bun run pack
 
@@ -95,16 +104,16 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          tar_path=$(ls dist/desktop/opencode-desktop-mac-arm64.app.tar)
+          tar_path=$(ls "dist/desktop/opencode-desktop-mac-${{ matrix.arch }}.app.tar")
           bash .github/release/sign-desktop-macos-hc.sh dist/desktop "$tar_path"
 
       # Prove what actually ships carries a Developer ID signature and a stapled ticket, not just ad-hoc.
-      - name: Assert Developer ID signed and notarized
+      - name: Assert Developer ID signed and notarized (${{ matrix.arch }})
         if: env.RELEASE_VERSION != ''
         run: |
           set -euo pipefail
           tmp=$(mktemp -d)
-          ditto -x -k dist/desktop/hypercode-desktop-mac-arm64.zip "$tmp"
+          ditto -x -k "dist/desktop/hypercode-desktop-mac-${{ matrix.arch }}.zip" "$tmp"
           app=$(find "$tmp" -maxdepth 1 -name '*.app' -type d | head -n 1)
           [ -n "$app" ] || { echo "::error::no .app inside the produced zip"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$app"
@@ -113,21 +122,21 @@ jobs:
           xcrun stapler validate "$app"
           spctl --assess --type execute -vv "$app"
 
-      - name: Upload macOS release assets
+      - name: Upload macOS release assets (${{ matrix.arch }})
         if: env.RELEASE_VERSION != ''
         uses: actions/upload-artifact@v4
         with:
-          name: hypercode-desktop-macos
+          name: hypercode-desktop-macos-${{ matrix.arch }}
           path: |
-            dist/desktop/hypercode-desktop-mac-arm64.dmg
-            dist/desktop/hypercode-desktop-mac-arm64.zip
+            dist/desktop/hypercode-desktop-mac-${{ matrix.arch }}.dmg
+            dist/desktop/hypercode-desktop-mac-${{ matrix.arch }}.zip
           if-no-files-found: error
 
-      - name: Upload macOS snapshot (unsigned)
+      - name: Upload macOS snapshot (unsigned, ${{ matrix.arch }})
         if: env.RELEASE_VERSION == ''
         uses: actions/upload-artifact@v4
         with:
-          name: hypercode-desktop-macos-snapshot
+          name: hypercode-desktop-macos-snapshot-${{ matrix.arch }}
           path: dist/desktop/*.app.tar
           if-no-files-found: error
 
@@ -147,7 +156,7 @@ jobs:
       - name: Install dependencies
         run: bun install
 
-      - name: Build CLI (windows-x64)
+      - name: Build CLI (all targets)
         working-directory: packages/cli
         run: bun run build
 
@@ -158,24 +167,24 @@ jobs:
           NODE_OPTIONS: "--max-old-space-size=8192"
         run: bun run build
 
-      - name: Pack unsigned (windows-x64)
+      # Build the NSIS installer directly (config win.target=nsis). It is unsigned for now, matching the 0.1.x
+      # Windows installer: SmartScreen shows "More info -> Run anyway". Installer signing is a follow-up.
+      - name: Package Windows installer (NSIS, unsigned)
         working-directory: packages/desktop
         env:
           OPENCODE_TARGET: windows-x64
           OPENCODE_VERSION: ${{ inputs.version }}
-        run: bun run pack
+        run: bunx electron-builder --win --x64 --publish never --config electron-builder.config.ts
 
-      # Signing + the NSIS installer need the Azure Trusted Signing flow around the packed app; until that is
-      # ported, this job only publishes the unpacked app as an internal artifact.
-      - name: Upload Windows artifact
+      - name: Upload Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: hypercode-desktop-windows
-          path: dist/desktop
+          path: packages/desktop/dist/hypercode-desktop-win-x64.exe
           if-no-files-found: error
 
   draft-release:
-    needs: [build-mac]
+    needs: [build-mac, build-win]
     if: inputs.version != ''
     runs-on: ubuntu-latest
     steps:
@@ -187,7 +196,13 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: hypercode-desktop-macos
+          pattern: hypercode-desktop-macos-*
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: hypercode-desktop-windows
           path: dist
 
       - name: Create draft release
@@ -199,7 +214,7 @@ jobs:
           tag="v${VERSION#v}"
           gh release delete "$tag" --repo AwareLiquid/HyperCode --yes --cleanup-tag 2>/dev/null || true
           {
-            printf 'macOS (Apple Silicon) installers, signed with a Developer ID and notarized by Apple. Built from everest-an/hypercode@%s.\n\n' "${GITHUB_SHA:0:7}"
+            printf 'Desktop installers for Windows and macOS (Apple Silicon + Intel). macOS builds are signed with a Developer ID and notarized by Apple. Built from everest-an/hypercode@%s.\n\n' "${GITHUB_SHA:0:7}"
             cat "$GITHUB_WORKSPACE/.github/release-notes.md"
           } > notes.md
           gh release create "$tag" \
@@ -208,5 +223,8 @@ jobs:
             --title "HyperCode $tag" \
             --notes-file notes.md \
             dist/hypercode-desktop-mac-arm64.dmg \
-            dist/hypercode-desktop-mac-arm64.zip
-          echo "::notice::Draft $tag created (macOS Apple Silicon). Verify the installer, then publish it to go live."
+            dist/hypercode-desktop-mac-arm64.zip \
+            dist/hypercode-desktop-mac-x64.dmg \
+            dist/hypercode-desktop-mac-x64.zip \
+            dist/hypercode-desktop-win-x64.exe
+          echo "::notice::Draft $tag created (Windows + macOS Apple Silicon/Intel). Verify, then publish it to go live."
