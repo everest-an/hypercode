@@ -62,6 +62,11 @@ function usageFromSse(buffer: string): UsageShape | undefined {
   return found;
 }
 
+function monthStart(): Date {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
+
 export function llmProxyRoutes(store: Store): Hono {
   const app = new Hono();
 
@@ -82,6 +87,29 @@ export function llmProxyRoutes(store: Store): Hono {
     if (streaming) {
       const opts = (body.stream_options as Record<string, unknown> | undefined) ?? {};
       body.stream_options = { ...opts, include_usage: true };
+    }
+
+    // 额度校验：超出免费/套餐额度直接拦截（402 + 升级引导）
+    const quota = await store.quotaStatus(owner, monthStart());
+    if (quota.exceeded) {
+      return c.json(
+        {
+          error: {
+            code: "QUOTA_EXCEEDED",
+            message:
+              quota.reason === "tokens"
+                ? `本月 token 额度已用完（${quota.usedTokens}/${quota.limitTokens}）`
+                : `本月次数额度已用完（${quota.usedRequests}/${quota.limitRequests}）`,
+            plan: quota.plan,
+            usedRequests: quota.usedRequests,
+            limitRequests: quota.limitRequests,
+            usedTokens: quota.usedTokens,
+            limitTokens: quota.limitTokens,
+            upgradeUrl: process.env.UPGRADE_URL ?? "",
+          },
+        },
+        402,
+      );
     }
 
     const upstreamUrl = `${base}/chat/completions`;
@@ -167,6 +195,11 @@ export function llmProxyRoutes(store: Store): Hono {
         Connection: "keep-alive",
       },
     });
+  });
+
+  app.get("/quota", async (c) => {
+    const owner = (c.req.header("x-hypercode-owner") ?? process.env.LLM_DEFAULT_OWNER ?? "tenant").trim();
+    return c.json(await store.quotaStatus(owner, monthStart()));
   });
 
   app.get("/price/:model", (c) => c.json(priceOf(c.req.param("model"))));

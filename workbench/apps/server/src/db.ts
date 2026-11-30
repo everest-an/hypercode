@@ -151,6 +151,60 @@ export class Store {
       costCny: Number(row.cost ?? 0),
     };
   }
+  /** 读取额度配置（缺省为免费档） */
+  async getQuota(owner: string): Promise<{ plan: string; monthlyRequests: number; monthlyTokens: number }> {
+    const r = await this.db.query(
+      "SELECT plan, monthly_requests, monthly_tokens FROM quotas WHERE owner=$1",
+      [owner],
+    );
+    const row = r.rows[0] as Record<string, unknown> | undefined;
+    if (!row) {
+      return {
+        plan: "free",
+        monthlyRequests: Number(process.env.FREE_MONTHLY_REQUESTS ?? 200),
+        monthlyTokens: Number(process.env.FREE_MONTHLY_TOKENS ?? 500000),
+      };
+    }
+    return {
+      plan: String(row.plan ?? "free"),
+      monthlyRequests: Number(row.monthly_requests ?? 200),
+      monthlyTokens: Number(row.monthly_tokens ?? 500000),
+    };
+  }
+
+  /** 写入/更新额度（运营或支付回调调用） */
+  async setQuota(owner: string, plan: string, monthlyRequests: number, monthlyTokens: number): Promise<void> {
+    await this.db.query(
+      "INSERT INTO quotas(owner,plan,monthly_requests,monthly_tokens,period_start,updated_at) VALUES($1,$2,$3,$4,date_trunc('month', now()),now()) ON CONFLICT(owner) DO UPDATE SET plan=excluded.plan, monthly_requests=excluded.monthly_requests, monthly_tokens=excluded.monthly_tokens, updated_at=now()",
+      [owner, plan, Math.max(0, Math.trunc(monthlyRequests)), Math.max(0, Math.trunc(monthlyTokens))],
+    );
+  }
+
+  /** 本月额度状态：用量来自 model_calls，上限来自 quotas */
+  async quotaStatus(owner: string, since: Date): Promise<{
+    plan: string;
+    usedRequests: number;
+    usedTokens: number;
+    limitRequests: number;
+    limitTokens: number;
+    exceeded: boolean;
+    reason?: "requests" | "tokens";
+  }> {
+    const quota = await this.getQuota(owner);
+    const usage = await this.usageSince(owner, since);
+    const usedTokens = usage.promptTokens + usage.completionTokens;
+    const byRequests = usage.requests >= quota.monthlyRequests;
+    const byTokens = usedTokens >= quota.monthlyTokens;
+    return {
+      plan: quota.plan,
+      usedRequests: usage.requests,
+      usedTokens,
+      limitRequests: quota.monthlyRequests,
+      limitTokens: quota.monthlyTokens,
+      exceeded: byRequests || byTokens,
+      reason: byRequests ? "requests" : byTokens ? "tokens" : undefined,
+    };
+  }
 }
 
 /** Idle clients can be disconnected by a database restart; without a listener pg's `error` event crashes the process. */
@@ -184,6 +238,9 @@ export async function createStore(
   );
   await database.query(
     "CREATE INDEX IF NOT EXISTS model_calls_owner_time ON model_calls(owner, created_at DESC)",
+  );
+  await database.query(
+    "CREATE TABLE IF NOT EXISTS quotas(owner text PRIMARY KEY,plan text NOT NULL DEFAULT 'free',monthly_requests integer NOT NULL DEFAULT 200,monthly_tokens bigint NOT NULL DEFAULT 500000,period_start timestamptz NOT NULL DEFAULT date_trunc('month', now()),updated_at timestamptz NOT NULL DEFAULT now())",
   );
   return new Store(database);
 }
