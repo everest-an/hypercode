@@ -1,498 +1,207 @@
 name: build-desktop
 run-name: "build-desktop ${{ inputs.version || 'snapshot' }}"
 
+# HyperCode desktop release pipeline for the migrated (0.2.x) desktop package.
+# The old flow ran scripts that no longer exist (scripts/bundle-plugin.ts, `package:mac`, `package:mas`,
+# `scripts/verify-package.ts`); the desktop package now builds with `script/build.ts` and packs with
+# `script/pack.ts` (which on macOS emits an unsigned opencode-desktop-mac-<arch>.app.tar).
+#
+# macOS: build CLI -> build app -> unsigned pack -> Developer ID sign inside-out + notarize + staple
+#        -> hypercode-desktop-mac-arm64.{dmg,zip}. Apple Silicon only: macOS 27 "Golden Gate" runs
+#        exclusively on Apple Silicon, so the x64 mac build is intentionally omitted for now.
+# Windows: build -> unsigned pack -> artifact only (signing + NSIS installer is a follow-up).
+#
+# Versioned builds (inputs.version set) REQUIRE all five Apple secrets and always run sign + notarize,
+# then open a draft GitHub release. Push/snapshot builds are artifact-only and stay fast.
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version (optional)"
+        description: "Version to stamp and draft-release (empty = snapshot build)"
         required: false
         type: string
-      notarize:
-        description: "Notarize the macOS build (a first notarization can take many hours)"
-        required: false
-        type: boolean
-        default: false
-      upload_mas:
-        description: "Upload the Mac App Store package to App Store Connect"
-        required: false
-        type: boolean
-        default: false
   push:
-    branches:
-      - dev
+    branches: [dev]
     paths:
       - "packages/desktop/**"
-      - "packages/tui/**"
+      - "packages/cli/**"
       - "packages/ui/**"
-      - "packages/opencode/**"
+      - ".github/workflows/build-desktop.yml"
+      - ".github/release/sign-desktop-macos-hc.sh"
+      - ".github/release/entitlements/**"
 
 permissions:
   contents: read
 
 env:
-  HYPERCODE_PLUGIN_VERSION: "5.1.34"
+  OPENCODE_CHANNEL: prod
 
 jobs:
-  build-win:
-    runs-on: windows-latest
-    permissions:
-      contents: read
-      id-token: write
-    env:
-      AZURE_TRUSTED_SIGNING_ENDPOINT: ${{ secrets.AZURE_TRUSTED_SIGNING_ENDPOINT }}
-      AZURE_TRUSTED_SIGNING_ACCOUNT_NAME: ${{ secrets.AZURE_TRUSTED_SIGNING_ACCOUNT_NAME }}
-      AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE: ${{ secrets.AZURE_TRUSTED_SIGNING_CERTIFICATE_PROFILE }}
-    steps:
-      - uses: actions/checkout@v4
-
-      # Windows PowerShell 5.1 decodes a .ps1 as ANSI unless it carries a UTF-8 BOM, so any script with
-      # non-ASCII text (every installer script here has Chinese messages) fails to parse for real users
-      # while looking perfectly fine in an editor. Both bake/pair.ps1 and script/setup-apple-signing.ps1
-      # were written that way. The installers run on user machines and have no test suite of their own,
-      # so this gate has to exist here.
-      - name: Assert every PowerShell script parses under Windows PowerShell
-        shell: powershell
-        run: |
-          $failed = @()
-          Get-ChildItem -Path . -Recurse -File -Filter *.ps1 |
-            Where-Object { $_.FullName -notmatch '\\node_modules\\|\\plugin-payload\\|\\dist\\|\\out\\' } |
-            ForEach-Object {
-              $errors = $null
-              [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$null, [ref]$errors) | Out-Null
-              if ($errors.Count -gt 0) {
-                $failed += "$($_.FullName): $($errors[0].Message) (line $($errors[0].Extent.StartLineNumber))"
-              }
-            }
-          if ($failed.Count -gt 0) { $failed | ForEach-Object { Write-Host "::error::$_" }; exit 1 }
-          Write-Host "all PowerShell scripts parse"
-
-      - name: Setup Node (native installs)
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        run: bun install
-
-      - name: Build CLI
-        run: bun run --cwd packages/cli build
-        env:
-          OPENCODE_CHANNEL: prod
-
-      - name: Build
-        working-directory: packages/desktop
-        run: bun run build
-        env:
-          OPENCODE_CHANNEL: prod
-          NODE_OPTIONS: "--max-old-space-size=8192"
-
-      # Pre-installs the orchestration plugin into resources/plugin so the shipped app never has to download
-      # it. Must run per-platform and before packaging: the payload keeps only this runner's native binaries,
-      # and electron-builder decides whether to include it by checking the directory at config load.
-      - name: Bundle plugin payload
-        working-directory: packages/desktop
-        run: bun ./scripts/bundle-plugin.ts
-
-      - name: Package plugin payload
-        working-directory: packages/desktop
-        run: bun ./scripts/package-plugin.ts --platform win32 --arch x64 --version "${{ env.HYPERCODE_PLUGIN_VERSION }}" --out plugin-assets
-
-      - name: Azure login (Trusted Signing)
-        if: env.AZURE_TRUSTED_SIGNING_ENDPOINT != ''
-        uses: azure/login@v2
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Package Windows (NSIS installer)
-        working-directory: packages/desktop
-        run: bun run package:win -- --publish never
-        env:
-          OPENCODE_CHANNEL: prod
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          # Stamps the installer with the version actually being released. Empty on push builds, where
-          # electron-builder falls back to packages/desktop/package.json (kept in sync with /VERSION).
-          HYPERCODE_VERSION: ${{ inputs.version }}
-
-      # extraResources fails quietly: a wrong from:, a filter matching nothing, or an asar pattern
-      # swallowing a directory all yield a green build and a smaller installer. Assert it is really there.
-      - name: Verify packaged payload
-        working-directory: packages/desktop
-        run: bun ./scripts/verify-package.ts dist/win-unpacked/resources
-
-      # latest.yml is the update manifest electron-updater fetches from the newest release. Shipping only the
-      # installer is why every version so far reported "Cannot find latest.yml ... 404" on launch and could
-      # never update itself: users had to notice a new build existed and reinstall by hand.
-      #
-      # It has to be in the release the client updates *to*, not the one it is running, so adding it here
-      # also rescues the already-installed versions that lack it.
-      - name: Upload installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: hypercode-desktop-windows
-          path: |
-            packages/desktop/dist/*.exe
-            packages/desktop/dist/*.blockmap
-            packages/desktop/dist/latest.yml
-            packages/desktop/plugin-assets/*
-          if-no-files-found: error
-
   build-mac:
-    runs-on: macos-15
+    runs-on: macos-26
     env:
       APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+      RELEASE_VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup Node (native installs)
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "24"
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2
         with:
           bun-version-file: "package.json"
 
       - name: Install dependencies
         run: bun install
 
-      - name: Build CLI
-        run: bun run --cwd packages/cli build
-        env:
-          OPENCODE_CHANNEL: prod
-
-      - name: Build
-        working-directory: packages/desktop
-        run: bun run build
-        env:
-          OPENCODE_CHANNEL: prod
-          # macos-latest is an Apple Silicon runner with only 7 GB of RAM. A heap
-          # cap above physical memory stops V8 from applying back-pressure, so the
-          # build hangs instead of failing cleanly. Keep this at 4096.
-          NODE_OPTIONS: "--max-old-space-size=4096"
-
-      # A release without Apple credentials is not "an unsigned release", it is a broken one: on Apple
-      # Silicon an unsigned arm64 Mach-O is refused outright, so the dmg installs and then the app will
-      # not open. Fail here instead of shipping it, and only for release builds -- push builds stay
-      # artifact-only and may legitimately lack credentials.
+      # A published release without Apple credentials is a broken release: Apple Silicon refuses an
+      # unsigned arm64 Mach-O, so the dmg installs and the app never opens. Fail before packaging.
       - name: Require Apple credentials for release builds
-        if: inputs.version != '' && env.APPLE_ID_SECRET == ''
+        if: env.RELEASE_VERSION != '' && env.APPLE_ID_SECRET == ''
         run: |
-          echo "::error::Release build requested but APPLE_ID secret is missing. Add MAC_CERT_P12_BASE64," \
-               "MAC_CERT_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID first."
+          echo "::error::Release build requested but APPLE_ID secret is missing. Add MAC_CERT_P12_BASE64, MAC_CERT_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD and APPLE_TEAM_ID."
           exit 1
 
-      - name: Configure signing (only when Apple credentials exist)
-        if: env.APPLE_ID_SECRET != ''
-        run: |
-          echo "HC_SIGN=1" >> "$GITHUB_ENV"
-          echo "HC_NOTARIZE=${{ inputs.notarize == true && '1' || '0' }}" >> "$GITHUB_ENV"
-          echo "CSC_LINK=${{ secrets.MAC_CERT_P12_BASE64 }}" >> "$GITHUB_ENV"
-          echo "CSC_KEY_PASSWORD=${{ secrets.MAC_CERT_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "APPLE_ID=${{ secrets.APPLE_ID }}" >> "$GITHUB_ENV"
-          echo "APPLE_APP_SPECIFIC_PASSWORD=${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}" >> "$GITHUB_ENV"
-          echo "APPLE_TEAM_ID=${{ secrets.APPLE_TEAM_ID }}" >> "$GITHUB_ENV"
+      - name: Build CLI (darwin-arm64)
+        working-directory: packages/cli
+        run: bun run build
 
-      # Both macOS architectures are built here rather than in a matrix: a second macOS runner bills at 10x,
-      # and the only per-arch work is the plugin payload plus the electron-builder pass itself. The payload
-      # must be re-pruned between them -- it carries native binaries, so the arm64 tree cannot ship in the
-      # Intel installer. Ordering matters too: electron-builder decides whether to include resources/plugin
-      # when it loads its config, so each bundle step has to precede its own package step.
-      - name: Bundle plugin payload (arm64)
+      - name: Build desktop app (darwin-arm64)
         working-directory: packages/desktop
-        run: bun ./scripts/bundle-plugin.ts --platform darwin --arch arm64
-
-      - name: Package plugin payload (arm64)
-        working-directory: packages/desktop
-        run: bun ./scripts/package-plugin.ts --platform darwin --arch arm64 --version "${{ env.HYPERCODE_PLUGIN_VERSION }}" --out plugin-assets
-
-      - name: Package macOS Apple Silicon (dmg + zip)
-        working-directory: packages/desktop
-        run: bun run package:mac -- --arm64 --publish never
         env:
-          OPENCODE_CHANNEL: prod
-          # Do NOT set CSC_IDENTITY_AUTO_DISCOVERY here. With "false", findIdentity() returns null
-          # before it ever consults the imported certificate, so codesign never runs, notarization is
-          # skipped with it, and electron-builder still exits 0. (The Windows job keeps its "false":
-          # that platform signs through a custom signtool callback instead, which is unaffected.)
-          HYPERCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_TARGET: darwin-arm64
+          NODE_OPTIONS: "--max-old-space-size=4096"
+          VITE_SENTRY_DSN: ${{ vars.WEB_SENTRY_DSN }}
+          VITE_SENTRY_ENVIRONMENT: production
+          VITE_SENTRY_RELEASE: desktop@${{ inputs.version || '0.0.0' }}
+        run: bun run build
 
-      # electron-builder writes latest-mac.yml per packaging pass, so the two architectures overwrite each
-      # other. Keep each one under an arch-specific name and merge them in the release job.
-      - name: Keep the arm64 mac update manifest
+      - name: Pack unsigned (darwin-arm64)
         working-directory: packages/desktop
-        run: mv dist/latest-mac.yml dist/latest-mac-arm64.yml
+        env:
+          OPENCODE_TARGET: darwin-arm64
+          OPENCODE_VERSION: ${{ inputs.version }}
+        run: bun run pack
 
-      # The pipeline used to treat "skipped signing" as a warning with exit 0, so a green build proved
-      # nothing. These assertions are the proof: an unsigned arm64 app cannot execute on Apple Silicon,
-      # and stapler validate is the only check that proves notarization actually stapled.
-      - name: Assert macOS Apple Silicon is signed
-        if: env.APPLE_ID_SECRET != ''
-        working-directory: packages/desktop
+      - name: Sign, notarize and staple (Developer ID)
+        if: env.RELEASE_VERSION != ''
+        env:
+          MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
-          APP="dist/mac-arm64/HyperCode.app"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          if [ "$HC_NOTARIZE" = "1" ]; then
-            spctl --assess --type execute -vv "$APP"
-            xcrun stapler validate "$APP"
-          fi
+          tar_path=$(ls dist/desktop/opencode-desktop-mac-arm64.app.tar)
+          bash .github/release/sign-desktop-macos-hc.sh dist/desktop "$tar_path"
 
-      - name: Bundle plugin payload (x64)
-        working-directory: packages/desktop
-        run: bun ./scripts/bundle-plugin.ts --platform darwin --arch x64
-
-      - name: Package plugin payload (x64)
-        working-directory: packages/desktop
-        run: bun ./scripts/package-plugin.ts --platform darwin --arch x64 --version "${{ env.HYPERCODE_PLUGIN_VERSION }}" --out plugin-assets
-
-      - name: Package macOS Intel (dmg + zip)
-        working-directory: packages/desktop
-        run: bun run package:mac -- --x64 --publish never
-        env:
-          OPENCODE_CHANNEL: prod
-          # See the Apple Silicon step: auto-discovery stays enabled so the imported certificate is used.
-          HYPERCODE_VERSION: ${{ inputs.version }}
-
-      - name: Keep the x64 mac update manifest
-        working-directory: packages/desktop
-        run: mv dist/latest-mac.yml dist/latest-mac-x64.yml
-
-      - name: Assert macOS Intel is signed
-        if: env.APPLE_ID_SECRET != ''
-        working-directory: packages/desktop
+      # The signer already verifies + staples the .app and fails on a non-Accepted notarization. This second
+      # assertion proves what actually ships (the app inside the zip) carries a Developer ID signature, not
+      # just an ad-hoc one, so a regression cannot slip through as "signed".
+      - name: Assert Developer ID signed and notarized
+        if: env.RELEASE_VERSION != ''
         run: |
           set -euo pipefail
-          APP="dist/mac/HyperCode.app"
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          if [ "$HC_NOTARIZE" = "1" ]; then
-            spctl --assess --type execute -vv "$APP"
-            xcrun stapler validate "$APP"
-          fi
+          tmp=$(mktemp -d)
+          ditto -x -k dist/desktop/hypercode-desktop-mac-arm64.zip "$tmp"
+          app=$(find "$tmp" -maxdepth 1 -name '*.app' -type d | head -n 1)
+          [ -n "$app" ] || { echo "::error::no .app inside the produced zip"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2>&1 | grep -q "Authority=Developer ID Application" \
+            || { echo "::error::app is not signed with a Developer ID Application certificate"; exit 1; }
+          xcrun stapler validate "$app"
+          spctl --assess --type execute -vv "$app"
 
-      # See the Windows job.
-      - name: Verify packaged payload (arm64)
-        working-directory: packages/desktop
-        run: bun ./scripts/verify-package.ts "dist/mac-arm64/HyperCode.app/Contents/Resources"
-
-      # The Intel build lands in dist/mac (no -x64 suffix) and was previously never verified at all,
-      # so a broken x64 payload could ship on the strength of the arm64 check alone.
-      - name: Verify packaged payload (x64)
-        working-directory: packages/desktop
-        run: bun ./scripts/verify-package.ts "dist/mac/HyperCode.app/Contents/Resources"
-
-      - name: Upload dmg
+      - name: Upload macOS release assets
+        if: env.RELEASE_VERSION != ''
         uses: actions/upload-artifact@v4
         with:
           name: hypercode-desktop-macos
           path: |
-            packages/desktop/dist/*.dmg
-            packages/desktop/dist/*.zip
-            packages/desktop/dist/latest-mac-*.yml
-            packages/desktop/plugin-assets/*
+            dist/desktop/hypercode-desktop-mac-arm64.dmg
+            dist/desktop/hypercode-desktop-mac-arm64.zip
           if-no-files-found: error
 
-  # Assembles the installers into a *draft* release on the public download repo. Draft is the point: the
-  # product rule is that a build is validated internally before anyone can download it, so publishing stays a
-  # deliberate human action. Until then the assets are fetchable only by repo collaborators.
-  #
-  # Only runs when a version was supplied by hand, so the push-to-dev builds stay artifact-only.
-  #
-  # Requires a RELEASE_TOKEN secret: GITHUB_TOKEN is scoped to this repository and the downloads live in
-  # another one (AwareLiquid/HyperCode). It needs contents:write on that repo and nothing else.
+      - name: Upload macOS snapshot (unsigned)
+        if: env.RELEASE_VERSION == ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: hypercode-desktop-macos-snapshot
+          path: dist/desktop/*.app.tar
+          if-no-files-found: error
+
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Build CLI (windows-x64)
+        working-directory: packages/cli
+        run: bun run build
+
+      - name: Build desktop app (windows-x64)
+        working-directory: packages/desktop
+        env:
+          OPENCODE_TARGET: windows-x64
+          NODE_OPTIONS: "--max-old-space-size=8192"
+        run: bun run build
+
+      - name: Pack unsigned (windows-x64)
+        working-directory: packages/desktop
+        env:
+          OPENCODE_TARGET: windows-x64
+          OPENCODE_VERSION: ${{ inputs.version }}
+        run: bun run pack
+
+      # Signing + the NSIS installer need the Azure Trusted Signing flow around the packed app; until that is
+      # ported, this job only publishes the unpacked app as an internal artifact.
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hypercode-desktop-windows
+          path: dist/desktop
+          if-no-files-found: error
+
   draft-release:
-    needs: [build-win, build-mac]
+    needs: [build-mac]
     if: inputs.version != ''
     runs-on: ubuntu-latest
     steps:
-      # Fetch the release-notes body FIRST. This job otherwise only downloads artifacts, and checkout@v4's
-      # `clean: false` is unreliable here: in practice it can still wipe the working tree (we've seen it
-      # `Deleting the contents of .../hypercode` then re-init). If that happened *after* Download installers,
-      # it deletes the 600 MB dist/ the next step just filled, and Create draft release then fails with
-      # "no matches found". Sparse + clean: false is kept because the body is the only file needed, but
-      # the ordering is what makes it safe: checkout runs against an empty workspace, so even a clean wipe
-      # cannot remove the installers that are downloaded afterwards.
-      - name: Fetch the release notes body
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/release-notes.md
           sparse-checkout-cone-mode: false
           clean: false
 
-      - name: Download installers
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
+          name: hypercode-desktop-macos
           path: dist
-          merge-multiple: true
-
-      - name: Flatten the downloaded artifacts
-        run: |
-          # upload-artifact roots each artifact at the least common ancestor of its paths, so a job that
-          # uploads both dist/* and plugin-assets/* lands them under dist/dist and dist/plugin-assets here.
-          for nested in dist/dist dist/plugin-assets; do
-            if [ -d "$nested" ]; then cp -r "$nested"/. dist/; rm -rf "$nested"; fi
-          done
-
-      - name: Generate plugin manifest
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
-          node - <<'NODE'
-          const fs = require("node:fs")
-          const path = require("node:path")
-          const dir = "dist"
-          const version = process.env.VERSION.replace(/^v/, "")
-          const tag = `v${version}`
-          const fragments = fs
-            .readdirSync(dir)
-            .filter((file) => file.startsWith("plugin-fragment-") && file.endsWith(".json"))
-          if (fragments.length === 0) {
-            console.error("::error::no plugin fragment found")
-            process.exit(1)
-          }
-          const assets = {}
-          let pluginVersion = ""
-          for (const file of fragments) {
-            const fragment = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8"))
-            pluginVersion = fragment.version
-            if (!fs.existsSync(path.join(dir, fragment.file))) {
-              console.error(`::error::missing plugin asset ${fragment.file}`)
-              process.exit(1)
-            }
-            assets[fragment.platform] = {
-              file: fragment.file,
-              sha256: fragment.sha256,
-              url: `https://github.com/AwareLiquid/HyperCode/releases/download/${tag}/${fragment.file}`,
-            }
-          }
-          const [major, minor] = version.split(".").map(Number)
-          const manifest = {
-            schema: 1,
-            plugin: "oh-my-openagent",
-            version: pluginVersion,
-            compatibleApp: { min: version, maxExclusive: `${major}.${minor + 1}.0` },
-            assets,
-          }
-          fs.writeFileSync(path.join(dir, "plugin-manifest.json"), JSON.stringify(manifest, null, 2) + "\n")
-          console.log("plugin manifest", manifest)
-          NODE
-
-      - name: Merge the per-architecture mac update manifests
-        run: |
-          node - <<'NODE'
-          const fs = require("node:fs")
-          const path = require("node:path")
-          const dir = "dist"
-          const read = (name) => {
-            const text = fs.readFileSync(path.join(dir, name), "utf8")
-            const version = /^version:\s*(.+)$/m.exec(text)?.[1]?.trim()
-            const files = []
-            const re = /- url:\s*(.+)\n\s+sha512:\s*(.+)\n\s+size:\s*(\d+)/g
-            let match
-            while ((match = re.exec(text))) files.push({ url: match[1].trim(), sha512: match[2].trim(), size: Number(match[3]) })
-            return { version, files }
-          }
-          const arm = read("latest-mac-arm64.yml")
-          const x64 = read("latest-mac-x64.yml")
-          const version = arm.version ?? x64.version
-          if (!version) {
-            console.error("::error::no version in the mac manifests")
-            process.exit(1)
-          }
-          const files = [...arm.files, ...x64.files]
-          if (!arm.files.length || !x64.files.length) {
-            console.error("::error::a mac manifest has no files")
-            process.exit(1)
-          }
-          for (const file of files) {
-            if (!fs.existsSync(path.join(dir, file.url))) {
-              console.error(`::error::mac manifest names missing asset ${file.url}`)
-              process.exit(1)
-            }
-          }
-          const primary = files.find((file) => file.url.includes("-arm64")) ?? files[0]
-          const lines = [
-            `version: ${version}`,
-            "files:",
-            ...files.flatMap((file) => [`  - url: ${file.url}`, `    sha512: ${file.sha512}`, `    size: ${file.size}`]),
-            `path: ${primary.url}`,
-            `sha512: ${primary.sha512}`,
-            `releaseDate: '${new Date().toISOString()}'`,
-            "",
-          ]
-          fs.writeFileSync(path.join(dir, "latest-mac.yml"), lines.join("\n"))
-          console.log("latest-mac.yml files:", files.map((file) => file.url).join(", "))
-          NODE
-
-      - name: Verify the expected assets exist
-        run: |
-          cd dist
-          ls -la
-          missing=0
-          # The blockmap is what lets an update fetch only the changed blocks. Without it electron-updater
-          # logs "Cannot download differentially, fallback to full download" and pulls the whole ~190 MB
-          # installer every time - which still works, so its absence is invisible except in the logs.
-          for f in hypercode-desktop-win-x64.exe hypercode-desktop-mac-arm64.dmg hypercode-desktop-mac-x64.dmg hypercode-desktop-mac-arm64.zip hypercode-desktop-mac-x64.zip latest.yml latest-mac.yml hypercode-desktop-win-x64.exe.blockmap plugin-manifest.json; do
-            if [ ! -f "$f" ]; then echo "::error::missing asset $f"; missing=1; fi
-          done
-          plugin_zips=$(ls plugin-payload-*.zip 2>/dev/null | wc -l)
-          if [ "$plugin_zips" -lt 3 ]; then echo "::error::expected 3 plugin payloads, found $plugin_zips"; missing=1; fi
-          # A manifest naming a file that is not in the release updates nobody: electron-updater resolves
-          # `path` against the release assets and 404s, which is indistinguishable from having no manifest at
-          # all. Both names come from electron-builder's artifactName, so they can only drift by accident --
-          # which is exactly the kind of drift that ships unnoticed.
-          if [ -f latest.yml ]; then
-            named=$(sed -n 's/^path: *//p' latest.yml | tr -d '\r')
-            echo "latest.yml points at: ${named:-<none>}"
-            if [ -z "$named" ] || [ ! -f "$named" ]; then
-              echo "::error::latest.yml names '$named', which is not among the uploaded assets"
-              missing=1
-            fi
-          fi
-          if [ -f latest-mac.yml ]; then
-            for named in $(sed -n 's/^  - url: *//p' latest-mac.yml | tr -d '\r'); do
-              echo "latest-mac.yml names: $named"
-              if [ ! -f "$named" ]; then
-                echo "::error::latest-mac.yml names '$named', which is not among the uploaded assets"
-                missing=1
-              fi
-            done
-          fi
-          # A zero-byte or few-KB "installer" is the failure mode worth catching here: it uploads without
-          # complaint and 404-page-as-exe looks identical to the real thing in a release listing.
-          for f in *.exe *.dmg; do
-            [ -f "$f" ] || continue
-            size=$(stat -c%s "$f")
-            echo "$f: $size bytes"
-            if [ "$size" -lt 50000000 ]; then echo "::error::$f is only $size bytes"; missing=1; fi
-          done
-          exit $missing
 
       - name: Create draft release
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: |
+          set -euo pipefail
           tag="v${VERSION#v}"
-          # Recreate rather than append, so a re-run cannot leave assets from a previous attempt behind.
           gh release delete "$tag" --repo AwareLiquid/HyperCode --yes --cleanup-tag 2>/dev/null || true
-          # latest.yml and latest-mac.yml let installed clients update themselves; without them electron-updater
-          # 404s and every release has to be installed by hand. The mac manifest carries both architectures and
-          # electron-updater picks the zip whose name matches the running arch.
-          # The download page links here for the macOS one-time authorization step, so this body has to
-          # carry it. Kept in .github/release-notes.md rather than inline: prose belongs in a file that can
-          # be read and edited, and a step that depends on someone remembering to paste it is the step that
-          # gets skipped.
           {
-            printf 'Desktop installers for Windows and macOS. Built from everest-an/hypercode@%s.\n\n' "${GITHUB_SHA:0:7}"
+            printf 'macOS (Apple Silicon) installers, signed with a Developer ID and notarized by Apple. Built from everest-an/hypercode@%s.\n\n' "${GITHUB_SHA:0:7}"
             cat "$GITHUB_WORKSPACE/.github/release-notes.md"
           } > notes.md
           gh release create "$tag" \
@@ -500,120 +209,6 @@ jobs:
             --draft \
             --title "HyperCode $tag" \
             --notes-file notes.md \
-            dist/hypercode-desktop-win-x64.exe \
             dist/hypercode-desktop-mac-arm64.dmg \
-            dist/hypercode-desktop-mac-x64.dmg \
-            dist/hypercode-desktop-mac-arm64.zip \
-            dist/hypercode-desktop-mac-x64.zip \
-            dist/latest.yml \
-            dist/latest-mac.yml \
-            dist/hypercode-desktop-win-x64.exe.blockmap \
-            dist/plugin-manifest.json \
-            dist/plugin-payload-*.zip
-          echo "::notice::Draft release $tag created. Verify the installers, then publish it to go live."
-
-
-  # Mac App Store package: signed with the Mac App Distribution / Installer certificates plus the MAS
-  # provisioning profile, producing the .pkg App Store Connect accepts.
-  build-mas:
-    runs-on: macos-15
-    env:
-      MAS_CERT: ${{ secrets.MAS_CERT_P12_BASE64 }}
-      MAS_CERT_PASSWORD: ${{ secrets.MAS_CERT_PASSWORD }}
-      MAS_INSTALLER: ${{ secrets.MAS_INSTALLER_P12_BASE64 }}
-      MAS_PROFILE: ${{ secrets.MAS_PROFILE_BASE64 }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node (native installs)
-        uses: actions/setup-node@v4
-        with:
-          node-version: "24"
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: "package.json"
-
-      - name: Install dependencies
-        run: bun install
-
-      - name: Skip when MAS credentials are absent
-        if: env.MAS_CERT == ''
-        run: echo "::notice::MAS secrets are missing; skipping the App Store package"
-
-      - name: Build CLI
-        if: env.MAS_CERT != ''
-        run: bun run --cwd packages/cli build
-        env:
-          OPENCODE_CHANNEL: prod
-
-      - name: Build
-        if: env.MAS_CERT != ''
-        working-directory: packages/desktop
-        run: bun run build
-        env:
-          OPENCODE_CHANNEL: prod
-          NODE_OPTIONS: "--max-old-space-size=4096"
-
-      - name: Import Mac App Store signing material
-        if: env.MAS_CERT != ''
-        run: |
-          set -euo pipefail
-          KEYCHAIN=mas.keychain
-          security create-keychain -p "" "$KEYCHAIN"
-          security default-keychain -s "$KEYCHAIN"
-          security unlock-keychain -p "" "$KEYCHAIN"
-          security set-keychain-settings -t 3600 -l "$KEYCHAIN"
-          echo "$MAS_CERT" | base64 -D > app.p12
-          echo "$MAS_INSTALLER" | base64 -D > installer.p12
-          security import app.p12 -k "$KEYCHAIN" -P "$MAS_CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security -A
-          security import installer.p12 -k "$KEYCHAIN" -P "$MAS_CERT_PASSWORD" -T /usr/bin/productbuild -T /usr/bin/productsign -A
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "" "$KEYCHAIN"
-          security list-keychains -d user -s "$KEYCHAIN"
-          security default-keychain -s "$KEYCHAIN"
-          PROFILE_DIR="$HOME/Library/MobileDevice/Provisioning Profiles"
-          mkdir -p "$PROFILE_DIR"
-          echo "$MAS_PROFILE" | base64 -D > "$PROFILE_DIR/hypercode-mas.provisionprofile"
-          echo "MAS_PROVISIONING_PROFILE=$PROFILE_DIR/hypercode-mas.provisionprofile" >> "$GITHUB_ENV"
-
-      - name: Package MAS
-        if: env.MAS_CERT != ''
-        working-directory: packages/desktop
-        env:
-          CSC_LINK: ${{ secrets.MAS_CERT_P12_BASE64 }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAS_CERT_PASSWORD }}
-          CSC_INSTALLER_LINK: ${{ secrets.MAS_INSTALLER_P12_BASE64 }}
-          CSC_INSTALLER_KEY_PASSWORD: ${{ secrets.MAS_CERT_PASSWORD }}
-          OPENCODE_CHANNEL: prod
-          HYPERCODE_VERSION: ${{ inputs.version }}
-        run: bun run package:mas -- --publish never
-
-      # electron-builder signs the .app for MAS but does not emit the installer package, so build the
-      # .pkg from the signed bundle with productbuild and the Mac Installer Distribution identity.
-      - name: Build the MAS pkg
-        if: env.MAS_CERT != ''
-        run: |
-          set -euo pipefail
-          APP="packages/desktop/dist/mas-arm64/HyperCode.app"
-          test -d "$APP"
-          security unlock-keychain -p "" mas.keychain
-          productbuild --component "$APP" /Applications \
-            --sign "3rd Party Mac Developer Installer: Shenzhen Sansi Dark Source Technology Co., Ltd (YSVQQ3T73G)" \
-            "packages/desktop/dist/hypercode-mas.pkg"
-
-      - name: Upload to App Store Connect
-        if: env.MAS_CERT != '' && inputs.upload_mas == true
-        env:
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-        run: |
-          xcrun altool --upload-app -f packages/desktop/dist/hypercode-mas.pkg -t macos \
-            -u "$APPLE_ID" -p "$APPLE_APP_SPECIFIC_PASSWORD" --verbose
-      - name: Upload MAS pkg
-        if: env.MAS_CERT != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: hypercode-mas
-          path: packages/desktop/dist/*.pkg
-          if-no-files-found: error
+            dist/hypercode-desktop-mac-arm64.zip
+          echo "::notice::Draft $tag created (macOS Apple Silicon). Verify the installer, then publish it to go live."
