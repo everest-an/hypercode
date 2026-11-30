@@ -86,6 +86,7 @@ jobs:
 
       - name: Sign, notarize and staple (Developer ID)
         if: env.RELEASE_VERSION != ''
+        timeout-minutes: 30
         env:
           MAC_CERT_P12_BASE64: ${{ secrets.MAC_CERT_P12_BASE64 }}
           MAC_CERT_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
