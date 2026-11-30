@@ -36,9 +36,22 @@ security create-keychain -p "$keychain_password" "$keychain"
 security unlock-keychain -p "$keychain_password" "$keychain"
 security set-keychain-settings -t 3600 -u "$keychain"
 p12=$(mktemp)
-# Decode exactly like electron-builder does. BSD `base64 -D` produced an unusable file here.
-node -e 'process.stdout.write(Buffer.from(process.env.MAC_CERT_P12_BASE64 || "", "base64"))' > "$p12"
-security import "$p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign -A
+# CSC_LINK-style secrets may be a data URL (data:...;base64,...) or plain base64. Strip an optional
+# "base64," prefix and whitespace, then decode. Log size + DER magic so a bad value is diagnosable.
+node -e '
+const fs = require("fs");
+let v = process.env.MAC_CERT_P12_BASE64 || "";
+const i = v.indexOf("base64,");
+if (i >= 0) v = v.slice(i + "base64,".length);
+v = v.replace(/\s+/g, "");
+const b = Buffer.from(v, "base64");
+process.stderr.write(`p12 bytes=${b.length} magic=${b.subarray(0, 4).toString("hex")}\n`);
+fs.writeFileSync(process.argv[1], b);
+' "$p12"
+if ! security import "$p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign -A; then
+  echo "p12 file type: $(file -b "$p12")"
+  die "security import failed for the decoded MAC_CERT_P12_BASE64"
+fi
 rm -f "$p12"
 security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 security default-keychain -s "$keychain"
