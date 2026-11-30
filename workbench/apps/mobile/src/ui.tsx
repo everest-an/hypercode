@@ -16,18 +16,18 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 export const colors = {
-  canvas: "#FCFCFC",
-  card: "#FFFFFF",
-  text: "#11191C",
-  muted: "#697176",
-  line: "#EEEEF0",
-  blue: "#C8E7FF",
-  blueDark: "#1473C8",
-  sky: "#EDF7FD",
-  green: "#E3F3E8",
-  lavender: "#F0EEFA",
-  orange: "#FDF0DF",
-  danger: "#AA4A45",
+  canvas: "#000000",
+  card: "#0E0F11",
+  text: "#F4F6F8",
+  muted: "#8B939B",
+  line: "#1E2024",
+  blue: "#10222F",
+  blueDark: "#63B3ED",
+  sky: "#0D161C",
+  green: "#10231A",
+  lavender: "#171523",
+  orange: "#241A10",
+  danger: "#E5736B",
 };
 export const s = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center" },
@@ -60,7 +60,7 @@ export const s = StyleSheet.create({
     paddingVertical: 12,
     color: colors.text,
     fontSize: 16,
-    backgroundColor: "#FFF",
+    backgroundColor: colors.card,
     minHeight: 45,
   },
   field: { gap: 7, marginBottom: 16 },
@@ -75,7 +75,7 @@ export const s = StyleSheet.create({
     borderRadius: 24,
   },
   primary: { backgroundColor: colors.blue },
-  secondary: { backgroundColor: "#F1F2F3" },
+  secondary: { backgroundColor: "#16181C" },
   buttonText: { fontSize: 14, fontWeight: "600" },
   chip: {
     paddingHorizontal: 10,
@@ -93,7 +93,7 @@ export const s = StyleSheet.create({
     alignItems: "center",
     backgroundColor: colors.sky,
   },
-  error: { padding: 16, borderRadius: 14, backgroundColor: "#FBEFED", marginVertical: 10, gap: 4 },
+  error: { padding: 16, borderRadius: 14, backgroundColor: "#2A1512", marginVertical: 10, gap: 4 },
   modalShade: {
     flex: 1,
     backgroundColor: "rgba(35,48,44,0.25)",
@@ -179,7 +179,7 @@ export function IconButton({
           alignItems: "center",
           justifyContent: "center",
           borderRadius: 22,
-          backgroundColor: pressed ? colors.line : "#FFFFFF",
+          backgroundColor: pressed ? colors.line : colors.card,
         },
       ]}
     >
@@ -333,12 +333,12 @@ export function CheckRow({
           borderRadius: 5,
           borderWidth: 1,
           borderColor: checked ? colors.text : colors.line,
-          backgroundColor: checked ? colors.text : "#FFF",
+          backgroundColor: checked ? colors.text : "#16181C",
           alignItems: "center",
           justifyContent: "center",
         }}
       >
-        {checked && <Check size={13} color="#FFF" />}
+        {checked && <Check size={13} color="#0B0B0D" />}
       </View>
       <Text style={[s.text, { flex: 1 }]}>{label}</Text>
     </Pressable>
@@ -399,7 +399,7 @@ export function LinkRow({
     </Pressable>
   );
 }
-/** HyperCode's original capybara, shared by every assistant surface. */
+/** HyperCode 品牌标记，用于所有助手界面。 */
 export function Mascot({
   size = 42,
   variant = "sky",
@@ -408,12 +408,12 @@ export function Mascot({
   variant?: "sky" | "sand" | "lilac";
 }) {
   const palette = {
-    sky: "#ECF5FA",
-    sand: "#FAF0DF",
-    lilac: "#F1ECF9",
+    sky: "#0D161C",
+    sand: "#1A140C",
+    lilac: "#141026",
   }[variant];
   return (
-    <View accessibilityLabel="HyperCode capybara" style={{ width: size, height: size }}>
+    <View accessibilityLabel="HyperCode" style={{ width: size, height: size }}>
       <View
         style={{
           position: "absolute",
@@ -426,7 +426,7 @@ export function Mascot({
         }}
       />
       <Image
-        source={require("../assets/capybara.png")}
+        source={require("../assets/icon.png")}
         resizeMode="contain"
         style={{ width: size, height: size }}
         accessible={false}

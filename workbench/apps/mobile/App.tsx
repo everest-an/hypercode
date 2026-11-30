@@ -539,15 +539,15 @@ function WorkspaceShell({
                 width: "100%",
                 maxWidth: 370,
                 padding: 5,
-                backgroundColor: "#FFF",
+                backgroundColor: "#0E0F11",
                 borderRadius: 40,
-                shadowColor: "#132631",
+                shadowColor: "#000000",
                 shadowOffset: { width: 0, height: 2 },
                 shadowOpacity: 0.07,
                 shadowRadius: 18,
                 elevation: 3,
                 borderWidth: 1,
-                borderColor: "#F8F8F8",
+                borderColor: "#1E2024",
               }}
             >
               {nav.map((item) => {
@@ -564,7 +564,7 @@ function WorkspaceShell({
                       height: 47,
                       alignItems: "center",
                       justifyContent: "center",
-                      backgroundColor: active ? "#F0F1F2" : "transparent",
+                      backgroundColor: active ? "#1D2025" : "transparent",
                       borderRadius: 28,
                     }}
                   >

@@ -151,7 +151,7 @@ export function TodayScreen() {
                   left: -19,
                   padding: 11,
                   gap: 7,
-                  backgroundColor: "#FFF",
+                  backgroundColor: "#0E0F11",
                   borderRadius: 13,
                   transform: [{ rotate: "-7deg" }],
                 },
@@ -169,7 +169,7 @@ export function TodayScreen() {
                   right: -8,
                   padding: 12,
                   gap: 8,
-                  backgroundColor: "#FFF",
+                  backgroundColor: "#0E0F11",
                   borderRadius: 13,
                   transform: [{ rotate: "5deg" }],
                 },
@@ -318,7 +318,7 @@ export function TodayScreen() {
         </Card>
       </View>
       <View style={{ flexDirection: wide ? "row" : "column", gap: 22 }}>
-        <Card style={{ flex: 1, backgroundColor: "#F0F0E7" }}>
+        <Card style={{ flex: 1, backgroundColor: "#16181C" }}>
           <SectionHeading title="A hand with the little things" />
           <Text style={[s.muted, { marginBottom: 15 }]}>
             Start with a thought. We’ll take it from there.
@@ -476,7 +476,7 @@ export function MailScreen() {
               gap: 9,
               flex: 1,
               minWidth: 200,
-              backgroundColor: "#FFF",
+              backgroundColor: "#0E0F11",
               borderWidth: 1,
               borderColor: colors.line,
               borderRadius: 12,
@@ -997,7 +997,7 @@ export function FilesScreen() {
                     width: 93,
                     height: 121,
                     borderRadius: 5,
-                    backgroundColor: "#FFF",
+                    backgroundColor: "#0E0F11",
                     padding: 14,
                     transform: [{ rotate: "-4deg" }],
                     borderWidth: 1,
@@ -1266,7 +1266,7 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                   : "Connected"
                 : "Available integrations"}
             </Text>
-            <View style={{ paddingHorizontal: 16, borderRadius: 23, backgroundColor: "#F3F4F5" }}>
+            <View style={{ paddingHorizontal: 16, borderRadius: 23, backgroundColor: "#1A1D21" }}>
               {group.map((row, index) => (
                 <Pressable
                   key={row.id}
@@ -1290,7 +1290,7 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                       width: 29,
                       height: 29,
                       borderRadius: 7,
-                      backgroundColor: "#FFF",
+                      backgroundColor: "#0E0F11",
                       alignItems: "center",
                       justifyContent: "center",
                     }}

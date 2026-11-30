@@ -20,7 +20,7 @@ export function PairPhoneCard() {
   return (
     <>
       <SectionHeading title="Phone" />
-      <Card style={{ paddingVertical: 3, backgroundColor: "#F4F5F6" }}>
+      <Card style={{ paddingVertical: 3, backgroundColor: "#16181C" }}>
         <LinkRow
           icon={Smartphone}
           title="Connect your phone"
@@ -92,7 +92,7 @@ export function PairPhoneSheet({ onClose }: { onClose: () => void }) {
               width: 232,
               height: 232,
               borderRadius: 18,
-              backgroundColor: "#FFF",
+              backgroundColor: "#0E0F11",
               alignItems: "center",
               justifyContent: "center",
             }}
@@ -197,7 +197,7 @@ function Qr(props: { value: string }) {
       accessible
       accessibilityRole="image"
       accessibilityLabel="Pairing QR code"
-      style={{ width: 232, height: 232, backgroundColor: "#FFF", padding: 10, borderRadius: 18 }}
+      style={{ width: 232, height: 232, backgroundColor: "#0E0F11", padding: 10, borderRadius: 18 }}
     >
       <SvgXml xml={xml} width="100%" height="100%" />
     </View>
