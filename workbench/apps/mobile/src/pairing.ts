@@ -38,7 +38,8 @@ export function pairingLink(url: string, code: string, alternates: string[] = []
 
 /**
  * Accepts what a person types into the address field: a bare host, a host with a port, or a
- * full origin. Paths and credentials are dropped because every API route starts at the origin.
+ * full base URL: origin plus an optional path prefix (self-hosted gateways may mount a
+ * workspace under /t/<slug>). Credentials are rejected, trailing slashes are trimmed.
  */
 export function normalizeServerUrl(input: string): string | undefined {
   const value = input.trim();
@@ -52,7 +53,8 @@ function attempt(value: string) {
     if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
     if (url.username || url.password) return undefined;
     if (!url.hostname) return undefined;
-    return url.origin;
+    const path = url.pathname.replace(/\/+$/, "");
+    return path ? `${url.origin}${path}` : url.origin;
   } catch {
     return undefined;
   }

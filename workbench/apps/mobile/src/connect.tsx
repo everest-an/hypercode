@@ -73,6 +73,42 @@ export function ConnectScreen(props: {
     }
   };
 
+  /** 自助开通：调网关的 /provision/signup，拿到 slug + accessKey 后直接进入工作区 */
+  const createWorkspace = async () => {
+    const base = normalizeServerUrl(url) ?? suggestedApiUrl;
+    if (!base) {
+      setError("Enter the workspace address first, for example acme.cloud.awareliquid.ai.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`${base}/provision/signup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "" }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        slug?: string;
+        accessKey?: string;
+        error?: string;
+      };
+      if (!response.ok || !data.slug || !data.accessKey) {
+        throw new Error(data.error || "Could not create a workspace. Try again in a moment.");
+      }
+      const target = normalizeServerUrl(`${base}/t/${data.slug}`);
+      if (!target) throw new Error("Provisioning returned an invalid address.");
+      setUrl(target);
+      setAccessKey(data.accessKey);
+      const session = await createSession(target, data.accessKey);
+      props.onConnected({ url: target, token: session.token });
+    } catch (e) {
+      setError(readableError(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
       <ScrollView
@@ -151,6 +187,11 @@ export function ConnectScreen(props: {
             <Button primary busy={busy} onPress={() => void connect()}>
               {keyMode ? "Open workspace" : "Connect"}
             </Button>
+            {keyMode && (
+              <Button small busy={busy} onPress={() => void createWorkspace()} style={{ alignSelf: "center" }}>
+                Create a new workspace
+              </Button>
+            )}
             <Button small onPress={() => setKeyMode(!keyMode)} style={{ alignSelf: "center" }}>
               {keyMode ? "Use a pairing code instead" : "Use an access key instead"}
             </Button>

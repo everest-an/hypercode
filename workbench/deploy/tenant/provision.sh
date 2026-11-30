@@ -20,6 +20,7 @@ BASE_PORT=18010
 [ -n "$SLUG" ] || { echo "usage: provision.sh <slug> [--domain host]" >&2; exit 2; }
 [[ "$SLUG" =~ ^[a-z0-9][a-z0-9-]{1,30}$ ]] || { echo "invalid slug: $SLUG" >&2; exit 2; }
 
+GATEWAY="${HC_GATEWAY_HOST:-acme.cloud.awareliquid.ai}"
 DOMAIN=""
 if [ "${2:-}" = "--domain" ]; then DOMAIN="${3:-}"; fi
 
@@ -51,8 +52,9 @@ else
   sed -i "s|^WORKER_TOKEN=.*|WORKER_TOKEN=$WORKER_TOKEN|" "$ENVFILE"
   sed -i "s|^HYPERCODE_ACCESS_KEY=.*|HYPERCODE_ACCESS_KEY=$ACCESS_KEY|" "$ENVFILE"
   sed -i "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$ENC_KEY|" "$ENVFILE"
-  sed -i "s|^PUBLIC_API_URL=.*|PUBLIC_API_URL=${DOMAIN:+https://$DOMAIN}${DOMAIN:-http://172.19.0.1:$PORT}|" "$ENVFILE"
-  sed -i "s|^ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=${DOMAIN:+https://$DOMAIN}${DOMAIN:-http://172.19.0.1:$PORT}|" "$ENVFILE"
+  PUBLIC_URL="${DOMAIN:+https://$DOMAIN}${DOMAIN:-https://$GATEWAY/t/$SLUG}"
+  sed -i "s|^PUBLIC_API_URL=.*|PUBLIC_API_URL=$PUBLIC_URL|" "$ENVFILE"
+  sed -i "s|^ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=$PUBLIC_URL,http://localhost:8081,http://127.0.0.1:8081,http://127.0.0.1:8792,http://localhost:8792|" "$ENVFILE"
   chmod 600 "$ENVFILE"
   echo "provisioned env: $ENVFILE (port=$PORT)"
 fi
@@ -77,6 +79,33 @@ reg[slug]={ slug, port:Number(port), domain: domain||null, accessKey:key, update
 fs.writeFileSync(file, JSON.stringify(reg,null,2));
 ' "$REGISTRY" "$SLUG" "$PORT" "$DOMAIN" "$ACCESS_KEY"
 echo "registry updated: $REGISTRY"
+
+# 路径式路由：/t/<slug>/ -> 本租户端口
+HC_GATEWAY_CONF="${HC_GATEWAY_CONF:-/opt/awareness/nginx/conf.d/${GATEWAY}.conf}"
+if [ -f "$HC_GATEWAY_CONF" ] && ! grep -q "location /t/${SLUG}/" "$HC_GATEWAY_CONF"; then
+  python3 - "$HC_GATEWAY_CONF" "$SLUG" "$PORT" <<'PY'
+import sys
+path, slug, port = sys.argv[1], sys.argv[2], sys.argv[3]
+s = open(path).read()
+block = f"""
+    location /t/{slug}/ {{
+        proxy_pass http://172.19.0.1:{port}/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+    }}
+"""
+idx = s.rstrip().rfind('}')
+open(path, 'w').write(s[:idx] + block + s[idx:])
+print('nginx path block added for ' + slug)
+PY
+  docker exec "${HC_NGINX_CONTAINER:-awareness-nginx}" sh -c 'nginx -t && nginx -s reload' >/dev/null 2>&1 || echo "warn: nginx reload failed" >&2
+fi
 
 if [ -n "$DOMAIN" ]; then
   bash "$SRV/enable-domain.sh" "$SLUG" "$DOMAIN" "$PORT" || echo "warn: enable-domain failed (DNS/cert?)" >&2

@@ -22,7 +22,13 @@ const REGISTRY = process.env.PROVISION_REGISTRY || "/srv/hypercode/tenants/regis
 
 function json(res, status, payload) {
   const body = JSON.stringify(payload);
-  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Cache-Control": "no-store",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  });
   res.end(body);
 }
 
@@ -55,6 +61,16 @@ function slugify(input) {
 
 const server = http.createServer(async (req, res) => {
   try {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization",
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Max-Age": "600",
+      });
+      res.end();
+      return;
+    }
     if (TOKEN) {
       const auth = String(req.headers.authorization || "");
       if (auth !== `Bearer ${TOKEN}`) return json(res, 401, { error: "unauthorized" });
@@ -77,7 +93,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/signup") {
       const body = await readBody(req);
       const email = String(body.email || "").trim();
-      const slug = slugify(body.slug || email.split("@")[0] || "");
+      const requested = body.slug || (email ? email.split("@")[0] : "");
+      const slug = slugify(requested) || "ws-" + Math.random().toString(36).slice(2, 8);
       const domain = body.domain ? String(body.domain).trim() : "";
       if (!slug || slug.length < 2) return json(res, 400, { error: "invalid slug" });
 

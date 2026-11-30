@@ -91,7 +91,7 @@ export default function App() {
   const [lastUrl, setLastUrl] = useState<string>();
   const [scanned, setScanned] = useState<PairingTarget>();
   const [notice, setNotice] = useState("");
-  const [keyFirst, setKeyFirst] = useState(false);
+  const [keyFirst, setKeyFirst] = useState(true); // 云产品：默认云登录，配对作为备选
   const [ready, setReady] = useState(false);
 
   // A QR code opened with the Camera app arrives as a deep link, including on a cold start.
@@ -202,7 +202,7 @@ export default function App() {
         <ConnectScreen
           initialUrl={lastUrl}
           notice={notice}
-          initialKeyMode={keyFirst}
+          initialKeyMode={keyFirst && !scanned}
           onConnected={connected}
         />
       )}
