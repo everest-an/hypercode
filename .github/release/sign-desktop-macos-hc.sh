@@ -56,8 +56,14 @@ if ! security import "$p12" -f pkcs12 -k "$keychain" -P "$MAC_CERT_PASSWORD" -T 
     || die "PEM import failed"
 fi
 rm -f "$p12" "$p12.pem"
+# Authorize non-interactive codesign access to the private key. Without this the first codesign blocks on a
+# keychain access prompt on a headless runner and the job hangs. Use the same password the keychain was
+# created with (electron-builder failed here because it passed a different one).
+security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" \
+  || die "set-key-partition-list failed"
 security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 security default-keychain -s "$keychain"
+security unlock-keychain -p "$keychain_password" "$keychain" || die "unlock-keychain failed"
 
 identity=$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -n 1)
 [ -n "$identity" ] || die "Developer ID Application identity not found in $keychain"
