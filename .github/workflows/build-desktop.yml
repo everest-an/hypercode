@@ -91,7 +91,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hypercode-desktop-macos-snapshot
-          path: packages/desktop/dist/desktop/*.app.tar
+          path: dist/desktop/*.app.tar
           if-no-files-found: error
 
       # Release path: electron-builder imports the DeveloperID cert from CSC_LINK, signs with hardened runtime,
@@ -177,7 +177,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: hypercode-desktop-windows
-          path: packages/desktop/dist/desktop
+          path: dist/desktop
           if-no-files-found: error
 
   draft-release:
