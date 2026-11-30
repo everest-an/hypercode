@@ -124,6 +124,30 @@ export async function createApp(
       browserConfigured: Boolean(config.workerUrl && config.workerToken),
     }),
   );
+  // ---- 账户与用量（与计量同源：model_calls + quotas）----
+  const quotaOwner = () => (process.env.LLM_DEFAULT_OWNER || "tenant").trim();
+  app.get("/api/account", async (c) => {
+    const owner = quotaOwner();
+    const now = new Date();
+    const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+    const status = await db.quotaStatus(owner, periodStart);
+    return c.json({
+      owner,
+      plan: status.plan,
+      periodStart: periodStart.toISOString(),
+      periodEnd: periodEnd.toISOString(),
+      used: { requests: status.usedRequests, tokens: status.usedTokens },
+      limits: { requests: status.limitRequests, tokens: status.limitTokens },
+      remaining: {
+        requests: Math.max(0, status.limitRequests - status.usedRequests),
+        tokens: Math.max(0, status.limitTokens - status.usedTokens),
+      },
+      exceeded: status.exceeded,
+      upgradeUrl: process.env.UPGRADE_URL || "",
+    });
+  });
+
   // Per-IP sign-in throttle: 30 attempts per minute, scoped to the caller so
   // one noisy client cannot lock everybody else out. Pairing claims share it:
   // both turn a secret into a session.

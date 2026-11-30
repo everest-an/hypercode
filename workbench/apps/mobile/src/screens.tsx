@@ -1170,6 +1170,79 @@ export function ActivityScreen() {
     </View>
   );
 }
+/** 账户与用量：数据来自 /api/account（与计量同源，不另记一套账） */
+function AccountCard() {
+  const { api } = useWorkspace();
+  const [account, setAccount] = useState<{
+    plan: string;
+    used: { requests: number; tokens: number };
+    limits: { requests: number; tokens: number };
+    remaining: { requests: number; tokens: number };
+    periodEnd: string;
+    exceeded: boolean;
+    upgradeUrl: string;
+  } | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let alive = true;
+    api
+      .request("/api/account")
+      .then((r) => {
+        if (alive) setAccount(r as never);
+      })
+      .catch((e) => {
+        if (alive) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [api]);
+  const pct =
+    account && account.limits.requests > 0
+      ? Math.min(100, Math.round((account.used.requests / account.limits.requests) * 100))
+      : 0;
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={[s.small, { marginLeft: 12 }]}>Plan and usage</Text>
+      <View style={{ padding: 16, borderRadius: 22, backgroundColor: colors.card, gap: 12 }}>
+        <View style={s.between}>
+          <Text style={{ color: colors.text, fontSize: 16, fontWeight: "700" }}>
+            {account ? (account.plan === "paid" ? "Paid plan" : "Free plan") : "Loading..."}
+          </Text>
+          {account?.exceeded ? (
+            <Text style={{ color: colors.danger, fontSize: 12, fontWeight: "700" }}>Limit reached</Text>
+          ) : null}
+        </View>
+        {account ? (
+          <>
+            <View style={{ height: 6, borderRadius: 3, backgroundColor: colors.line, overflow: "hidden" }}>
+              <View style={{ width: `${pct}%`, height: 6, backgroundColor: colors.blueDark }} />
+            </View>
+            <Text style={s.muted}>
+              {account.used.requests} / {account.limits.requests} chats this month
+            </Text>
+            <Text style={s.small}>
+              {Math.round(account.used.tokens / 1000)}k / {Math.round(account.limits.tokens / 1000)}k tokens
+              {" · "}resets {new Date(account.periodEnd).toLocaleDateString()}
+            </Text>
+            {account.upgradeUrl ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void Linking.openURL(account.upgradeUrl)}
+                style={{ backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 12, alignItems: "center" }}
+              >
+                <Text style={{ color: colors.text, fontWeight: "700" }}>Upgrade / top up</Text>
+              </Pressable>
+            ) : null}
+          </>
+        ) : (
+          <Text style={s.muted}>{error || "Loading account..."}</Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
 export function ConnectionsScreen({ query = "" }: { query?: string }) {
   const { workspace: w, api, refresh, notify, open } = useWorkspace();
   const [selected, setSelected] = useState<string>();
@@ -1254,6 +1327,7 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   ].filter((row) => `${row.name} ${row.group}`.toLowerCase().includes(query.toLowerCase()));
   return (
     <View style={{ gap: 22 }}>
+      <AccountCard />
       {[true, false].map((isConnected) => {
         const group = rows.filter((row) => row.connected === isConnected);
         if (!group.length) return null;
