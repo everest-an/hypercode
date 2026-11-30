@@ -19,6 +19,11 @@ const HOST = process.env.PROVISION_HOST || "172.19.0.1";
 const TOKEN = process.env.PROVISION_TOKEN || "";
 const SCRIPT = process.env.PROVISION_SCRIPT || "/opt/hypercode/workbench/deploy/tenant/provision.sh";
 const REGISTRY = process.env.PROVISION_REGISTRY || "/srv/hypercode/tenants/registry.json";
+// 防滥用：按 IP 限流 + 全局租户上限（公开接口，必须限）
+const RATE_LIMIT = Number(process.env.PROVISION_RATE_LIMIT || 3);          // 每 IP 每小时
+const RATE_WINDOW_MS = 60 * 60 * 1000;
+const MAX_TENANTS = Number(process.env.PROVISION_MAX_TENANTS || 12);       // 全局上限
+const rateBuckets = new Map();
 
 function json(res, status, payload) {
   const body = JSON.stringify(payload);
@@ -91,6 +96,30 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "POST" && url.pathname === "/signup") {
+      // ---- 防滥用 ----
+      const ip =
+        String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() ||
+        req.socket.remoteAddress ||
+        "unknown";
+      const now = Date.now();
+      const bucket = rateBuckets.get(ip);
+      if (!bucket || now - bucket.start > RATE_WINDOW_MS) {
+        rateBuckets.set(ip, { start: now, count: 1 });
+      } else if (bucket.count >= RATE_LIMIT) {
+        return json(res, 429, { error: "Too many workspaces from this network. Try again later." });
+      } else {
+        bucket.count += 1;
+      }
+      let existing = {};
+      try {
+        existing = JSON.parse(fs.readFileSync(REGISTRY, "utf8"));
+      } catch {
+        existing = {};
+      }
+      if (Object.keys(existing).length >= MAX_TENANTS) {
+        return json(res, 503, { error: "Workspace limit reached. Please contact support." });
+      }
+
       const body = await readBody(req);
       const email = String(body.email || "").trim();
       const requested = body.slug || (email ? email.split("@")[0] : "");
