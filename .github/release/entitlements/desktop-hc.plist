@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Electron's V8 needs JIT. -->
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <!-- Electron helpers and the bundled Bun CLI allocate executable memory. -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <!-- The bundled Bun CLI dlopens bun-pty's native library; Electron itself does not need this, but applying
+         it to the whole bundle is the behaviour 0.1.x shipped and notarization accepts it. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+    <true/>
+    <!-- The browser pane and the CLI child processes run under the app's identity. -->
+    <key>com.apple.security.device.audio-input</key>
+    <true/>
+    <key>com.apple.security.device.camera</key>
+    <true/>
+</dict>
+</plist>
