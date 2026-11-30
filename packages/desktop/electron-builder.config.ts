@@ -197,10 +197,8 @@ const getBase = (appId: string): Configuration => {
       target: ["dmg", "zip"],
       // Release builds set HC_NOTARIZE=1 and the Apple ID/team env; local and
       // push builds stay unsigned/not-notarized and fast.
-      notarize:
-        process.env.HC_NOTARIZE === "1"
-          ? { teamId: process.env.APPLE_TEAM_ID }
-          : false,
+      // electron-builder 26.15.7 requires a boolean here; notarytool reads the team id from APPLE_TEAM_ID.
+      notarize: process.env.HC_NOTARIZE === "1",
     },
     protocols: {
       name: "HyperCode",
