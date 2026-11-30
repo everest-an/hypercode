@@ -1,0 +1,113 @@
+/**
+ * HyperCode 开通服务（S4 HTTP 层）
+ *
+ * 监听 172.19.0.1:9900（与租户容器同网关），供 nginx /provision/ 反代。
+ *
+ * 接口：
+ *   POST /signup   { email, slug?, domain? }  -> 调用 provision.sh 开通租户
+ *   GET  /tenants                            -> 注册表
+ *   GET  /health                             -> 自检
+ *
+ * 鉴权：如设置 PROVISION_TOKEN，则请求需带 Authorization: Bearer <token>
+ */
+const http = require("node:http");
+const { spawn } = require("node:child_process");
+const fs = require("node:fs");
+
+const PORT = Number(process.env.PROVISION_PORT || 9900);
+const HOST = process.env.PROVISION_HOST || "172.19.0.1";
+const TOKEN = process.env.PROVISION_TOKEN || "";
+const SCRIPT = process.env.PROVISION_SCRIPT || "/opt/hypercode/workbench/deploy/tenant/provision.sh";
+const REGISTRY = process.env.PROVISION_REGISTRY || "/srv/hypercode/tenants/registry.json";
+
+function json(res, status, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    req.on("data", (c) => {
+      data += c;
+      if (data.length > 20_000) reject(new Error("body too large"));
+    });
+    req.on("end", () => {
+      try {
+        resolve(data ? JSON.parse(data) : {});
+      } catch (e) {
+        reject(e);
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function slugify(input) {
+  return String(input || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 28);
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    if (TOKEN) {
+      const auth = String(req.headers.authorization || "");
+      if (auth !== `Bearer ${TOKEN}`) return json(res, 401, { error: "unauthorized" });
+    }
+
+    const url = new URL(req.url || "/", "http://localhost");
+
+    if (req.method === "GET" && url.pathname === "/health") {
+      return json(res, 200, { ok: true });
+    }
+
+    if (req.method === "GET" && url.pathname === "/tenants") {
+      try {
+        return json(res, 200, JSON.parse(fs.readFileSync(REGISTRY, "utf8")));
+      } catch {
+        return json(res, 200, {});
+      }
+    }
+
+    if (req.method === "POST" && url.pathname === "/signup") {
+      const body = await readBody(req);
+      const email = String(body.email || "").trim();
+      const slug = slugify(body.slug || email.split("@")[0] || "");
+      const domain = body.domain ? String(body.domain).trim() : "";
+      if (!slug || slug.length < 2) return json(res, 400, { error: "invalid slug" });
+
+      const args = [SCRIPT, slug];
+      if (domain) args.push("--domain", domain);
+
+      const child = spawn("bash", args, { env: process.env });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d) => (out += d.toString()));
+      child.stderr.on("data", (d) => (err += d.toString()));
+      const code = await new Promise((resolve) => child.on("close", resolve));
+
+      if (code !== 0) {
+        return json(res, 500, { error: "provision failed", detail: (err || out).slice(-2000) });
+      }
+      const keyMatch = out.match(/ACCESS_KEY=([a-f0-9]{32,})/);
+      return json(res, 200, {
+        ok: true,
+        slug,
+        domain: domain || null,
+        accessKey: keyMatch ? keyMatch[1] : null,
+        detail: out.slice(-1200),
+      });
+    }
+
+    return json(res, 404, { error: "not found" });
+  } catch (error) {
+    return json(res, 500, { error: String(error && error.message ? error.message : error) });
+  }
+});
+
+server.listen(PORT, HOST, () => console.log(`provision api on http://${HOST}:${PORT}`));
