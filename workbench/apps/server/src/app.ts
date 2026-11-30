@@ -148,6 +148,38 @@ export async function createApp(
     });
   });
 
+  // ---- 计费回调（trust3 -> HyperCode）：只接受带密钥的服务端调用 ----
+  const PAID_REQUESTS = () => Number(process.env.PAID_MONTHLY_REQUESTS ?? 5000);
+  const PAID_TOKENS = () => Number(process.env.PAID_MONTHLY_TOKENS ?? 20_000_000);
+
+  app.post("/api/billing/webhook", async (c) => {
+    const secret = process.env.BILLING_WEBHOOK_SECRET ?? "";
+    const provided = c.req.header("x-billing-secret") ?? "";
+    if (!secret || provided !== secret) {
+      return c.json({ ok: false, error: "unauthorized" }, 401);
+    }
+    const body = (await c.req.json().catch(() => ({}))) as {
+      owner?: string;
+      plan?: string;
+      months?: number;
+      event?: string;
+    };
+    const owner = (body.owner || quotaOwner()).trim();
+    const plan = body.plan === "free" ? "free" : "paid";
+    const months = Math.max(1, Number(body.months ?? 1));
+    const expiresAt =
+      plan === "paid" ? new Date(Date.now() + months * 30 * 24 * 3600 * 1000) : null;
+    await db.setQuota(
+      owner,
+      plan,
+      plan === "paid" ? PAID_REQUESTS() : Number(process.env.FREE_MONTHLY_REQUESTS ?? 200),
+      plan === "paid" ? PAID_TOKENS() : Number(process.env.FREE_MONTHLY_TOKENS ?? 500000),
+      expiresAt,
+    );
+    await db.recordBillingEvent(owner, String(body.event ?? "webhook"), body);
+    return c.json({ ok: true, owner, plan, expiresAt });
+  });
+
   // Per-IP sign-in throttle: 30 attempts per minute, scoped to the caller so
   // one noisy client cannot lock everybody else out. Pairing claims share it:
   // both turn a secret into a session.

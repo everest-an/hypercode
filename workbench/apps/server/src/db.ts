@@ -154,11 +154,20 @@ export class Store {
   /** 读取额度配置（缺省为免费档） */
   async getQuota(owner: string): Promise<{ plan: string; monthlyRequests: number; monthlyTokens: number }> {
     const r = await this.db.query(
-      "SELECT plan, monthly_requests, monthly_tokens FROM quotas WHERE owner=$1",
+      "SELECT plan, monthly_requests, monthly_tokens, expires_at FROM quotas WHERE owner=$1",
       [owner],
     );
     const row = r.rows[0] as Record<string, unknown> | undefined;
     if (!row) {
+      return {
+        plan: "free",
+        monthlyRequests: Number(process.env.FREE_MONTHLY_REQUESTS ?? 200),
+        monthlyTokens: Number(process.env.FREE_MONTHLY_TOKENS ?? 500000),
+      };
+    }
+    const expired = row.expires_at ? new Date(String(row.expires_at)).getTime() < Date.now() : false;
+    if (expired) {
+      // 到期自动回落免费档（避免过期仍按付费额度放行）
       return {
         plan: "free",
         monthlyRequests: Number(process.env.FREE_MONTHLY_REQUESTS ?? 200),
@@ -173,10 +182,30 @@ export class Store {
   }
 
   /** 写入/更新额度（运营或支付回调调用） */
-  async setQuota(owner: string, plan: string, monthlyRequests: number, monthlyTokens: number): Promise<void> {
+  async setQuota(
+    owner: string,
+    plan: string,
+    monthlyRequests: number,
+    monthlyTokens: number,
+    expiresAt?: Date | null,
+  ): Promise<void> {
     await this.db.query(
-      "INSERT INTO quotas(owner,plan,monthly_requests,monthly_tokens,period_start,updated_at) VALUES($1,$2,$3,$4,date_trunc('month', now()),now()) ON CONFLICT(owner) DO UPDATE SET plan=excluded.plan, monthly_requests=excluded.monthly_requests, monthly_tokens=excluded.monthly_tokens, updated_at=now()",
-      [owner, plan, Math.max(0, Math.trunc(monthlyRequests)), Math.max(0, Math.trunc(monthlyTokens))],
+      "INSERT INTO quotas(owner,plan,monthly_requests,monthly_tokens,period_start,expires_at,updated_at) VALUES($1,$2,$3,$4,date_trunc('month', now()),$5,now()) ON CONFLICT(owner) DO UPDATE SET plan=excluded.plan, monthly_requests=excluded.monthly_requests, monthly_tokens=excluded.monthly_tokens, expires_at=excluded.expires_at, updated_at=now()",
+      [
+        owner,
+        plan,
+        Math.max(0, Math.trunc(monthlyRequests)),
+        Math.max(0, Math.trunc(monthlyTokens)),
+        expiresAt ? expiresAt.toISOString() : null,
+      ],
+    );
+  }
+
+  /** 记录计费事件（支付回调审计） */
+  async recordBillingEvent(owner: string, kind: string, payload: unknown): Promise<void> {
+    await this.db.query(
+      "INSERT INTO billing_events(owner,kind,payload) VALUES($1,$2,$3::jsonb)",
+      [owner, kind, JSON.stringify(payload ?? {})],
     );
   }
 
@@ -241,6 +270,10 @@ export async function createStore(
   );
   await database.query(
     "CREATE TABLE IF NOT EXISTS quotas(owner text PRIMARY KEY,plan text NOT NULL DEFAULT 'free',monthly_requests integer NOT NULL DEFAULT 200,monthly_tokens bigint NOT NULL DEFAULT 500000,period_start timestamptz NOT NULL DEFAULT date_trunc('month', now()),updated_at timestamptz NOT NULL DEFAULT now())",
+  );
+  await database.query("ALTER TABLE quotas ADD COLUMN IF NOT EXISTS expires_at timestamptz");
+  await database.query(
+    "CREATE TABLE IF NOT EXISTS billing_events(id bigserial PRIMARY KEY, owner text NOT NULL, kind text NOT NULL, payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now())",
   );
   return new Store(database);
 }
