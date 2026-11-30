@@ -48,11 +48,14 @@ const b = Buffer.from(v, "base64");
 process.stderr.write(`p12 bytes=${b.length} magic=${b.subarray(0, 4).toString("hex")}\n`);
 fs.writeFileSync(process.argv[1], b);
 ' "$p12"
-if ! security import "$p12" -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign -A; then
-  echo "p12 file type: $(file -b "$p12")"
-  die "security import failed for the decoded MAC_CERT_P12_BASE64"
+if ! security import "$p12" -f pkcs12 -k "$keychain" -P "$MAC_CERT_PASSWORD" -T /usr/bin/codesign -A; then
+  echo "pkcs12 auto-import failed (file type: $(file -b "$p12")); converting to PEM"
+  openssl pkcs12 -in "$p12" -nodes -passin "pass:$MAC_CERT_PASSWORD" -out "$p12.pem" \
+    || die "cannot read the p12 with openssl (wrong password or unsupported format)"
+  security import "$p12.pem" -f openssl -k "$keychain" -P "" -T /usr/bin/codesign -A \
+    || die "PEM import failed"
 fi
-rm -f "$p12"
+rm -f "$p12" "$p12.pem"
 security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
 security default-keychain -s "$keychain"
 
