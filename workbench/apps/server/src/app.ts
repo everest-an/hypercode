@@ -15,6 +15,7 @@ import { ComputerService, type DockerRunner } from "./computer.ts";
 import { computerRoutes } from "./computer-routes.ts";
 import { assertApiDeploymentConfig, type Config } from "./config.ts";
 import type { Store } from "./db.ts";
+import { llmProxyRoutes } from "./engine/llm-proxy.ts";
 import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
@@ -213,6 +214,8 @@ export async function createApp(
     return c.json(snapshot);
   });
   app.route("/api/agent", agentRoutes(agent));
+  // 内部 LLM 网关：agent 的模型调用统一在此计量
+  app.route("/internal/llm/v1", llmProxyRoutes(db));
   app.route("/api/computer", computerRoutes(computer, files));
   app.post("/api/push/register", async (c) => {
     const body = z

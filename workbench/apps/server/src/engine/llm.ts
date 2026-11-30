@@ -67,7 +67,8 @@ export function modelConfig(): ModelConfig {
   const raw = (process.env.MODEL ?? "openai/deepseek-flash").trim();
   return {
     model: raw.replace(/^openai\//, ""),
-    baseUrl: (process.env.OPENAI_BASE_URL ?? "https://api.deepseek.com/v1").replace(/\/+$/, ""),
+    // 直连上游：避免与内部网关（/internal/llm）重复计量
+    baseUrl: (process.env.LLM_UPSTREAM_BASE_URL ?? process.env.OPENAI_BASE_URL ?? "https://api.deepseek.com/v1").replace(/\/+$/, ""),
     apiKey: process.env.OPENAI_API_KEY ?? "",
   };
 }
