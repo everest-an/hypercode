@@ -110,6 +110,47 @@ export class Store {
     );
     return result.rows.length === 1;
   }
+  /** 记录一次模型调用的用量与成本（计费地基） */
+  async recordModelCall(call: {
+    owner: string;
+    model: string;
+    promptTokens: number;
+    completionTokens: number;
+    reasoningTokens?: number;
+    costCny: number;
+  }): Promise<void> {
+    await this.db.query(
+      "INSERT INTO model_calls(owner,model,prompt_tokens,completion_tokens,reasoning_tokens,cost_cny) VALUES($1,$2,$3,$4,$5,$6)",
+      [
+        call.owner,
+        call.model,
+        Math.max(0, Math.trunc(call.promptTokens)),
+        Math.max(0, Math.trunc(call.completionTokens)),
+        Math.max(0, Math.trunc(call.reasoningTokens ?? 0)),
+        call.costCny.toFixed(6),
+      ],
+    );
+  }
+
+  /** 某 owner 自 since 起的用量汇总 */
+  async usageSince(owner: string, since: Date): Promise<{
+    requests: number;
+    promptTokens: number;
+    completionTokens: number;
+    costCny: number;
+  }> {
+    const result = await this.db.query(
+      "SELECT COUNT(*) AS requests, COALESCE(SUM(prompt_tokens),0) AS p, COALESCE(SUM(completion_tokens),0) AS c, COALESCE(SUM(cost_cny),0) AS cost FROM model_calls WHERE owner=$1 AND created_at >= $2",
+      [owner, since],
+    );
+    const row = (result.rows[0] ?? {}) as Record<string, unknown>;
+    return {
+      requests: Number(row.requests ?? 0),
+      promptTokens: Number(row.p ?? 0),
+      completionTokens: Number(row.c ?? 0),
+      costCny: Number(row.cost ?? 0),
+    };
+  }
 }
 
 /** Idle clients can be disconnected by a database restart; without a listener pg's `error` event crashes the process. */
@@ -137,6 +178,12 @@ export async function createStore(
   }
   await database.query(
     "CREATE TABLE IF NOT EXISTS records(owner text NOT NULL,kind text NOT NULL,id text NOT NULL,data jsonb NOT NULL,updated_at timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(owner,kind,id))",
+  );
+  await database.query(
+    "CREATE TABLE IF NOT EXISTS model_calls(id bigserial PRIMARY KEY,owner text NOT NULL,model text NOT NULL,prompt_tokens integer NOT NULL DEFAULT 0,completion_tokens integer NOT NULL DEFAULT 0,reasoning_tokens integer NOT NULL DEFAULT 0,cost_cny numeric(12,6) NOT NULL DEFAULT 0,created_at timestamptz NOT NULL DEFAULT now())",
+  );
+  await database.query(
+    "CREATE INDEX IF NOT EXISTS model_calls_owner_time ON model_calls(owner, created_at DESC)",
   );
   return new Store(database);
 }
