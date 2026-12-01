@@ -4,14 +4,14 @@
     "slug": "hypercode",
     "icon": "./assets/icon.png",
     "scheme": "hypercode",
-    "version": "1.0.4",
+    "version": "1.0.5",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "ai.awareliquid.hypercode",
-      "buildNumber": "14",
+      "buildNumber": "15",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocalNetworkUsageDescription": "HyperCode connects to your computer on the same network to open your workspace.",
