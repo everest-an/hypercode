@@ -17,6 +17,7 @@ const fs = require("node:fs");
 const PORT = Number(process.env.PROVISION_PORT || 9900);
 const HOST = process.env.PROVISION_HOST || "172.19.0.1";
 const TOKEN = process.env.PROVISION_TOKEN || "";
+const ADMIN_TOKEN = process.env.PROVISION_ADMIN_TOKEN || "";
 const SCRIPT = process.env.PROVISION_SCRIPT || "/opt/hypercode/workbench/deploy/tenant/provision.sh";
 const REGISTRY = process.env.PROVISION_REGISTRY || "/srv/hypercode/tenants/registry.json";
 // 防滥用：按 IP 限流 + 全局租户上限（公开接口，必须限）
@@ -88,6 +89,9 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/tenants") {
+      if (!ADMIN_TOKEN) return json(res, 404, { error: "not found" });
+      const auth = String(req.headers.authorization || "");
+      if (auth !== `Bearer ${ADMIN_TOKEN}`) return json(res, 401, { error: "unauthorized" });
       try {
         return json(res, 200, JSON.parse(fs.readFileSync(REGISTRY, "utf8")));
       } catch {
@@ -122,8 +126,16 @@ const server = http.createServer(async (req, res) => {
 
       const body = await readBody(req);
       const email = String(body.email || "").trim();
-      const requested = body.slug || (email ? email.split("@")[0] : "");
-      const slug = slugify(requested) || "ws-" + Math.random().toString(36).slice(2, 8);
+      let requested = body.slug || (email ? email.split("@")[0] : "");
+      let slug = slugify(requested) || "ws-" + Math.random().toString(36).slice(2, 8);
+      // Public signup must never reuse an existing slug: provision.sh prints the
+      // existing key on reuse, which would leak another workspace's credentials.
+      if (existing[slug]) {
+        const base = slug.slice(0, 18).replace(/-+$/, "") || "ws";
+        do {
+          slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
+        } while (existing[slug]);
+      }
       const domain = body.domain ? String(body.domain).trim() : "";
       if (!slug || slug.length < 2) return json(res, 400, { error: "invalid slug" });
 
@@ -141,12 +153,22 @@ const server = http.createServer(async (req, res) => {
         return json(res, 500, { error: "provision failed", detail: (err || out).slice(-2000) });
       }
       const keyMatch = out.match(/ACCESS_KEY=([a-f0-9]{32,})/);
+      if (email) {
+        try {
+          const registry = JSON.parse(fs.readFileSync(REGISTRY, "utf8"));
+          if (registry[slug]) {
+            registry[slug].email = email;
+            fs.writeFileSync(REGISTRY, JSON.stringify(registry, null, 2));
+          }
+        } catch {
+          // the tenant is already provisioned; recovery metadata is best-effort
+        }
+      }
       return json(res, 200, {
         ok: true,
         slug,
         domain: domain || null,
         accessKey: keyMatch ? keyMatch[1] : null,
-        detail: out.slice(-1200),
       });
     }
 

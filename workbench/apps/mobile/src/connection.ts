@@ -5,6 +5,8 @@ import { Platform } from "react-native";
 export interface SavedConnection {
   url: string;
   token: string;
+  /** Long-lived workspace key, kept only so an expired session can be renewed without asking again. */
+  accessKey?: string;
 }
 
 const FILE = "hypercode-connection.json";
@@ -53,5 +55,10 @@ function decode(raw: string): SavedConnection | undefined {
   if (!value || typeof value !== "object") return undefined;
   if (!("url" in value) || typeof value.url !== "string") return undefined;
   if (!("token" in value) || typeof value.token !== "string") return undefined;
-  return { url: value.url, token: value.token };
+  return {
+    url: value.url,
+    token: value.token,
+    accessKey:
+      "accessKey" in value && typeof value.accessKey === "string" ? value.accessKey : undefined,
+  };
 }

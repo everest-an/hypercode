@@ -42,7 +42,6 @@ import {
   revokeSession,
   ServerUnreachableError,
   SessionExpiredError,
-  SessionStatusError,
 } from "./src/api";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
 import { ComputerEntry } from "./src/computer";
@@ -91,7 +90,6 @@ export default function App() {
   const [lastUrl, setLastUrl] = useState<string>();
   const [scanned, setScanned] = useState<PairingTarget>();
   const [notice, setNotice] = useState("");
-  const [keyFirst, setKeyFirst] = useState(true); // 云产品：默认云登录，配对作为备选
   const [ready, setReady] = useState(false);
 
   // A QR code opened with the Camera app arrives as a deep link, including on a cold start.
@@ -113,9 +111,9 @@ export default function App() {
       if (saved) {
         setConnection(saved);
         setLastUrl(saved.url);
-      } else if ((Platform.OS === "web" || process.env.EXPO_PUBLIC_API_URL) && !paired) {
-        // The browser on the computer is already trusted, and a store build knows its own hosted
-        // server: keep opening that workspace without a key, exactly as it did before pairing.
+      } else if (Platform.OS === "web" && !paired) {
+        // The browser on the computer is already trusted. A phone does not get a
+        // workspace for free: it starts on the create/sign-in screen instead.
         try {
           const session = await createSession(defaultApiUrl);
           const next = { url: defaultApiUrl, token: session.token };
@@ -124,10 +122,6 @@ export default function App() {
           void saveConnection(next).catch(() => {});
         } catch (e) {
           if (e instanceof ServerUnreachableError) setNotice(e.message);
-          else if (e instanceof SessionStatusError) {
-            setNotice("This workspace needs an access key or a pairing code.");
-            setKeyFirst(true);
-          }
         }
       }
       setReady(true);
@@ -158,10 +152,22 @@ export default function App() {
     [connection],
   );
 
-  const expire = useCallback(
-    () => disconnect("Your session expired. Pair this phone with your computer again."),
-    [disconnect],
-  );
+  const expire = useCallback(async () => {
+    // A workspace key can mint a fresh session without asking the person to find
+    // their key again. Only fall back to the connect screen when that fails.
+    if (connection?.accessKey) {
+      try {
+        const session = await createSession(connection.url, connection.accessKey);
+        const next = { ...connection, token: session.token };
+        setConnection(next);
+        void saveConnection(next).catch(() => {});
+        return;
+      } catch {
+        // fall through to disconnect
+      }
+    }
+    disconnect("Your session expired. Create a workspace or connect again.");
+  }, [connection, disconnect]);
 
   return (
     <SafeAreaProvider>
@@ -199,12 +205,7 @@ export default function App() {
           />
         </CopilotKitProvider>
       ) : (
-        <ConnectScreen
-          initialUrl={lastUrl}
-          notice={notice}
-          initialKeyMode={keyFirst && !scanned}
-          onConnected={connected}
-        />
+        <ConnectScreen initialUrl={lastUrl} notice={notice} onConnected={connected} />
       )}
     </SafeAreaProvider>
   );
