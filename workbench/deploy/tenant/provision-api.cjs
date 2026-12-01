@@ -126,15 +126,12 @@ const server = http.createServer(async (req, res) => {
 
       const body = await readBody(req);
       const email = String(body.email || "").trim();
-      let requested = body.slug || (email ? email.split("@")[0] : "");
-      let slug = slugify(requested) || "ws-" + Math.random().toString(36).slice(2, 8);
-      // Public signup must never reuse an existing slug: provision.sh prints the
-      // existing key on reuse, which would leak another workspace's credentials.
-      if (existing[slug]) {
-        const base = slug.slice(0, 18).replace(/-+$/, "") || "ws";
-        do {
-          slug = `${base}-${Math.random().toString(36).slice(2, 6)}`;
-        } while (existing[slug]);
+      // Public signup always gets a fresh random slug. A user-controlled or
+      // email-derived slug can collide with a tenant someone else already owns,
+      // and provision.sh returns that tenant's access key when it reuses a slug.
+      let slug = "ws-" + Math.random().toString(36).slice(2, 10);
+      while (existing[slug]) {
+        slug = "ws-" + Math.random().toString(36).slice(2, 10);
       }
       const domain = body.domain ? String(body.domain).trim() : "";
       if (!slug || slug.length < 2) return json(res, 400, { error: "invalid slug" });

@@ -78,6 +78,7 @@ try{ reg=JSON.parse(fs.readFileSync(file,"utf8")); }catch{}
 reg[slug]={ slug, port:Number(port), domain: domain||null, accessKey:key, updatedAt:new Date().toISOString() };
 fs.writeFileSync(file, JSON.stringify(reg,null,2));
 ' "$REGISTRY" "$SLUG" "$PORT" "$DOMAIN" "$ACCESS_KEY"
+chmod 600 "$REGISTRY" 2>/dev/null || true
 echo "registry updated: $REGISTRY"
 
 # 路径式路由：/t/<slug>/ -> 本租户端口
