@@ -306,21 +306,29 @@ export function ChatScreen({
       return;
     }
     setComposerError("");
-    const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-    if (!permission.granted) {
-      setComposerError("Microphone or speech recognition permission was not granted.");
-      return;
+    try {
+      const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!permission.granted) {
+        setComposerError("Microphone or speech recognition permission was not granted.");
+        return;
+      }
+      voiceBase.current = draft.trim();
+      voiceFinal.current = "";
+      const locale = Intl.DateTimeFormat().resolvedOptions().locale || "en-US";
+      ExpoSpeechRecognitionModule.start({
+        lang: locale.toLowerCase().startsWith("zh") ? "zh-CN" : locale,
+        interimResults: true,
+        continuous: true,
+        addsPunctuation: true,
+        iosTaskHint: "dictation",
+      });
+    } catch (e) {
+      voiceActive.current = false;
+      setListening(false);
+      setComposerError(
+        `Voice input is unavailable: ${e instanceof Error ? e.message : String(e)}`,
+      );
     }
-    voiceBase.current = draft.trim();
-    voiceFinal.current = "";
-    const locale = Intl.DateTimeFormat().resolvedOptions().locale || "en-US";
-    ExpoSpeechRecognitionModule.start({
-      lang: locale.toLowerCase().startsWith("zh") ? "zh-CN" : locale,
-      interimResults: true,
-      continuous: true,
-      addsPunctuation: true,
-      iosTaskHint: "dictation",
-    });
   }
   async function uploadAsset(asset: {
     uri: string;
@@ -512,7 +520,14 @@ export function ChatScreen({
   function send() {
     const text = draft.trim();
     if ((!text && !attachments.length) || !isReady || !loaded) return;
-    if (listening) ExpoSpeechRecognitionModule.stop();
+    if (voiceActive.current) {
+      try {
+        ExpoSpeechRecognitionModule.stop();
+      } catch {
+        voiceActive.current = false;
+        setListening(false);
+      }
+    }
     // A new submission can continue after Stop; held follow-ups still need explicit resume.
     if (!busy && !agent.isRunning && !saveError && !queue.getSnapshot().pending.length)
       queue.resume();
