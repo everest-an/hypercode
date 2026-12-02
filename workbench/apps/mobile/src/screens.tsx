@@ -1324,7 +1324,9 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
       connected: false,
       group: "openbot",
     },
-  ].filter((row) => `${row.name} ${row.group}`.toLowerCase().includes(query.toLowerCase()));
+  ]
+    .filter((row) => `${row.name} ${row.group}`.toLowerCase().includes(query.toLowerCase()))
+    .filter((row) => row.id !== "browser" || w.computerEnabled !== false);
   return (
     <View style={{ gap: 22 }}>
       <AccountCard />

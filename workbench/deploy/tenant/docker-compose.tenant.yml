@@ -76,7 +76,7 @@ services:
       HYPERCODE_THREADS: ${HYPERCODE_THREADS:-cloud}
       BROWSER_WORKER_URL: http://worker:8790
       WORKER_TOKEN: ${WORKER_TOKEN}
-      COMPUTER_ENABLED: "true"
+      COMPUTER_ENABLED: ${COMPUTER_ENABLED:-true}
       COMPUTER_IMAGE: ${HC_COMPUTER_IMAGE:-hypercode-computer:local}
       COMPUTER_DEPLOYMENT_ID: ${TENANT_ID}
       APNS_KEY_ID: ${APNS_KEY_ID:-}

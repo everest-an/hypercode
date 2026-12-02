@@ -50,6 +50,8 @@ account -> logical workspace (owner_id)
 
 说明共享数据库 + owner 作用域可以隔离账户数据，不需要每用户一个 Postgres/server。
 
+2026-12-02 已在 VPS 上跑通同样的验证：独立 compose project `hc-shared-pilot`（server `127.0.0.1:18100`、Postgres `127.0.0.1:18101`、共享 worker），alpha/beta 两个账户分别写入 draft，读取时只能看到自己的 draft，结果为 `ISOLATION OK`。线上 1.0.5 未改动。
+
 Pilot 相关文件：
 
 - `apps/server/src/db.ts` — accounts 表与查询

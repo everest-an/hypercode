@@ -52,6 +52,17 @@ else
   sed -i "s|^WORKER_TOKEN=.*|WORKER_TOKEN=$WORKER_TOKEN|" "$ENVFILE"
   sed -i "s|^HYPERCODE_ACCESS_KEY=.*|HYPERCODE_ACCESS_KEY=$ACCESS_KEY|" "$ENVFILE"
   sed -i "s|^TOKEN_ENCRYPTION_KEY=.*|TOKEN_ENCRYPTION_KEY=$ENC_KEY|" "$ENVFILE"
+  # Self-serve tenants must not inherit acme's rootless Docker socket. Until
+  # per-tenant rootless daemons (or the shared sandbox pool) are available,
+  # computer is disabled and the mount points at an empty file.
+  mkdir -p "$TENANTS/$SLUG"
+  touch "$TENANTS/$SLUG/no-docker.sock"
+  sed -i "s|^TENANT_DOCKER_SOCKET=.*|TENANT_DOCKER_SOCKET=$TENANTS/$SLUG/no-docker.sock|" "$ENVFILE"
+  if grep -q '^COMPUTER_ENABLED=' "$ENVFILE"; then
+    sed -i "s|^COMPUTER_ENABLED=.*|COMPUTER_ENABLED=false|" "$ENVFILE"
+  else
+    echo 'COMPUTER_ENABLED=false' >> "$ENVFILE"
+  fi
   PUBLIC_URL="${DOMAIN:+https://$DOMAIN}${DOMAIN:-https://$GATEWAY/t/$SLUG}"
   sed -i "s|^PUBLIC_API_URL=.*|PUBLIC_API_URL=$PUBLIC_URL|" "$ENVFILE"
   sed -i "s|^ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=$PUBLIC_URL,http://localhost:8081,http://127.0.0.1:8081,http://127.0.0.1:8792,http://localhost:8792|" "$ENVFILE"

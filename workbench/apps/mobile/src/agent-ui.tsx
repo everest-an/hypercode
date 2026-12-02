@@ -1680,7 +1680,7 @@ export function NotificationsSheet() {
   );
 }
 export function AppsScreen() {
-  const { navigate, open, serverUrl, disconnect } = useWorkspace();
+  const { navigate, open, serverUrl, disconnect, workspace } = useWorkspace();
   const { data, mutate } = useAgentWorkspace();
   const desktop = useWindowDimensions().width >= 900;
   // A computer browser can always show the code, even in a narrow window; a phone cannot.
@@ -1746,7 +1746,7 @@ export function AppsScreen() {
       detail: "PDFs, forms and filled copies",
       icon: FileText,
     },
-  ];
+  ].filter((item) => item.section !== "browser" || workspace.computerEnabled !== false);
   return (
     <View style={{ gap: 22 }}>
       <AgentStatus />
@@ -1757,7 +1757,9 @@ export function AppsScreen() {
         placeholder="Search connectors"
       />
       <ConnectionsScreen query={query} />
-      <Text style={s.heading}>On your computer</Text>
+      <Text style={s.heading}>
+        {workspace.computerEnabled === false ? "Apps & tools" : "On your computer"}
+      </Text>
       <Card style={{ paddingVertical: 3, backgroundColor: "#16181C" }}>
         {shortcuts
           .filter((item) =>

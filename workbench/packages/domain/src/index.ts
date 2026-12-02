@@ -186,6 +186,8 @@ export interface Workspace {
     openbotConfigured: boolean;
     richThreads?: boolean;
   };
+  /** False when this plan has no dedicated computer (free/shared sandbox). */
+  computerEnabled?: boolean;
   /**
    * Sources whose last live read failed. Their lists above then hold the last cached copy, so the
    * rest of the workspace (browsers, files, activity) still renders instead of the whole page dying.
