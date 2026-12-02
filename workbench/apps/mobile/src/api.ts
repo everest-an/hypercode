@@ -15,7 +15,7 @@ export const defaultApiUrl = (
  */
 export const suggestedApiUrl = (
   process.env.EXPO_PUBLIC_API_URL ??
-  (Platform.OS === "web" ? "http://localhost:8787" : "")
+  (Platform.OS === "web" ? "http://localhost:8787" : "https://acme.cloud.awareliquid.ai")
 ).replace(/\/$/, "");
 
 /** Thrown for a dead session so the app can fall back to sign-in instead of

@@ -253,6 +253,30 @@ const server = http.createServer(async (req, res) => {
       }
       const months = Math.max(1, Number(session.metadata?.months || 1));
       try {
+        if (user.serverUrl && user.accessKey && user.owner) {
+          const accessKeyHash = crypto.createHash("sha256").update(user.accessKey).digest("hex");
+          const response = await fetch(SHARED_ADMIN_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-provision-secret": ADMIN_TOKEN,
+            },
+            body: JSON.stringify({
+              email,
+              owner: user.owner,
+              accessKeyHash,
+              plan: "paid",
+              months,
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!response.ok) {
+            console.error(`[stripe] shared credit failed for ${user.owner}: ${response.status}`);
+            return json(res, 500, { error: `shared credit failed: ${response.status}` });
+          }
+          console.log(`[stripe] credited shared ${user.owner} for ${months} month(s)`);
+          return json(res, 200, { ok: true, shared: true, owner: user.owner, months });
+        }
         const result = await creditTenant(user.slug, months, "stripe.checkout.completed");
         if (!result.ok) {
           console.error(`[stripe] credit failed for ${user.slug}: ${result.error}`);
@@ -261,7 +285,8 @@ const server = http.createServer(async (req, res) => {
         console.log(`[stripe] credited ${user.slug} for ${months} month(s)`);
         return json(res, 200, { ok: true, slug: user.slug, months });
       } catch (error) {
-        console.error(`[stripe] credit error for ${user.slug}: ${error.message}`);
+        const target = user.owner || user.slug;
+        console.error(`[stripe] credit error for ${target}: ${error.message}`);
         return json(res, 500, { error: "credit failed" });
       }
     }

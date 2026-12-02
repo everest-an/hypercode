@@ -129,15 +129,32 @@ export async function createApp(
         owner: z.string().min(3).max(64),
         accessKeyHash: z.string().regex(/^[a-f0-9]{64}$/),
         plan: z.enum(["free", "paid"]).optional(),
+        months: z.number().int().min(1).max(24).optional(),
       })
       .parse(await c.req.json());
+    const plan = body.plan ?? "free";
+    const months = body.months ?? 1;
+    const expiresAt =
+      plan === "paid" ? new Date(Date.now() + months * 30 * 24 * 3600 * 1000) : null;
     await db.upsertAccount({
       email: body.email.toLowerCase(),
       owner: body.owner,
       accessKeyHash: body.accessKeyHash,
-      plan: body.plan ?? "free",
+      plan,
     });
-    return c.json({ ok: true });
+    await db.setQuota(
+      body.owner,
+      plan,
+      plan === "paid"
+        ? Number(process.env.PAID_MONTHLY_REQUESTS ?? 5000)
+        : Number(process.env.FREE_MONTHLY_REQUESTS ?? 200),
+      plan === "paid"
+        ? Number(process.env.PAID_MONTHLY_TOKENS ?? 20_000_000)
+        : Number(process.env.FREE_MONTHLY_TOKENS ?? 500000),
+      expiresAt,
+    );
+    await db.recordBillingEvent(body.owner, `admin.account.${plan}`, body);
+    return c.json({ ok: true, plan, expiresAt });
   });
   app.get("/api/health", (c) =>
     c.json({
