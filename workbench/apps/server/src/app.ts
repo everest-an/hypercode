@@ -141,6 +141,7 @@ export async function createApp(
       owner: body.owner,
       accessKeyHash: body.accessKeyHash,
       plan,
+      expiresAt: expiresAt ? expiresAt.toISOString() : null,
     });
     await db.setQuota(
       body.owner,

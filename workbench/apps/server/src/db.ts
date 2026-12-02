@@ -116,7 +116,7 @@ export class Store {
    */
   async listPaidAccountOwners(): Promise<string[]> {
     const result = await this.db.query(
-      "SELECT owner FROM accounts WHERE plan='paid' AND disabled_at IS NULL",
+      "SELECT owner FROM accounts WHERE plan='paid' AND disabled_at IS NULL AND (expires_at IS NULL OR expires_at > now())",
     );
     return result.rows.map((row) => (row as unknown as { owner: string }).owner);
   }
@@ -125,11 +125,16 @@ export class Store {
     owner: string,
   ): Promise<{ email: string; plan: string } | null> {
     const result = await this.db.query(
-      "SELECT email,plan FROM accounts WHERE owner=$1 AND disabled_at IS NULL",
+      "SELECT email,plan,expires_at FROM accounts WHERE owner=$1 AND disabled_at IS NULL",
       [owner],
     );
-    const row = result.rows[0] as unknown as { email: string; plan: string } | undefined;
-    return row ? { email: row.email, plan: row.plan } : null;
+    const row = result.rows[0] as unknown as
+      | { email: string; plan: string; expires_at: string | null }
+      | undefined;
+    if (!row) return null;
+    const expired =
+      !!row.expires_at && new Date(row.expires_at).getTime() <= Date.now();
+    return { email: row.email, plan: expired ? "free" : row.plan };
   }
 
   async accountByAccessKeyHash(
@@ -148,10 +153,17 @@ export class Store {
     owner: string;
     accessKeyHash: string;
     plan?: string;
+    expiresAt?: string | null;
   }): Promise<void> {
     await this.db.query(
-      "INSERT INTO accounts(email,owner,access_key_hash,plan) VALUES($1,$2,$3,$4) ON CONFLICT(email) DO UPDATE SET owner=excluded.owner,access_key_hash=excluded.access_key_hash,plan=excluded.plan,disabled_at=NULL",
-      [input.email, input.owner, input.accessKeyHash, input.plan ?? "free"],
+      "INSERT INTO accounts(email,owner,access_key_hash,plan,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(email) DO UPDATE SET owner=excluded.owner,access_key_hash=excluded.access_key_hash,plan=excluded.plan,expires_at=excluded.expires_at,disabled_at=NULL",
+      [
+        input.email,
+        input.owner,
+        input.accessKeyHash,
+        input.plan ?? "free",
+        input.expiresAt ?? null,
+      ],
     );
   }
 
@@ -325,6 +337,9 @@ export async function createStore(
   );
   await database.query(
     "CREATE INDEX IF NOT EXISTS accounts_owner ON accounts(owner)",
+  );
+  await database.query(
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS expires_at timestamptz",
   );
   return new Store(database);
 }

@@ -88,6 +88,27 @@ test("sample workspace serves a real PDF and filling creates a new version", asy
   forged.searchParams.set("owner", "another-user");
   assert.equal((await app.request(forged.toString())).status, 403);
 });
+test("shared paid access downgrades when its billing period expires", async () => {
+  const expired = new Date(Date.now() - 60_000).toISOString();
+  await db.upsertAccount({
+    email: "expired@example.com",
+    owner: "u-expired-plan",
+    accessKeyHash: "a".repeat(64),
+    plan: "paid",
+    expiresAt: expired,
+  });
+  assert.equal((await db.accountByOwner("u-expired-plan"))?.plan, "free");
+  assert.equal((await db.listPaidAccountOwners()).includes("u-expired-plan"), false);
+  await db.upsertAccount({
+    email: "current@example.com",
+    owner: "u-current-plan",
+    accessKeyHash: "b".repeat(64),
+    plan: "paid",
+    expiresAt: new Date(Date.now() + 60_000).toISOString(),
+  });
+  assert.equal((await db.accountByOwner("u-current-plan"))?.plan, "paid");
+  assert.equal((await db.listPaidAccountOwners()).includes("u-current-plan"), true);
+});
 test("file uploads keep photos and generic files with their MIME type", async () => {
   const photo = new Uint8Array([
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
