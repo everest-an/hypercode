@@ -110,6 +110,33 @@ export class Store {
     );
     return result.rows.length === 1;
   }
+  /**
+   * Shared-mode account lookup. The account table is the control plane for a
+   * shared server: one Postgres, many owners, no per-user database or process.
+   */
+  async accountByAccessKeyHash(
+    accessKeyHash: string,
+  ): Promise<{ owner: string; email: string } | null> {
+    const result = await this.db.query(
+      "SELECT owner,email FROM accounts WHERE access_key_hash=$1 AND disabled_at IS NULL",
+      [accessKeyHash],
+    );
+    const row = result.rows[0] as unknown as { owner: string; email: string } | undefined;
+    return row ? { owner: row.owner, email: row.email } : null;
+  }
+
+  async upsertAccount(input: {
+    email: string;
+    owner: string;
+    accessKeyHash: string;
+    plan?: string;
+  }): Promise<void> {
+    await this.db.query(
+      "INSERT INTO accounts(email,owner,access_key_hash,plan) VALUES($1,$2,$3,$4) ON CONFLICT(email) DO UPDATE SET owner=excluded.owner,access_key_hash=excluded.access_key_hash,plan=excluded.plan,disabled_at=NULL",
+      [input.email, input.owner, input.accessKeyHash, input.plan ?? "free"],
+    );
+  }
+
   /** 记录一次模型调用的用量与成本（计费地基） */
   async recordModelCall(call: {
     owner: string;
@@ -274,6 +301,12 @@ export async function createStore(
   await database.query("ALTER TABLE quotas ADD COLUMN IF NOT EXISTS expires_at timestamptz");
   await database.query(
     "CREATE TABLE IF NOT EXISTS billing_events(id bigserial PRIMARY KEY, owner text NOT NULL, kind text NOT NULL, payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now())",
+  );
+  await database.query(
+    "CREATE TABLE IF NOT EXISTS accounts(email text PRIMARY KEY, owner text NOT NULL UNIQUE, access_key_hash text NOT NULL UNIQUE, plan text NOT NULL DEFAULT 'free', created_at timestamptz NOT NULL DEFAULT now(), disabled_at timestamptz)",
+  );
+  await database.query(
+    "CREATE INDEX IF NOT EXISTS accounts_owner ON accounts(owner)",
   );
   return new Store(database);
 }

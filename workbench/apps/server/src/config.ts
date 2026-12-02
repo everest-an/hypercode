@@ -36,6 +36,8 @@ export interface Config {
   accessKey?: string;
   /** Optional key ring: each key gets its own workspace. */
   accessKeys?: string[];
+  /** Resolve live access keys through the `accounts` table instead of the env key ring. */
+  sharedAccounts?: boolean;
   encryptionKey?: string;
   model?: string;
   agentBackend: "sample" | "model" | "agui";
@@ -111,6 +113,7 @@ export function readConfig(): Config {
       .split(",")
       .map((value) => value.trim())
       .filter((value) => value.length >= 24),
+    sharedAccounts: process.env.SHARED_ACCOUNTS === "1",
     encryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
     model: process.env.MODEL,
     agentBackend: backend,

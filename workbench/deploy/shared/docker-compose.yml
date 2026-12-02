@@ -1,0 +1,97 @@
+# Shared runtime pilot: one Postgres + one server + one browser worker.
+# It is intentionally separate from the per-tenant compose project so it can be
+# tested without touching production tenants.
+#
+# Usage:
+#   cp .env.shared.example .env.shared
+#   docker compose --env-file .env.shared -f deploy/shared/docker-compose.yml up -d
+#
+name: hc-shared-pilot
+
+x-logging: &lg
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER:-hypercode}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD required}
+      POSTGRES_DB: ${PG_DB:-hypercode}
+    volumes:
+      - shared_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER:-hypercode} -d ${PG_DB:-hypercode}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [shared]
+    logging: *lg
+
+  worker:
+    image: ${HC_WORKER_IMAGE:-hypercode-worker:local}
+    restart: unless-stopped
+    environment:
+      WORKER_TOKEN: ${WORKER_TOKEN:?WORKER_TOKEN required}
+      WORKER_HOST: 0.0.0.0
+      WORKER_DATA_DIR: /data
+    volumes:
+      - shared_browser:/data
+    networks: [shared]
+    mem_limit: 2g
+    logging: *lg
+
+  server:
+    image: ${HC_SERVER_IMAGE:-hypercode-server:shared}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      worker:
+        condition: service_started
+    user: "1000:1000"
+    environment:
+      WORKSPACE_MODE: live
+      AGENT_BACKEND: ${AGENT_BACKEND:-model}
+      MODEL: ${MODEL:?MODEL required}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      LLM_UPSTREAM_BASE_URL: ${LLM_UPSTREAM_BASE_URL:-}
+      LLM_UPSTREAM_API_KEY: ${LLM_UPSTREAM_API_KEY:-}
+      LLM_DEFAULT_OWNER: shared
+      FREE_MONTHLY_REQUESTS: ${FREE_MONTHLY_REQUESTS:-200}
+      FREE_MONTHLY_TOKENS: ${FREE_MONTHLY_TOKENS:-500000}
+      PORT: "8787"
+      HOST: 0.0.0.0
+      PUBLIC_API_URL: ${PUBLIC_API_URL:?PUBLIC_API_URL required}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS required}
+      DATABASE_URL: postgresql://${PG_USER:-hypercode}:${PG_PASSWORD}@postgres:5432/${PG_DB:-hypercode}
+      DATA_DIR: /data
+      HOME: /data
+      HYPERCODE_ACCESS_KEY: ${BOOTSTRAP_ACCESS_KEY:?BOOTSTRAP_ACCESS_KEY required}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?TOKEN_ENCRYPTION_KEY required}
+      SHARED_ACCOUNTS: "1"
+      HYPERCODE_THREADS: local
+      BROWSER_WORKER_URL: http://worker:8790
+      WORKER_TOKEN: ${WORKER_TOKEN}
+      COMPUTER_ENABLED: "false"
+      TASK_WORKER_ENABLED: "false"
+    volumes:
+      - shared_data:/data
+    ports:
+      - "127.0.0.1:${HOST_PORT:-18100}:8787"
+    networks: [shared]
+    mem_limit: 2g
+    logging: *lg
+
+networks:
+  shared:
+    name: hc-shared-pilot-net
+
+volumes:
+  shared_pgdata:
+  shared_browser:
+  shared_data:

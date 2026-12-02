@@ -243,14 +243,17 @@ const server = http.createServer(async (req, res) => {
         }
 
         const salt = crypto.randomBytes(16).toString("hex");
-        users[email] = {
+        // Re-read before writing: two different accounts may finish provisioning
+        // at the same time, and the earlier snapshot must not overwrite them.
+        const latestUsers = readUsers();
+        latestUsers[email] = {
           email,
           salt,
           hash: hashPassword(password, salt),
           slug,
           createdAt: new Date().toISOString(),
         };
-        writeUsers(users);
+        writeUsers(latestUsers);
 
         if (registry[slug]) {
           registry[slug].email = email;

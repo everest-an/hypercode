@@ -24,6 +24,14 @@ export class Auth {
   async session(accessKey?: string) {
     const provided = accessKey ?? "";
     if (this.config.mode === "live") {
+      if (this.config.sharedAccounts) {
+        // One shared database serves every account; the key hash resolves to an
+        // owner, and all data below is already scoped by that owner.
+        if (!provided) throw new AppError("Access key is incorrect", 401);
+        const account = await this.db.accountByAccessKeyHash(digest(provided).toString("hex"));
+        if (!account) throw new AppError("Access key is incorrect", 401);
+        return this.issue(account.owner);
+      }
       const matched = provided
         ? this.allowedKeys().filter((key) =>
             timingSafeEqual(digest(provided), digest(key)),
