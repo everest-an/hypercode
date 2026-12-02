@@ -1,6 +1,6 @@
 import { ArrowLeft, ScanLine } from "lucide-react-native";
 import { useState } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   claimPairing,
@@ -59,31 +59,51 @@ export function ConnectScreen(props: {
     setError("");
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 180_000);
-    try {
-      const response = await fetch(`${base}/provision/${authMode}`, {
+    const post = (path: string) =>
+      fetch(`${base}/provision/${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: address, password }),
         signal: controller.signal,
       });
+    const open = async (data: { slug?: string; accessKey?: string }) => {
+      if (!data.slug || !data.accessKey) {
+        throw new Error("The workspace address is invalid.");
+      }
+      const target = normalizeServerUrl(`${base}/t/${data.slug}`);
+      if (!target) throw new Error("The workspace address is invalid.");
+      const session = await createSession(target, data.accessKey);
+      props.onConnected({ url: target, token: session.token, accessKey: data.accessKey });
+    };
+    try {
+      const response = await post(authMode);
       const data = (await response.json().catch(() => ({}))) as {
         slug?: string;
         accessKey?: string;
         error?: string;
         code?: string;
       };
-      if (response.status === 409 && data.code === "EMAIL_EXISTS") {
+      if (response.status === 409 && data.code === "EMAIL_EXISTS" && authMode === "signup") {
+        // Returning users often tap Create account first. Try their password
+        // immediately instead of making them switch tabs and submit again.
         setAuthMode("login");
-        setError("This email already has an account. Sign in below.");
+        const retry = await post("login");
+        const retryData = (await retry.json().catch(() => ({}))) as {
+          slug?: string;
+          accessKey?: string;
+          error?: string;
+        };
+        if (!retry.ok) {
+          setError("This email already has an account. Sign in with your password.");
+          return;
+        }
+        await open(retryData);
         return;
       }
-      if (!response.ok || !data.slug || !data.accessKey) {
+      if (!response.ok) {
         throw new Error(data.error || "Could not sign in. Please try again.");
       }
-      const target = normalizeServerUrl(`${base}/t/${data.slug}`);
-      if (!target) throw new Error("The workspace address is invalid.");
-      const session = await createSession(target, data.accessKey);
-      props.onConnected({ url: target, token: session.token, accessKey: data.accessKey });
+      await open(data);
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") {
         setError("This is taking longer than expected. Please try again.");
@@ -216,6 +236,33 @@ export function ConnectScreen(props: {
             </Text>
           </View>
           <Card style={{ gap: 4 }}>
+            <View style={{ flexDirection: "row", gap: 8, marginBottom: 16 }}>
+              {(["signup", "login"] as const).map((item) => (
+                <Pressable
+                  key={item}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: authMode === item }}
+                  onPress={() => {
+                    setAuthMode(item);
+                    setError("");
+                  }}
+                  style={{
+                    flex: 1,
+                    minHeight: 38,
+                    borderRadius: 14,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: authMode === item ? colors.blue : "#16181C",
+                    borderWidth: 1,
+                    borderColor: authMode === item ? colors.blueDark : colors.line,
+                  }}
+                >
+                  <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600" }}>
+                    {item === "signup" ? "Create account" : "Sign in"}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
             <ErrorNotice error={error || props.notice} />
             <Field
               label="Email"
@@ -240,18 +287,14 @@ export function ConnectScreen(props: {
             <Button primary busy={busy} onPress={() => void submitAuth()}>
               {authMode === "signup" ? "Create account" : "Sign in"}
             </Button>
-            <Button
-              small
-              onPress={() => {
-                setAuthMode(authMode === "signup" ? "login" : "signup");
-                setError("");
-              }}
-              style={{ alignSelf: "center", marginTop: 4 }}
-            >
-              {authMode === "signup"
-                ? "Already have an account? Sign in"
-                : "New here? Create an account"}
-            </Button>
+            {busy && authMode === "signup" && (
+              <Text style={[s.small, { textAlign: "center", marginTop: 10 }]}>
+                Creating your workspace… this can take up to a minute.
+              </Text>
+            )}
+            <Text style={[s.small, { textAlign: "center", marginTop: 12 }]}>
+              Forgot your password? Email support@awareliquid.ai
+            </Text>
           </Card>
           <Text style={[s.small, { textAlign: "center" }]}>
             Your workspace runs in the cloud and keeps working when your phone is locked.

@@ -21,6 +21,7 @@ const ADMIN_TOKEN = process.env.PROVISION_ADMIN_TOKEN || "";
 const SCRIPT = process.env.PROVISION_SCRIPT || "/opt/hypercode/workbench/deploy/tenant/provision.sh";
 const REGISTRY = process.env.PROVISION_REGISTRY || "/srv/hypercode/tenants/registry.json";
 const USERS = process.env.PROVISION_USERS || "/srv/hypercode/tenants/users.json";
+const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
 // 防滥用：按 IP 限流 + 全局租户上限（公开接口，必须限）
 const RATE_LIMIT = Number(process.env.PROVISION_RATE_LIMIT || 3);          // 每 IP 每小时
 const RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -59,6 +60,70 @@ function readBody(req) {
     });
     req.on("error", reject);
   });
+}
+
+function readRawBody(req) {
+  return new Promise((resolve, reject) => {
+    let data = "";
+    req.on("data", (chunk) => {
+      data += chunk;
+      if (data.length > 1_000_000) reject(new Error("body too large"));
+    });
+    req.on("end", () => resolve(data));
+    req.on("error", reject);
+  });
+}
+
+function verifyStripe(raw, header, secret) {
+  if (!secret) return false;
+  const parts = String(header || "")
+    .split(",")
+    .reduce((acc, part) => {
+      const [key, value] = part.split("=");
+      if (key && value) acc[key.trim()] = value.trim();
+      return acc;
+    }, {});
+  if (!parts.t || !parts.v1) return false;
+  if (Math.abs(Date.now() / 1000 - Number(parts.t)) > 300) return false;
+  const expected = crypto
+    .createHmac("sha256", secret)
+    .update(`${parts.t}.${raw}`)
+    .digest("hex");
+  const left = Buffer.from(expected, "hex");
+  const right = Buffer.from(parts.v1, "hex");
+  return left.length === right.length && crypto.timingSafeEqual(left, right);
+}
+
+function tenantEnv(slug) {
+  try {
+    const text = fs.readFileSync(`/srv/hypercode/tenants/${slug}.env`, "utf8");
+    const env = {};
+    for (const line of text.split("\n")) {
+      const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
+      if (match) env[match[1]] = match[2];
+    }
+    return env;
+  } catch {
+    return {};
+  }
+}
+
+async function creditTenant(slug, months, event) {
+  const tenant = readRegistry()[slug];
+  if (!tenant) return { ok: false, error: "tenant not found" };
+  const env = tenantEnv(slug);
+  const secret = env.BILLING_WEBHOOK_SECRET;
+  if (!secret) return { ok: false, error: "billing secret missing" };
+  const owner = env.LLM_DEFAULT_OWNER || "tenant";
+  const response = await fetch(`http://172.19.0.1:${tenant.port}/api/billing/webhook`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-billing-secret": secret },
+    body: JSON.stringify({ owner, plan: "paid", months, event }),
+  });
+  if (!response.ok) {
+    return { ok: false, error: `tenant credit failed: ${response.status}` };
+  }
+  return { ok: true };
 }
 
 function normalizeEmail(value) {
@@ -155,6 +220,46 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/health") {
       return json(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && url.pathname === "/stripe/webhook") {
+      const raw = await readRawBody(req);
+      if (!verifyStripe(raw, req.headers["stripe-signature"], STRIPE_WEBHOOK_SECRET)) {
+        return json(res, 400, { error: "invalid signature" });
+      }
+      let event;
+      try {
+        event = JSON.parse(raw);
+      } catch {
+        return json(res, 400, { error: "invalid json" });
+      }
+      if (event.type !== "checkout.session.completed") {
+        return json(res, 200, { ok: true, ignored: event.type });
+      }
+      const session = event.data?.object || {};
+      const fields = Array.isArray(session.custom_fields) ? session.custom_fields : [];
+      const emailField = fields.find((field) => field.key === "email");
+      const email = normalizeEmail(
+        emailField?.text?.value || session.customer_details?.email || "",
+      );
+      const user = readUsers()[email];
+      if (!user) {
+        console.log(`[stripe] paid but no account for ${email || "(no email)"}`);
+        return json(res, 200, { ok: true, matched: false });
+      }
+      const months = Math.max(1, Number(session.metadata?.months || 1));
+      try {
+        const result = await creditTenant(user.slug, months, "stripe.checkout.completed");
+        if (!result.ok) {
+          console.error(`[stripe] credit failed for ${user.slug}: ${result.error}`);
+          return json(res, 500, { error: result.error });
+        }
+        console.log(`[stripe] credited ${user.slug} for ${months} month(s)`);
+        return json(res, 200, { ok: true, slug: user.slug, months });
+      } catch (error) {
+        console.error(`[stripe] credit error for ${user.slug}: ${error.message}`);
+        return json(res, 500, { error: "credit failed" });
+      }
     }
 
     if (req.method === "GET" && url.pathname === "/tenants") {

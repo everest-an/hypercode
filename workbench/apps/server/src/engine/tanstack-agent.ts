@@ -9,7 +9,11 @@ import {
 import { chat, maxIterations, type SchemaInput, toolDefinition } from "@tanstack/ai";
 import { type AnthropicChatModel, anthropicText } from "@tanstack/ai-anthropic";
 import { type GeminiTextModel, geminiText } from "@tanstack/ai-gemini";
-import { type OpenAIChatModel, openaiText } from "@tanstack/ai-openai";
+import {
+  type OpenAIChatModel,
+  openaiChatCompletions,
+  openaiText,
+} from "@tanstack/ai-openai";
 import { map, mergeMap, type Observable } from "rxjs";
 import { z } from "zod";
 import { MODEL_MAX_RETRIES } from "../config.ts";
@@ -118,12 +122,22 @@ function adapter(spec: string) {
     );
   const id = model.trim();
   switch (provider.toLowerCase()) {
-    case "openai":
-      return openaiText(id as OpenAIChatModel, {
+    case "openai": {
+      const config = {
         baseURL: process.env.OPENAI_BASE_URL,
         maxRetries: MODEL_MAX_RETRIES,
-        fetch: responsesFetch,
-      });
+      };
+      // DeepSeek and our /internal/llm gateway speak Chat Completions, not the
+      // OpenAI Responses API. Using openaiText here makes the SDK POST to
+      // /internal/llm/v1/responses, which the gateway does not serve (404).
+      const chatCompletions =
+        process.env.OPENAI_CHAT_COMPLETIONS === "1" ||
+        /^deepseek/i.test(id) ||
+        process.env.OPENAI_BASE_URL?.includes("/internal/llm/") === true;
+      return chatCompletions
+        ? openaiChatCompletions(id as OpenAIChatModel, config)
+        : openaiText(id as OpenAIChatModel, { ...config, fetch: responsesFetch });
+    }
     case "anthropic":
       // The AI SDK base URL ends in /v1; the Anthropic SDK adds /v1 itself.
       return anthropicText(id as AnthropicChatModel, {
