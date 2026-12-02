@@ -964,7 +964,7 @@ export function FilesScreen() {
       });
       if (result.canceled) return;
       const imported: Artifact[] = [];
-      for (const file of result.assets)
+      for (const file of result.assets.slice(0, 5))
         imported.push(
           await importAsset({
             uri: file.uri,
