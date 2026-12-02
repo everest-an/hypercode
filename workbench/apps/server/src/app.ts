@@ -267,7 +267,7 @@ export async function createApp(
         ? { ...connection, status: "unavailable" }
         : connection,
     );
-    return c.json({ ...snapshot, computerEnabled: Boolean(config.computerEnabled) });
+    return c.json({ ...snapshot, computerEnabled: await computer.canUse(c.get("owner")) });
   });
   app.route("/api/agent", agentRoutes(agent));
   // 内部 LLM 网关：agent 的模型调用统一在此计量

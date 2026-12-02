@@ -9,12 +9,29 @@ const db = await createStore({
   databaseUrl: config.databaseUrl,
 });
 await db.recoverInterruptedActions();
-const { app, agent } = await createApp(db, config);
+const { app, agent, computer } = await createApp(db, config);
 if (config.taskWorkerEnabled) agent.start();
+const idleMinutes = Number(process.env.COMPUTER_IDLE_MINUTES ?? 30);
+const reaper =
+  config.computerEnabled && config.sharedAccounts && idleMinutes > 0
+    ? setInterval(
+        () => {
+          void computer
+            .reapIdle(idleMinutes * 60_000)
+            .then((stopped) => {
+              if (stopped.length) console.log(`[computer] idle stopped: ${stopped.join(", ")}`);
+            })
+            .catch((error) => console.error("[computer] idle sweep failed", error));
+        },
+        5 * 60_000,
+      )
+    : undefined;
+reaper?.unref();
 const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host }, () =>
   console.log(`HyperCode ${config.mode} API ready at ${config.publicUrl}`),
 );
 const shutdown = () => {
+  if (reaper) clearInterval(reaper);
   server.close(() => {
     void agent
       .stop()

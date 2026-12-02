@@ -205,6 +205,40 @@ export class ComputerService {
         503,
       );
   }
+  /**
+   * Shared runtimes resolve the account plan here; a dedicated tenant has no
+   * accounts row and keeps the old COMPUTER_ENABLED behavior.
+   */
+  async canUse(owner: string): Promise<boolean> {
+    if (!this.config.computerEnabled) return false;
+    const account = await this.db.accountByOwner(owner);
+    return account ? account.plan === "paid" : true;
+  }
+  private async requirePlan(owner: string) {
+    if (!(await this.canUse(owner)))
+      throw new AppError("Computer is available on the Pro plan.", 403);
+  }
+  private async touch(owner: string) {
+    await this.db.put(owner, "computer-state", { id: "last-used", at: Date.now() });
+  }
+  /** Stop running Pro computers that have had no commands for a while. */
+  async reapIdle(maxIdleMs: number): Promise<string[]> {
+    if (!this.config.computerEnabled) return [];
+    const stopped: string[] = [];
+    for (const owner of await this.db.listPaidAccountOwners()) {
+      try {
+        if (!(await this.canUse(owner))) continue;
+        if (!(await this.inspect(owner))?.State.Running) continue;
+        const last = await this.db.get<{ at: number }>(owner, "computer-state", "last-used");
+        if (!last || Date.now() - last.at < maxIdleMs) continue;
+        await this.stop(owner);
+        stopped.push(owner);
+      } catch {
+        // A busy or already-stopped computer is safe to skip; the next pass retries.
+      }
+    }
+    return stopped;
+  }
   private image() {
     const image = this.config.computerImage ?? "hypercode-computer:local";
     if (!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,250}$/.test(image))
@@ -408,8 +442,9 @@ export class ComputerService {
     return commands.sort((a, b) => b.startedAt.localeCompare(a.startedAt)).slice(0, 100);
   }
   async snapshot(owner: string): Promise<ComputerSnapshot> {
+    const enabled = await this.canUse(owner);
     const base = {
-      enabled: Boolean(this.config.computerEnabled),
+      enabled,
       provider: "docker" as const,
       workspacePath: "/workspace" as const,
       network: "disabled" as const,
@@ -419,8 +454,9 @@ export class ComputerService {
       return {
         ...base,
         status: "unconfigured",
-        message:
-          "Enable the Docker computer on the server to use its terminal and workspace files.",
+        message: this.config.computerEnabled
+          ? "Computer is available on the Pro plan."
+          : "Enable the Docker computer on the server to use its terminal and workspace files.",
       };
     try {
       return {
@@ -439,6 +475,7 @@ export class ComputerService {
     }
   }
   async start(owner: string) {
+    await this.requirePlan(owner);
     await this.exclusive(owner, async () => {
       const identity = computerIdentity(this.config, owner);
       const existing = await this.inspect(owner);
@@ -508,6 +545,7 @@ export class ComputerService {
       ]);
       await this.inspect(owner);
       await this.checked(["container", "start", identity.container]);
+      await this.touch(owner);
     });
     return this.snapshot(owner);
   }
@@ -586,6 +624,7 @@ export class ComputerService {
     this.enabled();
     if (!(await this.inspect(owner))?.State.Running)
       throw new AppError("Start the computer before using its terminal or files", 409);
+    await this.touch(owner);
     return computerIdentity(this.config, owner).container;
   }
   async execute(
@@ -594,6 +633,7 @@ export class ComputerService {
     options: { idempotencyKey?: string; signal?: AbortSignal } = {},
   ): Promise<ComputerCommand> {
     this.enabled();
+    await this.requirePlan(owner);
     const args = computerCommandSchema.parse(raw),
       cwd = workspacePath(args.cwd);
     const id = options.idempotencyKey

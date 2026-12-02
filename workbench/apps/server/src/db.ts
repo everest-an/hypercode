@@ -114,6 +114,24 @@ export class Store {
    * Shared-mode account lookup. The account table is the control plane for a
    * shared server: one Postgres, many owners, no per-user database or process.
    */
+  async listPaidAccountOwners(): Promise<string[]> {
+    const result = await this.db.query(
+      "SELECT owner FROM accounts WHERE plan='paid' AND disabled_at IS NULL",
+    );
+    return result.rows.map((row) => (row as unknown as { owner: string }).owner);
+  }
+
+  async accountByOwner(
+    owner: string,
+  ): Promise<{ email: string; plan: string } | null> {
+    const result = await this.db.query(
+      "SELECT email,plan FROM accounts WHERE owner=$1 AND disabled_at IS NULL",
+      [owner],
+    );
+    const row = result.rows[0] as unknown as { email: string; plan: string } | undefined;
+    return row ? { email: row.email, plan: row.plan } : null;
+  }
+
   async accountByAccessKeyHash(
     accessKeyHash: string,
   ): Promise<{ owner: string; email: string } | null> {
