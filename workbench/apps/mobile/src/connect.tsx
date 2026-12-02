@@ -66,11 +66,10 @@ export function ConnectScreen(props: {
         body: JSON.stringify({ email: address, password }),
         signal: controller.signal,
       });
-    const open = async (data: { slug?: string; accessKey?: string }) => {
-      if (!data.slug || !data.accessKey) {
-        throw new Error("The workspace address is invalid.");
-      }
-      const target = normalizeServerUrl(`${base}/t/${data.slug}`);
+    const open = async (data: { slug?: string; accessKey?: string; serverUrl?: string }) => {
+      if (!data.accessKey) throw new Error("The workspace address is invalid.");
+      const address = data.serverUrl ?? (data.slug ? `${base}/t/${data.slug}` : "");
+      const target = normalizeServerUrl(address);
       if (!target) throw new Error("The workspace address is invalid.");
       const session = await createSession(target, data.accessKey);
       props.onConnected({ url: target, token: session.token, accessKey: data.accessKey });
@@ -79,6 +78,7 @@ export function ConnectScreen(props: {
       const response = await post(authMode);
       const data = (await response.json().catch(() => ({}))) as {
         slug?: string;
+        serverUrl?: string;
         accessKey?: string;
         error?: string;
         code?: string;
@@ -90,6 +90,7 @@ export function ConnectScreen(props: {
         const retry = await post("login");
         const retryData = (await retry.json().catch(() => ({}))) as {
           slug?: string;
+          serverUrl?: string;
           accessKey?: string;
           error?: string;
         };

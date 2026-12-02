@@ -116,6 +116,29 @@ export async function createApp(
       502,
     );
   });
+  // Control-plane account upsert for the shared runtime. The provisioning API
+  // is the only caller; it holds PROVISION_ADMIN_TOKEN.
+  app.post("/api/admin/accounts", async (c) => {
+    const expected = process.env.PROVISION_ADMIN_TOKEN || "";
+    if (!expected || c.req.header("x-provision-secret") !== expected) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    const body = z
+      .object({
+        email: z.string().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
+        owner: z.string().min(3).max(64),
+        accessKeyHash: z.string().regex(/^[a-f0-9]{64}$/),
+        plan: z.enum(["free", "paid"]).optional(),
+      })
+      .parse(await c.req.json());
+    await db.upsertAccount({
+      email: body.email.toLowerCase(),
+      owner: body.owner,
+      accessKeyHash: body.accessKeyHash,
+      plan: body.plan ?? "free",
+    });
+    return c.json({ ok: true });
+  });
   app.get("/api/health", (c) =>
     c.json({
       ok: true,

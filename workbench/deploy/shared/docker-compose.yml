@@ -79,6 +79,7 @@ services:
       HYPERCODE_THREADS: local
       BROWSER_WORKER_URL: http://worker:8790
       WORKER_TOKEN: ${WORKER_TOKEN}
+      PROVISION_ADMIN_TOKEN: ${PROVISION_ADMIN_TOKEN:?PROVISION_ADMIN_TOKEN required}
       # One trusted shared server owns the Docker socket and creates a
       # per-owner computer container; tenants never receive the socket.
       COMPUTER_ENABLED: "true"
@@ -92,6 +93,7 @@ services:
       - /run/user/${SHARED_UID:-1000}:/run/user/${SHARED_UID:-1000}
     ports:
       - "127.0.0.1:${HOST_PORT:-18100}:8787"
+      - "172.19.0.1:${HOST_PORT:-18100}:8787"
     networks: [shared]
     mem_limit: 2g
     logging: *lg

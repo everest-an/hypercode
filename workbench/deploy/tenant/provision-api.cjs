@@ -22,6 +22,10 @@ const SCRIPT = process.env.PROVISION_SCRIPT || "/opt/hypercode/workbench/deploy/
 const REGISTRY = process.env.PROVISION_REGISTRY || "/srv/hypercode/tenants/registry.json";
 const USERS = process.env.PROVISION_USERS || "/srv/hypercode/tenants/users.json";
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
+const SHARED_SIGNUP = process.env.SHARED_SIGNUP === "1";
+const SHARED_RUNTIME_URL = (process.env.SHARED_RUNTIME_URL || "").replace(/\/+$/, "");
+const SHARED_ADMIN_URL =
+  process.env.SHARED_ADMIN_URL || "http://172.19.0.1:18100/api/admin/accounts";
 // 防滥用：按 IP 限流 + 全局租户上限（公开接口，必须限）
 const RATE_LIMIT = Number(process.env.PROVISION_RATE_LIMIT || 3);          // 每 IP 每小时
 const RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -287,6 +291,9 @@ const server = http.createServer(async (req, res) => {
       if (!sameHash(candidate, user.hash)) {
         return json(res, 401, { error: "Email or password is incorrect." });
       }
+      if (user.serverUrl && user.accessKey) {
+        return json(res, 200, { ok: true, serverUrl: user.serverUrl, accessKey: user.accessKey });
+      }
       const tenant = readRegistry()[user.slug];
       if (!tenant || !tenant.accessKey) {
         return json(res, 503, { error: "Your workspace is not ready yet. Try again in a moment." });
@@ -316,6 +323,42 @@ const server = http.createServer(async (req, res) => {
       }
       if (pendingEmails.has(email)) {
         return json(res, 409, { error: "This account is being created. Try again in a moment.", code: "EMAIL_PENDING" });
+      }
+      if (SHARED_SIGNUP && SHARED_RUNTIME_URL) {
+        pendingEmails.add(email);
+        try {
+          const accessKey = crypto.randomBytes(24).toString("hex");
+          const accessKeyHash = crypto.createHash("sha256").update(accessKey).digest("hex");
+          const owner = `u-${accessKeyHash.slice(0, 12)}`;
+          const response = await fetch(SHARED_ADMIN_URL, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-provision-secret": ADMIN_TOKEN,
+            },
+            body: JSON.stringify({ email, owner, accessKeyHash, plan: "free" }),
+            signal: AbortSignal.timeout(15000),
+          });
+          if (!response.ok) {
+            console.error(`[shared] account upsert failed: ${response.status}`);
+            return json(res, 500, { error: "Could not create your account. Please try again." });
+          }
+          const salt = crypto.randomBytes(16).toString("hex");
+          const latestUsers = readUsers();
+          latestUsers[email] = {
+            email,
+            salt,
+            hash: hashPassword(password, salt),
+            owner,
+            serverUrl: SHARED_RUNTIME_URL,
+            accessKey,
+            createdAt: new Date().toISOString(),
+          };
+          writeUsers(latestUsers);
+          return json(res, 200, { ok: true, serverUrl: SHARED_RUNTIME_URL, accessKey });
+        } finally {
+          pendingEmails.delete(email);
+        }
       }
       const existing = readRegistry();
       if (Object.keys(existing).length >= MAX_TENANTS) {
