@@ -6,10 +6,11 @@ import {
   Globe2,
   RefreshCw,
 } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  PanResponder,
   Pressable,
   Text,
   TextInput,
@@ -39,6 +40,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
   const [error, setError] = useState("");
   const [size, setSize] = useState({ width: 0, height: 0 });
   const loadedOnce = useRef(false);
+  const gestureStart = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
     setSession(browser);
@@ -109,6 +111,33 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
     void act({ type: "text", text: value }).then(() => setText(""));
   }
 
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_, gesture) =>
+          Math.abs(gesture.dy) > 8 || Math.abs(gesture.dx) > 8,
+        onPanResponderGrant: (event) => {
+          gestureStart.current = {
+            x: event.nativeEvent.locationX,
+            y: event.nativeEvent.locationY,
+          };
+        },
+        onPanResponderRelease: (_, gesture) => {
+          if (Math.abs(gesture.dx) < 8 && Math.abs(gesture.dy) < 8) {
+            tap(gestureStart.current.x, gestureStart.current.y);
+            return;
+          }
+          if (Math.abs(gesture.dy) > Math.abs(gesture.dx))
+            void act({
+              type: "scroll",
+              deltaY: Math.max(-5000, Math.min(5000, -gesture.dy * 2)),
+            });
+        },
+      }),
+    [session.id, size.width, size.height, busy],
+  );
+
   return (
     <View style={{ gap: 12 }}>
       <View style={[s.row, { gap: 8 }]}>
@@ -147,16 +176,17 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
 
       <ErrorNotice error={error} />
 
-      <Pressable
+      <View
+        accessible
         accessibilityRole="imagebutton"
-        accessibilityLabel="Remote browser page. Tap to click."
+        accessibilityLabel="Remote browser page. Tap to click, swipe to scroll."
         onLayout={(event) =>
           setSize({
             width: event.nativeEvent.layout.width,
             height: event.nativeEvent.layout.height,
           })
         }
-        onPress={(event) => tap(event.nativeEvent.locationX, event.nativeEvent.locationY)}
+        {...responder.panHandlers}
         style={{
           width: "100%",
           aspectRatio: PAGE_WIDTH / PAGE_HEIGHT,
@@ -198,7 +228,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
             <ActivityIndicator color={colors.blueDark} />
           </View>
         )}
-      </Pressable>
+      </View>
       <Text style={[s.small, { textAlign: "center" }]}>
         Tap the page to click. Use the field below to type into the selected field.
       </Text>

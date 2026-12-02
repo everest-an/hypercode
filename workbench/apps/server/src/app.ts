@@ -405,8 +405,17 @@ export async function createApp(
   });
   app.get("/api/files/:id/content", async (c) => {
     const file = await files.get(c.get("owner"), c.req.param("id"));
-    c.header("Content-Type", file.mimeType || "application/octet-stream");
-    c.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+    const mime = file.mimeType || "application/octet-stream";
+    const inline =
+      mime === "application/pdf" ||
+      mime === "application/json" ||
+      mime.startsWith("image/") ||
+      mime.startsWith("text/");
+    c.header("Content-Type", mime);
+    c.header(
+      "Content-Disposition",
+      `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    );
     return c.body(await files.bytes(c.get("owner"), file.id));
   });
   app.post("/api/files/:id/fill", async (c) => {

@@ -278,7 +278,10 @@ export function ChatScreen({
     const transcript = event.results?.[0]?.transcript?.trim();
     if (!transcript) return;
     if (event.isFinal) {
-      voiceFinal.current = [voiceFinal.current, transcript].filter(Boolean).join(" ");
+      voiceFinal.current =
+        Platform.OS === "ios"
+          ? transcript
+          : [voiceFinal.current, transcript].filter(Boolean).join(" ");
     }
     const next = [voiceBase.current, voiceFinal.current].filter(Boolean).join(" ");
     setDraft(next);
@@ -395,7 +398,7 @@ export function ChatScreen({
         mediaTypes: ["images"],
         allowsMultipleSelection: true,
         selectionLimit: 5,
-        quality: 0.9,
+        quality: 0.7,
       });
       if (result.canceled) return;
       setPicking(false);
@@ -418,7 +421,7 @@ export function ChatScreen({
         setComposerError("Camera access is off. Enable it in Settings to take a photo.");
         return;
       }
-      const result = await ImagePicker.launchCameraAsync({ quality: 0.9 });
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
       if (result.canceled) return;
       setPicking(false);
       await addUploads(

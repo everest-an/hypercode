@@ -27,6 +27,8 @@ const KNOWN_TYPES: Record<string, string> = {
   "text/markdown": ".md",
   "text/plain": ".txt",
 };
+/** Never serve active content inline from the app origin. */
+const ACTIVE_CONTENT = new Set(["image/svg+xml", "text/html", "application/xhtml+xml"]);
 
 /** Best-effort MIME type for files that arrive without one (mail, computer exports). */
 export function mimeForName(name: string): string {
@@ -103,15 +105,17 @@ export class Files {
     const metadata = pdf ? await inspectPdf(bytes) : undefined;
     if (metadata && metadata.pageCount > 500)
       throw new AppError("PDFs must have 500 pages or fewer", 422);
+    const rawMime = pdf ? "application/pdf" : mimeType || mimeForName(safeName);
+    const resolvedMime = ACTIVE_CONTENT.has(rawMime) ? "application/octet-stream" : rawMime;
     const kind: Artifact["kind"] = pdf
       ? "pdf"
-      : mimeType.startsWith("image/")
+      : resolvedMime.startsWith("image/")
         ? "image"
         : "file";
     const artifact: Artifact = {
       id: randomUUID(),
       name: safeName,
-      mimeType: pdf ? "application/pdf" : mimeType || mimeForName(safeName),
+      mimeType: resolvedMime,
       size: bytes.length,
       pageCount: metadata?.pageCount ?? 0,
       ...(metadata?.fields ? { fields: metadata.fields } : {}),

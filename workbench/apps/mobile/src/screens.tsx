@@ -993,7 +993,7 @@ export function FilesScreen() {
         mediaTypes: ["images"],
         allowsMultipleSelection: true,
         selectionLimit: 5,
-        quality: 0.9,
+        quality: 0.7,
       });
       if (result.canceled) return;
       const imported: Artifact[] = [];
