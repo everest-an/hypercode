@@ -16,6 +16,7 @@ import {
   RefreshCw,
   Square,
   Target,
+  Terminal,
   Users,
   X,
 } from "lucide-react-native";
@@ -1016,11 +1017,14 @@ export function IdeasScreen() {
   const { data, mutate } = useAgentWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   async function refreshIdeas() {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       await mutate("/ideas/refresh", {});
+      setNotice("Ideas refreshed. New suggestions appear when a connected source has something worth acting on.");
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -1038,6 +1042,7 @@ export function IdeasScreen() {
         </Button>
       </View>
       <ErrorNotice error={error} />
+      {!!notice && <Text style={s.small}>{notice}</Text>}
       {ideas.map((idea) => (
         <IdeaCard key={idea.id} idea={idea} />
       ))}
@@ -1736,17 +1741,27 @@ export function AppsScreen() {
     },
     {
       section: "browser" as const,
-      title: "Agent computer",
-      detail: "Persistent browser sessions",
+      title: "Browser",
+      detail: "Persistent browsing sessions",
       icon: Globe2,
     },
+    ...(workspace.computerEnabled !== false
+      ? [
+          {
+            section: "computer" as const,
+            title: "Agent computer",
+            detail: "Terminal and workspace files",
+            icon: Terminal,
+          },
+        ]
+      : []),
     {
       section: "files" as const,
       title: "Files",
-      detail: "PDFs, forms and filled copies",
+      detail: "Photos, PDFs, forms and filled copies",
       icon: FileText,
     },
-  ].filter((item) => item.section !== "browser" || workspace.computerEnabled !== false);
+  ];
   return (
     <View style={{ gap: 22 }}>
       <AgentStatus />
@@ -1771,9 +1786,10 @@ export function AppsScreen() {
               icon={item.icon}
               title={item.title}
               detail={item.detail}
-              onPress={() =>
-                item.section === "browser" ? open({ type: "computer" }) : navigate(item.section)
-              }
+              onPress={() => {
+                if (item.section === "computer") open({ type: "computer" });
+                else navigate(item.section);
+              }}
             />
           ))}
       </Card>

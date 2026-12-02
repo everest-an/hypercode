@@ -3,6 +3,7 @@ import {
   Archive,
   CalendarDays,
   FileText,
+  Globe2,
   MessageCircle,
   Monitor,
   Plus,
@@ -127,7 +128,7 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
-  function go(section: "calendar" | "files" | "apps") {
+  function go(section: "browser" | "calendar" | "files" | "apps") {
     onClose();
     navigate(section);
   }
@@ -309,14 +310,22 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
           }}
         />
         <LinkRow
-          icon={Monitor}
-          title="Agent computer"
-          detail="Browser, sessions and documents"
-          onPress={() => {
-            onClose();
-            open({ type: "computer" });
-          }}
+          icon={Globe2}
+          title="Browser"
+          detail="Persistent browsing sessions"
+          onPress={() => go("browser")}
         />
+        {workspace.computerEnabled !== false && (
+          <LinkRow
+            icon={Monitor}
+            title="Agent computer"
+            detail="Terminal and workspace files"
+            onPress={() => {
+              onClose();
+              open({ type: "computer" });
+            }}
+          />
+        )}
         <LinkRow icon={CalendarDays} title="Calendar" onPress={() => go("calendar")} />
         <LinkRow icon={FileText} title="Files" onPress={() => go("files")} />
         {Platform.OS === "web" && (

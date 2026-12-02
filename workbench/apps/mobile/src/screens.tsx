@@ -879,6 +879,8 @@ export function BrowserScreen() {
           w.browsers.map((b) => (
             <Pressable
               key={b.id}
+              accessibilityRole="button"
+              accessibilityLabel={`Open browser session: ${b.title || b.url}`}
               onPress={() => open({ type: "browser", browser: b })}
               style={{
                 borderTopWidth: 1,
@@ -1035,6 +1037,8 @@ export function FilesScreen() {
         {w.files.map((f) => (
           <Pressable
             key={f.id}
+            accessibilityRole="button"
+            accessibilityLabel={`Open file: ${f.name}`}
             onPress={() => open({ type: "file", file: f })}
             style={{ flexGrow: 1, flexBasis: 250, maxWidth: 430 }}
           >

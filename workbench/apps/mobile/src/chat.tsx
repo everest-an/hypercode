@@ -287,11 +287,22 @@ export function ChatScreen({
     setDraft(next);
     setInputHeight(44);
   });
+  useSpeechRecognitionEvent("nomatch", () => {
+    setComposerError("Didn't catch that. Try again a little closer to the microphone.");
+  });
   useSpeechRecognitionEvent("error", (event) => {
     voiceActive.current = false;
     setListening(false);
     if (event.error === "aborted" || event.error === "no-speech") return;
-    setComposerError(`Voice input: ${event.message || event.error}`);
+    const message =
+      event.error === "not-allowed"
+        ? "Microphone or speech recognition permission is off. Enable it in Settings."
+        : event.error === "service-not-allowed"
+          ? "Speech recognition is not available on this device right now."
+          : event.error === "audio-capture"
+            ? "No microphone was available. Check your microphone and try again."
+            : `Voice input: ${event.message || event.error}`;
+    setComposerError(message);
   });
   useEffect(
     () => () => {
@@ -312,8 +323,14 @@ export function ChatScreen({
         setComposerError("Microphone or speech recognition permission was not granted.");
         return;
       }
+      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+        setComposerError("Voice input is not available on this device.");
+        return;
+      }
       voiceBase.current = draft.trim();
       voiceFinal.current = "";
+      voiceActive.current = true;
+      setListening(true);
       const locale = Intl.DateTimeFormat().resolvedOptions().locale || "en-US";
       ExpoSpeechRecognitionModule.start({
         lang: locale.toLowerCase().startsWith("zh") ? "zh-CN" : locale,

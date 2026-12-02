@@ -13,14 +13,12 @@ import type { BrowserSession } from "../../../packages/domain/src";
 import { browserAddress } from "./browser-address";
 import { useComputerDraft } from "./computer-drafts";
 import { LinuxWorkspace } from "./computer-workspace";
-import { Button, Card, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
+import { Button, Card, colors, Empty, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
 export function ComputerEntry() {
   const { workspace, open } = useWorkspace();
-  const available = workspace.connections.some(
-    (c) => c.id === "browser" && c.status === "connected",
-  );
+  if (workspace.computerEnabled === false) return null;
   const active = workspace.browsers.filter((b) => b.status === "active").length;
   return (
     <Pressable
@@ -41,15 +39,14 @@ export function ComputerEntry() {
     >
       <Monitor size={13} color={colors.muted} />
       <Text style={{ fontSize: 12, color: colors.muted }}>
-        Computer
-        {!available ? " · offline" : active ? " · take control" : " · ready"}
+        Computer{active ? " · browser active" : ""}
       </Text>
       <View
         style={{
           width: 5,
           height: 5,
           borderRadius: 3,
-          backgroundColor: available ? "#57AD85" : "#ACB0B5",
+          backgroundColor: active ? "#57AD85" : "#ACB0B5",
         }}
       />
     </Pressable>
@@ -124,6 +121,7 @@ export function ComputerSheet() {
     (c) => c.id === "browser" && c.status === "connected",
   );
   useEffect(() => {
+    if (workspace.computerEnabled === false) return;
     let active = true;
     const timer = setInterval(() => {
       if (AppState.currentState !== "active") return;
@@ -135,7 +133,26 @@ export function ComputerSheet() {
       active = false;
       clearInterval(timer);
     };
-  }, [refresh]);
+  }, [refresh, workspace.computerEnabled]);
+  if (workspace.computerEnabled === false)
+    return (
+      <Sheet
+        title="Agent computer"
+        subtitle="A Pro feature for persistent work."
+        onClose={close}
+      >
+        <Card>
+          <Empty
+            icon={Monitor}
+            title="Agent computer is a Pro feature"
+            detail="Upgrade to run a persistent Linux computer with a terminal and workspace files. Browser sessions remain available in Apps."
+          />
+        </Card>
+        <Button primary onPress={close}>
+          Done
+        </Button>
+      </Sheet>
+    );
   async function create() {
     if (busy || !url.trim()) return;
     setBusy(true);
