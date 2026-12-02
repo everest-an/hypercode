@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import type { Artifact } from "../../../packages/domain/src/index.ts";
 import { fillPdf, inspectPdf } from "../../../packages/integrations/src/pdf.ts";
 import type { Auth } from "./auth.ts";
@@ -8,44 +8,143 @@ import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const IMAGE_TYPES: Record<string, string> = {
+  "image/avif": ".avif",
+  "image/gif": ".gif",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+};
+const KNOWN_TYPES: Record<string, string> = {
+  ...IMAGE_TYPES,
+  "application/json": ".json",
+  "application/pdf": ".pdf",
+  "application/zip": ".zip",
+  "text/csv": ".csv",
+  "text/markdown": ".md",
+  "text/plain": ".txt",
+};
+
+/** Best-effort MIME type for files that arrive without one (mail, computer exports). */
+export function mimeForName(name: string): string {
+  const extension = extname(name).toLowerCase();
+  if (extension === ".pdf") return "application/pdf";
+  if (extension === ".png") return "image/png";
+  if (extension === ".jpg" || extension === ".jpeg") return "image/jpeg";
+  if (extension === ".webp") return "image/webp";
+  if (extension === ".gif") return "image/gif";
+  if (extension === ".heic") return "image/heic";
+  if (extension === ".heif") return "image/heif";
+  if (extension === ".avif") return "image/avif";
+  if (extension === ".txt") return "text/plain";
+  if (extension === ".md") return "text/markdown";
+  if (extension === ".csv") return "text/csv";
+  if (extension === ".json") return "application/json";
+  return "application/octet-stream";
+}
+
+function safeFileName(name: string, fallback: string) {
+  const base = name.split(/[\\/]/).at(-1) || fallback;
+  return Array.from(base)
+    .filter((character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127)
+    .join("")
+    .slice(0, 180) || fallback;
+}
+
+function extensionFor(name: string, mimeType: string) {
+  const known = KNOWN_TYPES[mimeType];
+  if (known) return known;
+  const extension = extname(name).toLowerCase();
+  return /^\.[a-z0-9]{1,8}$/.test(extension) ? extension : ".bin";
+}
+
+function isPdf(name: string, mimeType: string, bytes: Uint8Array) {
+  return (
+    mimeType === "application/pdf" ||
+    name.toLowerCase().endsWith(".pdf") ||
+    Buffer.from(bytes.subarray(0, 5)).toString() === "%PDF-"
+  );
+}
+
 export class Files {
   constructor(
     private readonly db: Store,
     private readonly config: Config,
     private readonly auth: Auth,
   ) {}
-  async import(
+  private async save(owner: string, artifact: Artifact, bytes: Uint8Array) {
+    const directory = join(this.config.dataDir, "files");
+    await mkdir(directory, { recursive: true, mode: 0o700 });
+    const extension = extensionFor(artifact.name, artifact.mimeType);
+    await writeFile(join(directory, `${artifact.id}${extension}`), bytes, {
+      mode: 0o600,
+      flag: "wx",
+    });
+    await this.db.put(owner, "files", artifact);
+    return this.signed(owner, artifact);
+  }
+  private async importArtifact(
     owner: string,
     name: string,
+    mimeType: string,
     bytes: Uint8Array,
     source: string,
-    parentId?: string,
+    parentId: string | undefined,
+    pdfOnly: boolean,
   ): Promise<Artifact> {
-    if (bytes.length > 10 * 1024 * 1024) throw new AppError("PDFs must be 10 MB or smaller", 413);
-    const metadata = await inspectPdf(bytes);
-    if (metadata.pageCount > 500) throw new AppError("PDFs must have 500 pages or fewer", 422);
-    const id = randomUUID();
-    const safeName = Array.from(name.split(/[\\/]/).at(-1) ?? "document.pdf")
-      .filter((character) => character.charCodeAt(0) >= 32 && character.charCodeAt(0) !== 127)
-      .join("")
-      .slice(0, 180);
+    if (bytes.length > MAX_FILE_BYTES)
+      throw new AppError("Files must be 10 MB or smaller", 413);
+    const safeName = safeFileName(name, pdfOnly ? "document.pdf" : "file");
+    const pdf = pdfOnly || isPdf(safeName, mimeType, bytes);
+    if (pdfOnly && !pdf) throw new AppError("Choose a PDF file", 422);
+    const metadata = pdf ? await inspectPdf(bytes) : undefined;
+    if (metadata && metadata.pageCount > 500)
+      throw new AppError("PDFs must have 500 pages or fewer", 422);
+    const kind: Artifact["kind"] = pdf
+      ? "pdf"
+      : mimeType.startsWith("image/")
+        ? "image"
+        : "file";
     const artifact: Artifact = {
-      id,
+      id: randomUUID(),
       name: safeName,
-      mimeType: "application/pdf",
+      mimeType: pdf ? "application/pdf" : mimeType || mimeForName(safeName),
       size: bytes.length,
-      pageCount: metadata.pageCount,
-      fields: metadata.fields,
+      pageCount: metadata?.pageCount ?? 0,
+      ...(metadata?.fields ? { fields: metadata.fields } : {}),
+      kind,
       url: "",
       createdAt: new Date().toISOString(),
       source,
       parentId,
     };
-    const directory = join(this.config.dataDir, "files");
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    await writeFile(join(directory, `${id}.pdf`), bytes, { mode: 0o600, flag: "wx" });
-    await this.db.put(owner, "files", artifact);
-    return this.signed(owner, artifact);
+    return this.save(owner, artifact, bytes);
+  }
+  /** Import a PDF from a trusted app path (mail, browser download, computer). */
+  import(owner: string, name: string, bytes: Uint8Array, source: string, parentId?: string) {
+    return this.importArtifact(owner, name, "application/pdf", bytes, source, parentId, true);
+  }
+  /** Import an uploaded file. PDFs are validated; images and other files are stored as-is. */
+  importUpload(
+    owner: string,
+    name: string,
+    mimeType: string,
+    bytes: Uint8Array,
+    source: string,
+    parentId?: string,
+  ) {
+    return this.importArtifact(
+      owner,
+      name,
+      mimeType || mimeForName(name),
+      bytes,
+      source,
+      parentId,
+      false,
+    );
   }
   signed(owner: string, file: Artifact): Artifact {
     return { ...file, url: this.auth.sign(owner, `/api/files/${file.id}/content`) };
@@ -58,12 +157,17 @@ export class Files {
     if (!file) throw new AppError("File not found", 404);
     return file;
   }
+  private pathFor(file: Artifact) {
+    return join(this.config.dataDir, "files", `${file.id}${extensionFor(file.name, file.mimeType)}`);
+  }
   async bytes(owner: string, id: string) {
-    await this.get(owner, id);
-    return readFile(join(this.config.dataDir, "files", `${id}.pdf`));
+    const file = await this.get(owner, id);
+    return readFile(this.pathFor(file));
   }
   async fill(owner: string, id: string, values: Record<string, string | boolean>) {
     const file = await this.get(owner, id);
+    if (file.mimeType !== "application/pdf")
+      throw new AppError("Only PDF documents can be filled", 422);
     const bytes = await this.bytes(owner, id);
     const output = await fillPdf(bytes, values);
     return this.import(

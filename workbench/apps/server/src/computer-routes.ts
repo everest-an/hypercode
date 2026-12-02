@@ -6,7 +6,7 @@ import {
   computerPathSchema,
   computerWriteSchema,
 } from "./computer.ts";
-import type { Files } from "./files.ts";
+import { type Files, mimeForName } from "./files.ts";
 
 export function computerRoutes(computer: ComputerService, files: Files) {
   const app = new Hono<{ Variables: { owner: string } }>();
@@ -38,13 +38,22 @@ export function computerRoutes(computer: ComputerService, files: Files) {
       .extend({ fileId: z.string().min(1) })
       .parse(await c.req.json());
     return c.json(
-      await computer.writePdf(c.get("owner"), path, await files.bytes(c.get("owner"), fileId)),
+      await computer.writeFile(c.get("owner"), path, await files.bytes(c.get("owner"), fileId)),
     );
   });
   app.post("/files/export", async (c) => {
     const { path } = computerPathSchema.parse(await c.req.json());
-    const { name, bytes } = await computer.pdfBytes(c.get("owner"), path);
-    return c.json(await files.import(c.get("owner"), name, bytes, `Computer: ${path}`), 201);
+    const { name, bytes } = await computer.fileBytes(c.get("owner"), path);
+    return c.json(
+      await files.importUpload(
+        c.get("owner"),
+        name,
+        mimeForName(name),
+        bytes,
+        `Computer: ${path}`,
+      ),
+      201,
+    );
   });
   return app;
 }

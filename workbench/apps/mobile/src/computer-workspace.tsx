@@ -410,7 +410,7 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
         path: `${path}/${file.name.replace(/[\\/]/g, "_")}`,
       });
       setImporting(false);
-      setNotice("Document copied to your computer.");
+      setNotice("File copied to your computer.");
       setRetry((value) => value + 1);
     } catch (e) {
       setError(message(e));
@@ -418,7 +418,7 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
       setBusy(false);
     }
   }
-  async function openPdf(path: string) {
+  async function openFile(path: string) {
     if (busy || !running) return;
     setBusy(true);
     setError("");
@@ -582,7 +582,7 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
           </View>
           {importing && (
             <Card>
-              <Text style={s.heading}>Choose a saved PDF</Text>
+              <Text style={s.heading}>Choose a saved file</Text>
               <Text style={[s.small, { marginTop: 6 }]}>
                 Copies into this folder. A file with the same name will be replaced.
               </Text>
@@ -595,7 +595,7 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
                 />
               ))}
               {!workspace.files.length && (
-                <Text style={s.muted}>Add a document from mail or Files first.</Text>
+                <Text style={s.muted}>Add a photo or file from Files first.</Text>
               )}
             </Card>
           )}
@@ -642,8 +642,17 @@ function ComputerFiles({ running, active }: { running: boolean; active: boolean 
                   if (entry.type === "directory") {
                     setNotice("");
                     setPath(entry.path);
-                  } else if (/\.pdf$/i.test(entry.name)) void openPdf(entry.path);
-                  else void read(entry.path);
+                  } else if (
+                    /\.(pdf|png|jpe?g|webp|gif|heic|heif|avif)$/i.test(entry.name)
+                  )
+                    void openFile(entry.path);
+                  else if (
+                    /\.(txt|md|json|csv|log|sh|py|js|ts|tsx|jsx|yml|yaml|html|css|xml)$/i.test(
+                      entry.name,
+                    )
+                  )
+                    void read(entry.path);
+                  else void openFile(entry.path);
                 }}
               />
             ))}

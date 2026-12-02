@@ -393,6 +393,30 @@ function WorkspaceShell({
                   ? GoalsScreen
                   : AppsScreen;
   const utility = ["mail", "calendar", "browser", "files"].includes(section);
+  const toastNotice = !!toast && (
+    <View
+      style={[
+        s.row,
+        {
+          gap: 10,
+          padding: 14,
+          backgroundColor: colors.text,
+          borderRadius: 20,
+          maxWidth: 560,
+        },
+      ]}
+    >
+      <Check size={16} color={colors.blue} />
+      <Text style={{ color: "#FFF", fontSize: 13, flexShrink: 1 }}>{toast}</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss notification"
+        onPress={clearToast}
+      >
+        <X size={16} color="#FFF" />
+      </Pressable>
+    </View>
+  );
   return (
     <>
       <WorkspaceTools />
@@ -578,8 +602,23 @@ function WorkspaceShell({
         </View>
         {/* 详情弹层是 Modal（web 上是 portal），普通绝对定位再高的 zIndex 也在它下面；
             所以提示也走 Modal——条件挂载让它的 portal 后建，才压得住先开的弹层 */}
-        {!!toast && (
-          <Modal transparent animationType="none" visible onRequestClose={clearToast}>
+        {!!toast &&
+          (Platform.OS === "web" ? (
+            <Modal transparent animationType="none" visible onRequestClose={clearToast}>
+              <View
+                pointerEvents="box-none"
+                style={{
+                  position: "absolute",
+                  bottom: 94,
+                  left: 20,
+                  right: 20,
+                  alignItems: "center",
+                }}
+              >
+                {toastNotice}
+              </View>
+            </Modal>
+          ) : (
             <View
               pointerEvents="box-none"
               style={{
@@ -588,33 +627,12 @@ function WorkspaceShell({
                 left: 20,
                 right: 20,
                 alignItems: "center",
+                zIndex: 50,
               }}
             >
-              <View
-                style={[
-                  s.row,
-                  {
-                    gap: 10,
-                    padding: 14,
-                    backgroundColor: colors.text,
-                    borderRadius: 20,
-                    maxWidth: 560,
-                  },
-                ]}
-              >
-                <Check size={16} color={colors.blue} />
-                <Text style={{ color: "#FFF", fontSize: 13, flexShrink: 1 }}>{toast}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Dismiss notification"
-                  onPress={clearToast}
-                >
-                  <X size={16} color="#FFF" />
-                </Pressable>
-              </View>
+              {toastNotice}
             </View>
-          </Modal>
-        )}
+          ))}
         {threadsOpen && <ThreadsSheet onClose={() => setThreadsOpen(false)} />}
         {detail && (
           <Details

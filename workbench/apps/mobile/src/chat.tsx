@@ -7,9 +7,28 @@ import {
   useRenderTool,
   useRenderToolCall,
 } from "@copilotkit/react-native/headless";
-import { ArrowDown, ArrowUp, FileText, RotateCcw, Square, X } from "lucide-react-native";
+import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import * as ImagePicker from "expo-image-picker";
+import {
+  Camera,
+  FileText,
+  Image as ImageIcon,
+  Mic,
+  RotateCcw,
+  Square,
+  X,
+  ArrowDown,
+  ArrowUp,
+} from "lucide-react-native";
+import {
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from "expo-speech-recognition";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
+  ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,6 +38,7 @@ import {
   View,
 } from "react-native";
 import { z } from "zod";
+import type { Artifact } from "../../../packages/domain/src";
 import { ArtifactCard } from "./agent-ui";
 import { useAgentWorkspace } from "./agent-workspace";
 import { AssistantResponse } from "./assistant-response";
@@ -190,7 +210,13 @@ export function ChatScreen({
   const [error, setError] = useState("");
   const [loaded, setLoaded] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [attachments, setAttachments] = useState<string[]>([]);
+  const [attachments, setAttachments] = useState<Artifact[]>([]);
+  const [attaching, setAttaching] = useState(false);
+  const [composerError, setComposerError] = useState("");
+  const [listening, setListening] = useState(false);
+  const voiceActive = useRef(false);
+  const voiceBase = useRef("");
+  const voiceFinal = useRef("");
   const list = useRef<ScrollView>(null);
   const [queue] = useState(() => new ConversationQueue());
   const outbox = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
@@ -240,6 +266,173 @@ export function ChatScreen({
       if (richThreads) void agent.detachActiveRun().catch(() => {});
     };
   }, [agent, agentId, api, copilotkit, isReady, historyAttempt, richThreads, selection.existing]);
+  useSpeechRecognitionEvent("start", () => {
+    voiceActive.current = true;
+    setListening(true);
+  });
+  useSpeechRecognitionEvent("end", () => {
+    voiceActive.current = false;
+    setListening(false);
+  });
+  useSpeechRecognitionEvent("result", (event) => {
+    const transcript = event.results?.[0]?.transcript?.trim();
+    if (!transcript) return;
+    if (event.isFinal) {
+      voiceFinal.current = [voiceFinal.current, transcript].filter(Boolean).join(" ");
+    }
+    const next = [voiceBase.current, voiceFinal.current].filter(Boolean).join(" ");
+    setDraft(next);
+    setInputHeight(44);
+  });
+  useSpeechRecognitionEvent("error", (event) => {
+    voiceActive.current = false;
+    setListening(false);
+    if (event.error === "aborted" || event.error === "no-speech") return;
+    setComposerError(`Voice input: ${event.message || event.error}`);
+  });
+  useEffect(
+    () => () => {
+      if (voiceActive.current) ExpoSpeechRecognitionModule.abort();
+      voiceActive.current = false;
+    },
+    [],
+  );
+  async function toggleVoice() {
+    if (listening) {
+      ExpoSpeechRecognitionModule.stop();
+      return;
+    }
+    setComposerError("");
+    const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+    if (!permission.granted) {
+      setComposerError("Microphone or speech recognition permission was not granted.");
+      return;
+    }
+    voiceBase.current = draft.trim();
+    voiceFinal.current = "";
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale || "en-US";
+    ExpoSpeechRecognitionModule.start({
+      lang: locale.toLowerCase().startsWith("zh") ? "zh-CN" : locale,
+      interimResults: true,
+      continuous: true,
+      addsPunctuation: true,
+      iosTaskHint: "dictation",
+    });
+  }
+  async function uploadAsset(asset: {
+    uri: string;
+    name: string;
+    mimeType: string;
+    file?: File;
+  }) {
+    if (Platform.OS === "web") {
+      const form = new FormData();
+      const blob = asset.file ?? (await (await fetch(asset.uri)).blob());
+      form.append("file", blob, asset.name);
+      return api.request<Artifact>("/api/files", form);
+    }
+    const result = await FileSystem.uploadAsync(api.url("/api/files"), asset.uri, {
+      httpMethod: "POST",
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: "file",
+      mimeType: asset.mimeType || "application/octet-stream",
+      headers: { Authorization: `Bearer ${api.token}` },
+    });
+    const payload = JSON.parse(result.body) as Artifact & { error?: string };
+    if (result.status < 200 || result.status >= 300)
+      throw new Error(payload.error || "Could not upload this file.");
+    return payload;
+  }
+  async function addUploads(assets: {
+    uri: string;
+    name: string;
+    mimeType: string;
+    file?: File;
+  }[]) {
+    if (!assets.length) return;
+    setAttaching(true);
+    setComposerError("");
+    try {
+      const uploaded: Artifact[] = [];
+      for (const asset of assets.slice(0, 5)) uploaded.push(await uploadAsset(asset));
+      setAttachments((current) => [...current, ...uploaded].slice(0, 10));
+      await refresh().catch(() => {});
+    } catch (e) {
+      setComposerError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setAttaching(false);
+    }
+  }
+  async function pickFiles() {
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "*/*",
+        multiple: true,
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      setPicking(false);
+      await addUploads(
+        result.assets.map((asset) => ({
+          uri: asset.uri,
+          name: asset.name,
+          mimeType: asset.mimeType || "application/octet-stream",
+          file: asset.file,
+        })),
+      );
+    } catch (e) {
+      setComposerError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  async function pickPhotos() {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        setComposerError("Photo access is off. Enable it in Settings to attach photos.");
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsMultipleSelection: true,
+        selectionLimit: 5,
+        quality: 0.9,
+      });
+      if (result.canceled) return;
+      setPicking(false);
+      await addUploads(
+        result.assets.map((asset, index) => ({
+          uri: asset.uri,
+          name: asset.fileName || `photo-${Date.now()}-${index + 1}.jpg`,
+          mimeType: asset.mimeType || "image/jpeg",
+          file: asset.file,
+        })),
+      );
+    } catch (e) {
+      setComposerError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  async function takePhoto() {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        setComposerError("Camera access is off. Enable it in Settings to take a photo.");
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.9 });
+      if (result.canceled) return;
+      setPicking(false);
+      await addUploads(
+        result.assets.map((asset, index) => ({
+          uri: asset.uri,
+          name: asset.fileName || `camera-${Date.now()}-${index + 1}.jpg`,
+          mimeType: asset.mimeType || "image/jpeg",
+          file: asset.file,
+        })),
+      );
+    } catch (e) {
+      setComposerError(e instanceof Error ? e.message : String(e));
+    }
+  }
   const saveHistory = useCallback(async () => {
     if (!richThreads) await api.request("/api/conversation", { messages: agent.messages }, "PUT");
     setSaveError("");
@@ -315,24 +508,28 @@ export function ChatScreen({
   }
   function send() {
     const text = draft.trim();
-    if (!text || !isReady || !loaded) return;
+    if ((!text && !attachments.length) || !isReady || !loaded) return;
+    if (listening) ExpoSpeechRecognitionModule.stop();
     // A new submission can continue after Stop; held follow-ups still need explicit resume.
     if (!busy && !agent.isRunning && !saveError && !queue.getSnapshot().pending.length)
       queue.resume();
     setShowResults(false);
-    const files = w.files.filter((f) => attachments.includes(f.id));
     enqueue(
-      text +
-        (files.length
-          ? `\n\nAttached documents: ${files.map((f) => `${f.name} (artifact ID: ${f.id})`).join(", ")}`
+      (text || "Please look at the attached file.") +
+        (attachments.length
+          ? `\n\nAttached files:\n${attachments
+              .map((file) => `- ${file.name} (${file.mimeType}, artifact ID: ${file.id})`)
+              .join("\n")}`
           : ""),
     );
     setDraft("");
     setInputHeight(44);
     setAttachments([]);
     setPicking(false);
+    setComposerError("");
   }
   const messages = agent.messages || [];
+  const attachedIds = new Set(attachments.map((file) => file.id));
   const latestUserIndex = messages.reduce(
     (last, message, index) => (message.role === "user" ? index : last),
     -1,
@@ -621,36 +818,57 @@ export function ChatScreen({
           </View>
         )}
         {picking && (
-          <Card style={{ marginBottom: 12, padding: 15 }}>
-            <Text style={s.heading}>Add a document</Text>
-            <ScrollView style={{ maxHeight: 230 }} keyboardShouldPersistTaps="handled">
+          <Card style={{ marginBottom: 12, padding: 15, gap: 12 }}>
+            <Text style={s.heading}>Add to your message</Text>
+            <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+              <Button small icon={ImageIcon} disabled={attaching} onPress={() => void pickPhotos()}>
+                Photos
+              </Button>
+              <Button small icon={Camera} disabled={attaching} onPress={() => void takePhoto()}>
+                Camera
+              </Button>
+              <Button small icon={FileText} disabled={attaching} onPress={() => void pickFiles()}>
+                Files
+              </Button>
+              {attaching && <ActivityIndicator color={colors.blueDark} />}
+            </View>
+            <Text style={[s.small, { marginTop: 2 }]}>Your saved documents</Text>
+            <ScrollView style={{ maxHeight: 210 }} keyboardShouldPersistTaps="handled">
               {w.files.length ? (
                 w.files.map((f) => (
                   <CheckRow
                     key={f.id}
-                    checked={attachments.includes(f.id)}
+                    checked={attachedIds.has(f.id)}
                     label={f.name}
                     onPress={() =>
-                      setAttachments(
-                        attachments.includes(f.id)
-                          ? attachments.filter((id) => id !== f.id)
-                          : [...attachments, f.id],
+                      setAttachments((current) =>
+                        current.some((item) => item.id === f.id)
+                          ? current.filter((item) => item.id !== f.id)
+                          : [...current, f],
                       )
                     }
                   />
                 ))
               ) : (
-                <Text style={s.muted}>Import a PDF in Files to use it in a conversation.</Text>
+                <Text style={s.muted}>
+                  Nothing saved yet. Choose a photo or file above, or add one in Files.
+                </Text>
               )}
             </ScrollView>
             <Button
               small
               onPress={() => setPicking(false)}
-              style={{ alignSelf: "flex-end", marginTop: 8 }}
+              style={{ alignSelf: "flex-end" }}
             >
               Done
             </Button>
           </Card>
+        )}
+        <ErrorNotice error={composerError} />
+        {listening && (
+          <Text style={[s.small, { textAlign: "center", marginBottom: 6 }]}>
+            Listening… tap the microphone to stop.
+          </Text>
         )}
         <View
           style={{
@@ -668,42 +886,49 @@ export function ChatScreen({
         >
           {attachments.length > 0 && (
             <View style={[s.row, { gap: 6, flexWrap: "wrap", padding: 9 }]}>
-              {w.files
-                .filter((f) => attachments.includes(f.id))
-                .map((f) => (
-                  <Pressable
-                    key={f.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove attachment: ${f.name}`}
-                    onPress={() => setAttachments((ids) => ids.filter((id) => id !== f.id))}
-                    style={[
-                      s.row,
-                      {
-                        gap: 7,
-                        maxWidth: "100%",
-                        backgroundColor: colors.sky,
-                        borderRadius: 16,
-                        paddingHorizontal: 11,
-                        paddingVertical: 8,
-                      },
-                    ]}
-                  >
+              {attachments.map((f) => (
+                <Pressable
+                  key={f.id}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove attachment: ${f.name}`}
+                  onPress={() =>
+                    setAttachments((current) => current.filter((item) => item.id !== f.id))
+                  }
+                  style={[
+                    s.row,
+                    {
+                      gap: 7,
+                      maxWidth: "100%",
+                      backgroundColor: colors.sky,
+                      borderRadius: 16,
+                      paddingHorizontal: 11,
+                      paddingVertical: 8,
+                    },
+                  ]}
+                >
+                  {f.mimeType.startsWith("image/") ? (
+                    <Image
+                      source={{ uri: f.url }}
+                      style={{ width: 26, height: 26, borderRadius: 7 }}
+                    />
+                  ) : (
                     <FileText size={14} color={colors.blueDark} />
-                    <Text
-                      numberOfLines={1}
-                      style={{ flexShrink: 1, fontSize: 12, color: colors.text }}
-                    >
-                      {f.name}
-                    </Text>
-                    <X size={13} color={colors.muted} />
-                  </Pressable>
-                ))}
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={{ flexShrink: 1, fontSize: 12, color: colors.text }}
+                  >
+                    {f.name}
+                  </Text>
+                  <X size={13} color={colors.muted} />
+                </Pressable>
+              ))}
             </View>
           )}
           <View style={[s.row, { gap: 7, alignItems: "flex-end" }]}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Attach a document"
+              accessibilityLabel="Add photos or files"
               accessibilityState={{ expanded: picking }}
               onPress={() => setPicking(!picking)}
               style={({ pressed }) => ({
@@ -769,14 +994,36 @@ export function ChatScreen({
             />
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel={listening ? "Stop voice input" : "Speak your message"}
+              accessibilityState={{ selected: listening }}
+              disabled={replying || !loaded || !isReady}
+              onPress={() => void toggleVoice()}
+              style={({ pressed }) => ({
+                width: 44,
+                height: 44,
+                borderRadius: 24,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: listening ? colors.blue : pressed ? colors.line : "transparent",
+              })}
+            >
+              <Mic
+                size={21}
+                strokeWidth={1.8}
+                color={listening ? colors.text : replying ? "#53616B" : colors.muted}
+              />
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
               accessibilityLabel={replying ? "Stop reply" : "Send message"}
-              disabled={!replying && (!draft.trim() || !loaded || !isReady)}
+              disabled={!replying && (!draft.trim() && !attachments.length || !loaded || !isReady)}
               onPress={replying ? () => void stop() : send}
               style={({ pressed }) => ({
                 width: 44,
                 height: 44,
                 borderRadius: 24,
-                backgroundColor: replying || draft.trim() ? colors.blue : "#1A1D21",
+                backgroundColor:
+                  replying || draft.trim() || attachments.length ? colors.blue : "#1A1D21",
                 alignItems: "center",
                 justifyContent: "center",
                 transform: [{ scale: pressed ? 0.94 : 1 }],
@@ -788,7 +1035,7 @@ export function ChatScreen({
                 <ArrowUp
                   size={25}
                   strokeWidth={1.8}
-                  color={draft.trim() ? colors.text : "#9CB5C5"}
+                  color={draft.trim() || attachments.length ? colors.text : "#9CB5C5"}
                 />
               )}
             </Pressable>

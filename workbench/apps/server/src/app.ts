@@ -19,7 +19,7 @@ import { llmProxyRoutes } from "./engine/llm-proxy.ts";
 import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
-import { Files } from "./files.ts";
+import { Files, mimeForName } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { Pairing } from "./pairing.ts";
 import { WorkspaceService } from "./workspace.ts";
@@ -391,11 +391,12 @@ export async function createApp(
   app.post("/api/files", async (c) => {
     const data = await c.req.parseBody();
     const file = data.file;
-    if (!(file instanceof File)) throw new AppError("Choose a PDF file");
+    if (!(file instanceof File)) throw new AppError("Choose a file");
     return c.json(
-      await files.import(
+      await files.importUpload(
         c.get("owner"),
-        file.name,
+        file.name || "file",
+        file.type || mimeForName(file.name || "file"),
         new Uint8Array(await file.arrayBuffer()),
         "Uploaded by you",
       ),
@@ -404,7 +405,7 @@ export async function createApp(
   });
   app.get("/api/files/:id/content", async (c) => {
     const file = await files.get(c.get("owner"), c.req.param("id"));
-    c.header("Content-Type", "application/pdf");
+    c.header("Content-Type", file.mimeType || "application/octet-stream");
     c.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
     return c.body(await files.bytes(c.get("owner"), file.id));
   });

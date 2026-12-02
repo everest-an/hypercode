@@ -262,8 +262,15 @@ export function Sheet({
   return (
     <Modal transparent animationType={compact ? "slide" : "fade"} visible onRequestClose={onClose}>
       <View style={[s.modalShade, compact && { padding: 0, justifyContent: "flex-end" }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close details"
+          onPress={onClose}
+          style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
+        />
         <View
           accessibilityViewIsModal
+          onAccessibilityEscape={onClose}
           style={[
             s.sheet,
             wide && { maxWidth: 1050 },

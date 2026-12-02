@@ -230,14 +230,22 @@ export function ComputerSheet() {
           </>
         ) : tab === "Files" ? (
           <>
-            <Text style={s.heading}>Documents</Text>
-            <Text style={s.small}>PDFs saved from mail, browser downloads, and your uploads.</Text>
+            <Text style={s.heading}>Files</Text>
+            <Text style={s.small}>
+              Photos, PDFs and files from mail, browser downloads, and your uploads.
+            </Text>
             {workspace.files.map((file) => (
               <LinkRow
                 key={file.id}
                 icon={FileText}
                 title={file.name}
-                detail={`${file.pageCount} pages · PDF`}
+                detail={
+                  file.mimeType === "application/pdf"
+                    ? `${file.pageCount} pages · PDF`
+                    : file.mimeType.startsWith("image/")
+                      ? "Photo"
+                      : file.mimeType
+                }
                 onPress={() => open({ type: "file", file })}
               />
             ))}

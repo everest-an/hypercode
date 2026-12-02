@@ -1,5 +1,6 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
+import * as ImagePicker from "expo-image-picker";
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -11,6 +12,7 @@ import {
   Clock3,
   FileText,
   Globe2,
+  Image as ImageIcon,
   Inbox,
   Link2,
   Mail,
@@ -924,41 +926,89 @@ export function BrowserScreen() {
   );
 }
 export function FilesScreen() {
-  const { workspace: w, api, refresh, open } = useWorkspace();
+  const { workspace: w, api, refresh, open, notify } = useWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  async function upload() {
+  async function importAsset(asset: {
+    uri: string;
+    name: string;
+    mimeType: string;
+    file?: File;
+  }) {
+    if (Platform.OS === "web") {
+      const form = new FormData();
+      const blob = asset.file ?? (await (await fetch(asset.uri)).blob());
+      form.append("file", blob, asset.name);
+      return api.request<Artifact>("/api/files", form);
+    }
+    const result = await FileSystem.uploadAsync(api.url("/api/files"), asset.uri, {
+      httpMethod: "POST",
+      uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+      fieldName: "file",
+      mimeType: asset.mimeType || "application/octet-stream",
+      headers: { Authorization: `Bearer ${api.token}` },
+    });
+    const payload = JSON.parse(result.body) as Artifact & { error?: string };
+    if (result.status < 200 || result.status >= 300)
+      throw new Error(payload.error || "Could not import this file.");
+    return payload;
+  }
+  async function pickFile() {
     setError("");
     setBusy(true);
     try {
       const result = await DocumentPicker.getDocumentAsync({
-        type: "application/pdf",
+        type: "*/*",
+        multiple: true,
         copyToCacheDirectory: true,
       });
       if (result.canceled) return;
-      const file = result.assets[0];
-      let artifact: Artifact;
-      if (Platform.OS === "web") {
-        const form = new FormData();
-        if (!file.file)
-          throw new Error("The selected file could not be read. Please choose it again.");
-        form.append("file", file.file, file.name);
-        artifact = await api.request<Artifact>("/api/files", form);
-      } else {
-        const result = await FileSystem.uploadAsync(api.url("/api/files"), file.uri, {
-          httpMethod: "POST",
-          uploadType: FileSystem.FileSystemUploadType.MULTIPART,
-          fieldName: "file",
-          mimeType: "application/pdf",
-          headers: { Authorization: `Bearer ${api.token}` },
-        });
-        const payload = JSON.parse(result.body);
-        if (result.status < 200 || result.status >= 300)
-          throw new Error(payload.error || "Could not import this PDF.");
-        artifact = payload;
-      }
+      const imported: Artifact[] = [];
+      for (const file of result.assets)
+        imported.push(
+          await importAsset({
+            uri: file.uri,
+            name: file.name,
+            mimeType: file.mimeType || "application/octet-stream",
+            file: file.file,
+          }),
+        );
       await refresh();
-      open({ type: "file", file: artifact });
+      if (imported.length === 1) open({ type: "file", file: imported[0] });
+      else notify(`${imported.length} files added to Files.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addPhoto() {
+    setError("");
+    setBusy(true);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted)
+        throw new Error("Photo access is off. Enable it in Settings to add photos.");
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsMultipleSelection: true,
+        selectionLimit: 5,
+        quality: 0.9,
+      });
+      if (result.canceled) return;
+      const imported: Artifact[] = [];
+      for (const [index, file] of result.assets.entries())
+        imported.push(
+          await importAsset({
+            uri: file.uri,
+            name: file.fileName || `photo-${Date.now()}-${index + 1}.jpg`,
+            mimeType: file.mimeType || "image/jpeg",
+            file: file.file,
+          }),
+        );
+      await refresh();
+      if (imported.length === 1) open({ type: "file", file: imported[0] });
+      else notify(`${imported.length} photos added to Files.`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -967,13 +1017,18 @@ export function FilesScreen() {
   }
   return (
     <View style={{ gap: 20 }}>
-      <View style={s.between}>
+      <View style={[s.between, { gap: 10, flexWrap: "wrap" }]}>
         <Text style={[s.muted, { flex: 1, marginRight: 15 }]}>
-          Documents, with a little room to work.
+          Documents, photos and files, with a little room to work.
         </Text>
-        <Button primary icon={Upload} busy={busy} onPress={() => void upload()}>
-          Import PDF
-        </Button>
+        <View style={[s.row, { gap: 8 }]}>
+          <Button small icon={ImageIcon} busy={busy} onPress={() => void addPhoto()}>
+            Add photo
+          </Button>
+          <Button primary small icon={Upload} busy={busy} onPress={() => void pickFile()}>
+            Add file
+          </Button>
+        </View>
       </View>
       <ErrorNotice error={error} />
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 18 }}>
@@ -992,37 +1047,56 @@ export function FilesScreen() {
                   alignItems: "center",
                 }}
               >
-                <View
-                  style={{
-                    width: 93,
-                    height: 121,
-                    borderRadius: 5,
-                    backgroundColor: "#0E0F11",
-                    padding: 14,
-                    transform: [{ rotate: "-4deg" }],
-                    borderWidth: 1,
-                    borderColor: "#DDE3DD",
-                  }}
-                >
-                  <View style={[s.row, { gap: 5, marginBottom: 15 }]}>
-                    <FileText size={13} color={colors.blueDark} />
-                    <Text style={{ fontSize: 7, color: colors.blueDark }}>DOCUMENT</Text>
+                {f.mimeType.startsWith("image/") ? (
+                  <Image
+                    source={{ uri: f.url }}
+                    resizeMode="cover"
+                    style={{ height: 175, width: "100%" }}
+                  />
+                ) : f.mimeType === "application/pdf" ? (
+                  <View
+                    style={{
+                      width: 93,
+                      height: 121,
+                      borderRadius: 5,
+                      backgroundColor: "#0E0F11",
+                      padding: 14,
+                      transform: [{ rotate: "-4deg" }],
+                      borderWidth: 1,
+                      borderColor: "#DDE3DD",
+                    }}
+                  >
+                    <View style={[s.row, { gap: 5, marginBottom: 15 }]}>
+                      <FileText size={13} color={colors.blueDark} />
+                      <Text style={{ fontSize: 7, color: colors.blueDark }}>DOCUMENT</Text>
+                    </View>
+                    {[100, 75, 90, 95, 60].map((width, i) => (
+                      <View
+                        key={width}
+                        style={{
+                          height: 3,
+                          backgroundColor: i === 0 ? "#A4BED0" : "#E3E7E3",
+                          width: `${width}%`,
+                          marginBottom: 7,
+                          borderRadius: 3,
+                        }}
+                      />
+                    ))}
                   </View>
-                  {[100, 75, 90, 95, 60].map((width, i) => (
-                    <View
-                      key={width}
-                      style={{
-                        height: 3,
-                        backgroundColor: i === 0 ? "#A4BED0" : "#E3E7E3",
-                        width: `${width}%`,
-                        marginBottom: 7,
-                        borderRadius: 3,
-                      }}
-                    />
-                  ))}
-                </View>
+                ) : (
+                  <View style={{ alignItems: "center", gap: 8 }}>
+                    <FileText size={42} color={colors.blueDark} />
+                    <Text style={s.small}>{f.mimeType || "File"}</Text>
+                  </View>
+                )}
                 <View style={{ position: "absolute", bottom: 12, right: 14 }}>
-                  <Chip>PDF</Chip>
+                  <Chip>
+                    {f.mimeType.startsWith("image/")
+                      ? "IMAGE"
+                      : f.mimeType === "application/pdf"
+                        ? "PDF"
+                        : "FILE"}
+                  </Chip>
                 </View>
               </View>
               <View style={{ padding: 21, gap: 6 }}>
@@ -1030,8 +1104,9 @@ export function FilesScreen() {
                   {f.name}
                 </Text>
                 <Text style={s.small}>
-                  {f.pageCount} {f.pageCount === 1 ? "page" : "pages"} ·{" "}
-                  {Math.max(1, Math.round(f.size / 1024))} KB
+                  {f.mimeType.startsWith("image/") || f.mimeType !== "application/pdf"
+                    ? `${Math.max(1, Math.round(f.size / 1024))} KB`
+                    : `${f.pageCount} ${f.pageCount === 1 ? "page" : "pages"} · ${Math.max(1, Math.round(f.size / 1024))} KB`}
                 </Text>
                 <View style={[s.between, { marginTop: 9 }]}>
                   <Chip>{f.source}</Chip>
@@ -1046,8 +1121,8 @@ export function FilesScreen() {
         <Card>
           <Empty
             icon={FileText}
-            title="Your documents live here"
-            detail="Import a PDF or open a mail attachment to read, fill supported form fields, and share a copy."
+            title="Your files live here"
+            detail="Add a photo, PDF or any file to send it in chat, read it, or share a copy."
           />
         </Card>
       )}

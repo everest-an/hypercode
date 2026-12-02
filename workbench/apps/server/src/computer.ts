@@ -818,7 +818,10 @@ export class ComputerService {
         {
           timeoutMs: 10000,
           input: JSON.stringify({ operation, path, text, base64 }),
-          maxOutputBytes: operation === "read_pdf" ? 15 * 1024 * 1024 : 2 * 1024 * 1024,
+          maxOutputBytes:
+            operation === "read_pdf" || operation === "read_binary"
+              ? 15 * 1024 * 1024
+              : 2 * 1024 * 1024,
         },
       );
       if (result.exitCode !== 0 || result.timedOut || result.interrupted || result.truncated)
@@ -844,6 +847,25 @@ export class ComputerService {
   }
   mkdir(owner: string, path: string) {
     return this.file<{ path: string }>(owner, "mkdir", path);
+  }
+  async writeFile(owner: string, path: string, bytes: Uint8Array) {
+    if (bytes.length > 10 * 1024 * 1024)
+      throw new AppError("Choose a file of 10 MB or smaller", 422);
+    return this.file<{ path: string }>(
+      owner,
+      "write_binary",
+      path,
+      undefined,
+      Buffer.from(bytes).toString("base64"),
+    );
+  }
+  async fileBytes(owner: string, path: string) {
+    const result = await this.file<{ path: string; base64: string }>(
+      owner,
+      "read_binary",
+      path,
+    );
+    return { name: posix.basename(path), bytes: Buffer.from(result.base64, "base64") };
   }
   async writePdf(owner: string, path: string, bytes: Uint8Array) {
     if (bytes.length > 10 * 1024 * 1024 || Buffer.from(bytes.subarray(0, 5)).toString() !== "%PDF-")

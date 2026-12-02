@@ -256,9 +256,10 @@ export class BrowserService {
       const response = await this.request(
         `/sessions/${id}/downloads/${encodeURIComponent(download.id)}`,
       );
-      const file = await this.files.import(
+      const file = await this.files.importUpload(
         owner,
         download.name,
+        download.mimeType,
         new Uint8Array(await response.arrayBuffer()),
         `Browser · ${id}`,
       );

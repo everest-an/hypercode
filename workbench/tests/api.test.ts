@@ -88,6 +88,30 @@ test("sample workspace serves a real PDF and filling creates a new version", asy
   forged.searchParams.set("owner", "another-user");
   assert.equal((await app.request(forged.toString())).status, 403);
 });
+test("file uploads keep photos and generic files with their MIME type", async () => {
+  const photo = new Uint8Array([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+    0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+    0x15, 0xc4, 0x89,
+  ]);
+  const form = new FormData();
+  form.append("file", new Blob([photo], { type: "image/png" }), "photo.png");
+  const uploaded = await app.request("/api/files", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  assert.equal(uploaded.status, 201);
+  const artifact: Artifact = await uploaded.json();
+  assert.equal(artifact.name, "photo.png");
+  assert.equal(artifact.mimeType, "image/png");
+  assert.equal(artifact.kind, "image");
+  assert.equal(artifact.pageCount, 0);
+  const content = await app.request(artifact.url);
+  assert.equal(content.status, 200);
+  assert.equal(content.headers.get("content-type"), "image/png");
+  assert.deepEqual(new Uint8Array(await content.arrayBuffer()), photo);
+});
 test("reviewed sample email persists a receipt, then revocation blocks another proposal", async () => {
   const propose = () =>
     app.request("/api/actions", {

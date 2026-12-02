@@ -16,7 +16,7 @@ import { agentConfigured } from "./agent.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
-import type { Files } from "./files.ts";
+import { type Files, mimeForName } from "./files.ts";
 import type { GoogleAuth } from "./google-auth.ts";
 
 /** Google's own message is the useful one; anything else still has to say which leg failed. */
@@ -485,9 +485,11 @@ export class WorkspaceService {
     const message = await this.db.get<Mail & { connectionId?: string }>(owner, "mail", messageId);
     if (!message?.attachments.includes(reference) || message.connectionId !== connection.id)
       throw new AppError("Attachment not found. Refresh the current account's inbox.", 404);
-    const file = await this.files.import(
+    const name = decodeURIComponent(filename);
+    const file = await this.files.importUpload(
       owner,
-      decodeURIComponent(filename),
+      name,
+      mimeForName(name),
       await this.google(owner, connection.id).getAttachment(messageId, attachmentId),
       `Gmail · ${message.subject}`,
     );

@@ -751,6 +751,8 @@ function FileDetail({ file: f }: { file: Artifact }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const url = api.url(f.url || `/api/files/${f.id}/content`);
+  const isPdf = f.mimeType === "application/pdf";
+  const isImage = f.mimeType.startsWith("image/");
   async function fill() {
     setBusy(true);
     setError("");
@@ -771,12 +773,13 @@ function FileDetail({ file: f }: { file: Artifact }) {
         await Linking.openURL(url);
         return;
       }
-      const target = `${FileSystem.cacheDirectory}${f.id}.pdf`;
+      const extension = f.name.includes(".") ? f.name.split(".").pop() : "bin";
+      const target = `${FileSystem.cacheDirectory}${f.id}.${extension}`;
       await FileSystem.downloadAsync(url, target, {
         headers: { Authorization: `Bearer ${api.token}` },
       });
       if (await Sharing.isAvailableAsync())
-        await Sharing.shareAsync(target, { mimeType: "application/pdf", UTI: "com.adobe.pdf" });
+        await Sharing.shareAsync(target, { mimeType: f.mimeType || "application/octet-stream" });
       else throw new Error("Sharing is not available on this device.");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -785,11 +788,31 @@ function FileDetail({ file: f }: { file: Artifact }) {
   return (
     <Sheet
       title={f.name}
-      subtitle={`${f.pageCount} pages · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`}
+      subtitle={
+        isPdf
+          ? `${f.pageCount} pages · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`
+          : `${f.mimeType} · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`
+      }
       onClose={close}
       wide
     >
-      <PdfReader url={url} token={api.token} pageCount={f.pageCount} />
+      {isPdf ? (
+        <PdfReader url={url} token={api.token} pageCount={f.pageCount} />
+      ) : isImage ? (
+        <Image
+          source={{ uri: url }}
+          style={{ width: "100%", height: 430, borderRadius: 14, backgroundColor: colors.canvas }}
+          resizeMode="contain"
+        />
+      ) : (
+        <Card>
+          <Empty
+            icon={FileText}
+            title="File ready to share"
+            detail="Use Save or share to send this file to another app, or attach it to an email."
+          />
+        </Card>
+      )}
       <View style={[s.row, { gap: 10, marginVertical: 18, flexWrap: "wrap" }]}>
         <Button icon={Download} onPress={() => void share()}>
           {Platform.OS === "web" ? "Open / download" : "Save or share"}
@@ -801,7 +824,7 @@ function FileDetail({ file: f }: { file: Artifact }) {
           Attach to email
         </Button>
       </View>
-      {f.fields && f.fields.length > 0 && (
+      {isPdf && f.fields && f.fields.length > 0 && (
         <Card>
           <SectionHeading title="Fill this form" />
           <Text style={[s.muted, { marginBottom: 18 }]}>
@@ -952,14 +975,8 @@ function BrowserDetail({ initial }: { initial: BrowserSession }) {
             </>
           )}
         </View>
-      ) : browser.status === "active" && browser.consoleUrl ? (
-        <BrowserConsole url={api.url(browser.consoleUrl)} />
-      ) : browser.status === "active" && browser.previewUrl ? (
-        <Image
-          source={{ uri: api.url(browser.previewUrl) }}
-          style={{ width: "100%", height: 450, backgroundColor: colors.canvas }}
-          resizeMode="contain"
-        />
+      ) : browser.status === "active" ? (
+        <BrowserConsole browser={browser} onSession={setLocal} />
       ) : (
         <Empty
           icon={Globe2}
@@ -997,6 +1014,9 @@ function BrowserDetail({ initial }: { initial: BrowserSession }) {
             Close session
           </Button>
         )}
+        <Button primary onPress={close}>
+          Done
+        </Button>
       </View>
     </Sheet>
   );

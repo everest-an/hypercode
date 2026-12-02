@@ -44,6 +44,7 @@ export interface Artifact {
   mimeType: string;
   size: number;
   pageCount: number;
+  kind?: "pdf" | "image" | "file";
   url: string;
   createdAt: string;
   source: string;

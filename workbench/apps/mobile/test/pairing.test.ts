@@ -25,9 +25,12 @@ test("only pair links are treated as pairing", () => {
   assert.equal(parsePairingLink("hypercode://pair?u=http://host:8787"), undefined);
 });
 
-test("a typed address gets a scheme, keeps its port and drops a path", () => {
+test("a typed address gets a scheme and keeps its port and path prefix", () => {
   assert.equal(normalizeServerUrl("192.168.1.20:8787"), "http://192.168.1.20:8787");
-  assert.equal(normalizeServerUrl("https://home.example.com/workspace/"), "https://home.example.com");
+  assert.equal(
+    normalizeServerUrl("https://home.example.com/workspace/"),
+    "https://home.example.com/workspace",
+  );
   assert.equal(normalizeServerUrl("http://user:pass@host:8787"), undefined);
   assert.equal(normalizeServerUrl("javascript:alert(1)"), undefined);
 });

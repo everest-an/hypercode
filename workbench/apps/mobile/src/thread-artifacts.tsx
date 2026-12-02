@@ -1,6 +1,6 @@
 import { ChevronRight, FileText } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Image, Pressable, Text, View } from "react-native";
 import type { Artifact, BrowserSession } from "../../../packages/domain/src";
 import type { AgentArtifact, AgentTask } from "../../../packages/domain/src/agent";
 import { ArtifactCard, TaskCard } from "./agent-ui";
@@ -13,13 +13,20 @@ export function FileThreadCard({ file }: { file: Artifact }) {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Open PDF: ${file.name}`}
+      accessibilityLabel={`Open file: ${file.name}`}
       onPress={() => open({ type: "file", file })}
       style={{ width: "100%", maxWidth: 440 }}
     >
       <Card style={{ padding: 18, backgroundColor: "#16181C", gap: 18 }}>
         <View style={{ borderRadius: 12, padding: 22, backgroundColor: "#0E0F11", gap: 14 }}>
-          <Text style={[s.heading, { fontSize: 18 }]}>{file.name.replace(/\.pdf$/i, "")}</Text>
+          {file.mimeType.startsWith("image/") && (
+            <Image
+              source={{ uri: file.url }}
+              resizeMode="cover"
+              style={{ width: "100%", height: 190, borderRadius: 10 }}
+            />
+          )}
+          <Text style={[s.heading, { fontSize: 18 }]}>{file.name.replace(/\.[a-z0-9]+$/i, "")}</Text>
           {file.fields?.length ? (
             file.fields.slice(0, 4).map((field) => (
               <View
@@ -39,7 +46,9 @@ export function FileThreadCard({ file }: { file: Artifact }) {
             ))
           ) : (
             <Text style={s.muted}>
-              {file.pageCount} {file.pageCount === 1 ? "page" : "pages"} · Tap to read the document
+              {file.mimeType === "application/pdf"
+                ? `${file.pageCount} ${file.pageCount === 1 ? "page" : "pages"} · Tap to read the document`
+                : `${Math.max(1, Math.round(file.size / 1024))} KB · Tap to open`}
             </Text>
           )}
         </View>
@@ -51,7 +60,13 @@ export function FileThreadCard({ file }: { file: Artifact }) {
             <Text numberOfLines={2} style={s.heading}>
               {file.name}
             </Text>
-            <Text style={s.muted}>PDF</Text>
+            <Text style={s.muted}>
+              {file.mimeType.startsWith("image/")
+                ? "Photo"
+                : file.mimeType === "application/pdf"
+                  ? "PDF"
+                  : "File"}
+            </Text>
           </View>
           <ChevronRight size={18} color={colors.muted} />
         </View>
