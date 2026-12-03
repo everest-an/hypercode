@@ -22,9 +22,10 @@ import {
   Sparkles,
   Upload,
 } from "lucide-react-native";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  AppState,
   Image,
   Linking,
   Platform,
@@ -1263,20 +1264,29 @@ function AccountCard() {
     upgradeUrl: string;
   } | null>(null);
   const [error, setError] = useState("");
-  useEffect(() => {
-    let alive = true;
-    api
-      .request("/api/account")
-      .then((r) => {
-        if (alive) setAccount(r as never);
-      })
-      .catch((e) => {
-        if (alive) setError(e instanceof Error ? e.message : String(e));
-      });
-    return () => {
-      alive = false;
-    };
+  const [refreshing, setRefreshing] = useState(false);
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      setAccount((await api.request("/api/account")) as never);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRefreshing(false);
+    }
   }, [api]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  useEffect(() => {
+    // Stripe opens outside the app. Refresh the plan as soon as the person
+    // returns instead of leaving a stale "Free plan" card on screen.
+    const listener = AppState.addEventListener("change", (state) => {
+      if (state === "active") void load();
+    });
+    return () => listener.remove();
+  }, [load]);
   const pct =
     account && account.limits.requests > 0
       ? Math.min(100, Math.round((account.used.requests / account.limits.requests) * 100))
@@ -1308,16 +1318,37 @@ function AccountCard() {
             {account.upgradeUrl ? (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => void Linking.openURL(account.upgradeUrl)}
+                onPress={() => {
+                  setError("");
+                  void Linking.openURL(account.upgradeUrl).catch((e) =>
+                    setError(
+                      e instanceof Error
+                        ? `Could not open the upgrade page: ${e.message}`
+                        : "Could not open the upgrade page.",
+                    ),
+                  );
+                }}
                 style={{ backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 12, alignItems: "center" }}
               >
                 <Text style={{ color: colors.text, fontWeight: "700" }}>Upgrade / top up</Text>
               </Pressable>
             ) : null}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Refresh plan and usage"
+              disabled={refreshing}
+              onPress={() => void load()}
+              style={{ alignItems: "center", paddingVertical: 6, opacity: refreshing ? 0.5 : 1 }}
+            >
+              <Text style={s.small}>
+                {refreshing ? "Checking your plan…" : "Already upgraded? Tap to refresh"}
+              </Text>
+            </Pressable>
           </>
         ) : (
           <Text style={s.muted}>{error || "Loading account..."}</Text>
         )}
+        {account && error ? <Text style={[s.small, { color: colors.danger }]}>{error}</Text> : null}
       </View>
     </View>
   );

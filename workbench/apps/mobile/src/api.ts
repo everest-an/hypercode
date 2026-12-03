@@ -57,17 +57,34 @@ export class MuseApi {
       },
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
     });
-    const payload = await response.json();
+    const text = await response.text();
+    let payload: unknown = {};
+    try {
+      payload = text ? JSON.parse(text) : {};
+    } catch {
+      // A proxy or an old/deleted workspace can answer with HTML. Never let a
+      // JSON parse error replace the actionable connection message.
+      throw new Error(
+        response.ok
+          ? "The workspace returned an unexpected response. Reconnect from Apps."
+          : `The workspace could not be opened (${response.status}). It may have moved or be offline. Reconnect from Apps.`,
+      );
+    }
     if (!response.ok) {
       const message =
-        typeof payload.error === "string" ? payload.error : `Request failed (${response.status})`;
+        payload &&
+        typeof payload === "object" &&
+        "error" in payload &&
+        typeof (payload as { error?: unknown }).error === "string"
+          ? String((payload as { error: string }).error)
+          : `Request failed (${response.status})`;
       if (response.status === 401) {
         this.onUnauthorized?.();
         throw new SessionExpiredError(message);
       }
       throw new Error(message);
     }
-    return payload;
+    return payload as T;
   }
   url(path: string) {
     return path.startsWith("http") ? path : `${this.baseUrl}${path}`;
@@ -109,11 +126,19 @@ async function post<T>(baseUrl: string, path: string, body: unknown): Promise<T>
 }
 
 async function send(baseUrl: string, path: string, init: RequestInit) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20_000);
   try {
-    return await fetch(`${baseUrl}${path}`, init);
-  } catch {
+    return await fetch(`${baseUrl}${path}`, { ...init, signal: controller.signal });
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError")
+      throw new ServerUnreachableError(
+        `${baseUrl} did not answer in 20 seconds. The workspace may be restarting; try again.`,
+      );
     throw new ServerUnreachableError(
       `Cannot reach ${baseUrl}. Check that the computer is awake, on the same network, and running HyperCode.`,
     );
+  } finally {
+    clearTimeout(timer);
   }
 }

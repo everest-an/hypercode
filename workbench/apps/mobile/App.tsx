@@ -13,7 +13,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -86,6 +86,54 @@ const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
   browser: { title: "Browser", subtitle: "Your connected browsing sessions." },
   files: { title: "Files", subtitle: "Documents, forms and filled copies." },
 };
+class AppErrorBoundary extends Component<
+  { children: ReactNode; onReset: () => void },
+  { error?: Error }
+> {
+  state: { error?: Error } = {};
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    // Keep the screen recoverable instead of letting an upgrade-time render
+    // error turn into a blank launch or an app exit.
+    console.error("[HyperCode] render error", error, info.componentStack);
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <SafeAreaView
+        style={{
+          flex: 1,
+          backgroundColor: colors.canvas,
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+          gap: 18,
+        }}
+      >
+        <Mascot size={56} />
+        <ErrorNotice
+          error={`HyperCode hit a startup error after the upgrade: ${this.state.error.message}`}
+        />
+        <Button
+          primary
+          onPress={() => {
+            this.setState({ error: undefined });
+            this.props.onReset();
+          }}
+        >
+          Reset connection and reopen
+        </Button>
+        <Text style={[s.small, { textAlign: "center" }]}>
+          Your files and workspace stay on the server. This only clears the saved session on this
+          phone.
+        </Text>
+      </SafeAreaView>
+    );
+  }
+}
+
 export default function App() {
   const [connection, setConnection] = useState<SavedConnection>();
   const [lastUrl, setLastUrl] = useState<string>();
@@ -105,27 +153,39 @@ export default function App() {
 
   useEffect(() => {
     void (async () => {
-      const initial = await Linking.getInitialURL().catch(() => null);
-      const paired = initial ? parsePairingLink(initial) : undefined;
-      if (paired) setScanned(paired);
-      const saved = await loadConnection();
-      if (saved) {
-        setConnection(saved);
-        setLastUrl(saved.url);
-      } else if (Platform.OS === "web" && !paired) {
-        // The browser on the computer is already trusted. A phone does not get a
-        // workspace for free: it starts on the create/sign-in screen instead.
-        try {
-          const session = await createSession(defaultApiUrl);
-          const next = { url: defaultApiUrl, token: session.token };
-          setConnection(next);
-          setLastUrl(next.url);
-          void saveConnection(next).catch(() => {});
-        } catch (e) {
-          if (e instanceof ServerUnreachableError) setNotice(e.message);
+      try {
+        const initial = await Linking.getInitialURL().catch(() => null);
+        const paired = initial ? parsePairingLink(initial) : undefined;
+        if (paired) setScanned(paired);
+        const saved = await loadConnection();
+        if (saved) {
+          setConnection(saved);
+          setLastUrl(saved.url);
+        } else if (Platform.OS === "web" && !paired) {
+          // The browser on the computer is already trusted. A phone does not get a
+          // workspace for free: it starts on the create/sign-in screen instead.
+          try {
+            const session = await createSession(defaultApiUrl);
+            const next = { url: defaultApiUrl, token: session.token };
+            setConnection(next);
+            setLastUrl(next.url);
+            void saveConnection(next).catch(() => {});
+          } catch (e) {
+            if (e instanceof ServerUnreachableError) setNotice(e.message);
+          }
         }
+      } catch (e) {
+        // A corrupt upgrade-time save must not leave the app on the splash
+        // screen forever. Clear it and let the person reconnect.
+        await clearConnection().catch(() => {});
+        setNotice(
+          e instanceof Error
+            ? `The saved workspace could not be read: ${e.message}`
+            : "The saved workspace could not be read. Connect again.",
+        );
+      } finally {
+        setReady(true);
       }
-      setReady(true);
     })();
   }, []);
 
@@ -173,7 +233,10 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      {!ready ? (
+      <AppErrorBoundary
+        onReset={() => disconnect("The previous session was reset after a startup error.")}
+      >
+        {!ready ? (
         <SafeAreaView
           style={{
             flex: 1,
@@ -208,6 +271,7 @@ export default function App() {
       ) : (
         <ConnectScreen initialUrl={lastUrl} notice={notice} onConnected={connected} />
       )}
+      </AppErrorBoundary>
     </SafeAreaProvider>
   );
 }

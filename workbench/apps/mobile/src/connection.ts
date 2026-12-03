@@ -55,9 +55,18 @@ function decode(raw: string): SavedConnection | undefined {
   if (!value || typeof value !== "object") return undefined;
   if (!("url" in value) || typeof value.url !== "string") return undefined;
   if (!("token" in value) || typeof value.token !== "string") return undefined;
+  const url = value.url.trim().replace(/\/+$/, "");
+  const token = value.token.trim();
+  if (!url || !token) return undefined;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+  } catch {
+    return undefined;
+  }
   return {
-    url: value.url,
-    token: value.token,
+    url,
+    token,
     accessKey:
       "accessKey" in value && typeof value.accessKey === "string" ? value.accessKey : undefined,
   };
