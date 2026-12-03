@@ -161,6 +161,7 @@ export function ConnectScreen(props: {
             padding: 24,
           }}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           <View style={{ width: "100%", maxWidth: 430, gap: 20 }}>
             {props.onCancel && (

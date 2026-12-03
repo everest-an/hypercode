@@ -21,6 +21,7 @@ import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
 import { Files, mimeForName } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
+import { MailboxService } from "./mailbox.ts";
 import { Pairing } from "./pairing.ts";
 import { WorkspaceService } from "./workspace.ts";
 
@@ -54,13 +55,17 @@ export async function createApp(
   const auth = await createAuth(db, config),
     files = new Files(db, config, auth),
     google = new GoogleAuth(db, config),
-    workspace = new WorkspaceService(db, config, files, google);
+    mailbox = new MailboxService(db, config, files),
+    workspace = new WorkspaceService(db, config, files, google, mailbox);
   const actions = new ActionService(db, {
     execute: (owner, input, connectionId, targetVersion) =>
       workspace.execute(owner, input, connectionId, targetVersion),
     prepare: (owner, input, connectionId) => workspace.prepare(owner, input, connectionId),
     connected: (owner) => workspace.connected(owner),
     connection: (owner) => workspace.connection(owner),
+    emailReady: (owner) => workspace.emailReady(owner),
+    emailAccount: (owner) => workspace.emailAccount(owner),
+    emailMode: (owner) => workspace.emailMode(owner),
   });
   const browser = new BrowserService(db, config, auth, files);
   const computer = new ComputerService(db, config, options.docker);
@@ -154,6 +159,7 @@ export async function createApp(
         : Number(process.env.FREE_MONTHLY_TOKENS ?? 500000),
       expiresAt,
     );
+    await mailbox.ensure(body.owner);
     await db.recordBillingEvent(body.owner, `admin.account.${plan}`, body);
     return c.json({ ok: true, plan, expiresAt });
   });
@@ -279,6 +285,19 @@ export async function createApp(
     const { returnOrigin } = await google.callback(state, code);
     return c.html(callbackPage("Google is connected", returnOrigin));
   });
+  // Inbound mail is authenticated by a shared secret, not a user session, so it
+  // must be registered before the /api/* session gate below. The body is kept
+  // as raw MIME when the provider posts it; JSON is accepted for simple relays.
+  app.post("/api/mail/inbound", async (c) => {
+    if (!mailbox.verifyInboundSecret(c.req.header("x-hypercode-mail-secret")))
+      return c.json({ error: "unauthorized" }, 401);
+    return c.json(
+      await mailbox.receive(
+        await c.req.text(),
+        c.req.header("content-type") ?? "text/plain",
+      ),
+    );
+  });
   app.use("/api/*", async (c, next) => {
     const signedRoute =
       /^\/api\/files\/[^/]+\/content$|^\/api\/browsers\/[^/]+\/(?:preview|console)$/.test(
@@ -312,6 +331,28 @@ export async function createApp(
     );
     return c.json({ ...snapshot, computerEnabled: await computer.canUse(c.get("owner")) });
   });
+  app.get("/api/mailbox", async (c) => c.json(await mailbox.view(c.get("owner"))));
+  app.put("/api/mailbox", async (c) => {
+    const body = z
+      .object({
+        displayName: z.string().trim().min(1).max(80).optional(),
+        address: z.email().max(254).optional(),
+        sendMode: z.enum(["platform", "smtp", "google"]).optional(),
+        smtp: z
+          .object({
+            host: z.string().trim().min(1).max(255),
+            port: z.number().int().min(1).max(65535),
+            secure: z.boolean(),
+            username: z.string().trim().min(1).max(255),
+            password: z.string().min(1).max(1024).optional(),
+          })
+          .nullable()
+          .optional(),
+      })
+      .parse(await c.req.json());
+    return c.json(await mailbox.update(c.get("owner"), body));
+  });
+  app.post("/api/mailbox/test", async (c) => c.json(await mailbox.test(c.get("owner"))));
   app.route("/api/agent", agentRoutes(agent));
   // 内部 LLM 网关：agent 的模型调用统一在此计量
   app.route("/internal/llm/v1", llmProxyRoutes(db));
@@ -538,5 +579,5 @@ export async function createApp(
   app.get("/", (c) =>
     c.json({ name: "HyperCode", app: "http://localhost:8081", health: "/api/health" }),
   );
-  return { app, auth, files, actions, workspace, agent, computer, pairing };
+  return { app, auth, files, actions, workspace, mailbox, agent, computer, pairing };
 }

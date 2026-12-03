@@ -10,6 +10,7 @@ import {
   PanelsTopLeft,
   Shapes,
   SquareCheck,
+  SquarePen,
   X,
 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -353,6 +354,7 @@ function WorkspaceShell({
     loading: threadsLoading,
     error: threadsError,
     retry: retryThreads,
+    start: startThread,
     enabled: richThreads,
   } = useMuseThread();
   const [threadsOpen, setThreadsOpen] = useState(false);
@@ -468,6 +470,15 @@ function WorkspaceShell({
               {section === "chat" && <ComputerEntry />}
             </View>
             <View style={{ position: "absolute", right: 0, top: 16 }}>
+              {section === "chat" && richThreads && (
+                <View style={{ position: "absolute", right: 44, top: 0 }}>
+                  <IconButton
+                    icon={SquarePen}
+                    label="Start a new side chat"
+                    onPress={startThread}
+                  />
+                </View>
+              )}
               <IconButton
                 icon={Bell}
                 label={`Notifications, ${pending} unread or pending`}
@@ -496,6 +507,7 @@ function WorkspaceShell({
                 showsVerticalScrollIndicator={false}
                 contentContainerStyle={{ paddingHorizontal: desktop ? 42 : 22, paddingBottom: 28 }}
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
               >
                 {utility && (
                   <Button

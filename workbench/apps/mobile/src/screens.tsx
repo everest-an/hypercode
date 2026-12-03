@@ -42,6 +42,7 @@ import type {
 } from "../../../packages/domain/src";
 import { localDateTime, zonedInstant } from "./date-time";
 import { waitForGoogleHandback } from "./google-return";
+import { MailboxSheet } from "./mailbox-sheet";
 import {
   Button,
   Card,
@@ -574,7 +575,7 @@ export function MailScreen() {
             detail={
               query
                 ? "Try a different name or subject."
-                : "Connect Google in Connections to read your mail here."
+                : `Your HyperCode Mail address is ${w.profile.email}. Mail sent there appears here; you can also connect Google in Connections.`
             }
           />
         )}
@@ -1377,7 +1378,16 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   }
   const google = w.connections.find((c) => c.id === "google");
   const connected = google?.status === "connected" || google?.status === "sample";
+  const mailbox = w.connections.find((c) => c.id === "mail");
   const rows = [
+    {
+      id: "mail",
+      name: "HyperCode Mail",
+      icon: Inbox,
+      color: "#19A974",
+      connected: mailbox?.status === "connected",
+      group: "mail",
+    },
     { id: "gmail", name: "Gmail", icon: Mail, color: "#EA5B4D", connected, group: "google" },
     {
       id: "calendar",
@@ -1477,17 +1487,27 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
       {!rows.length && <Text style={s.muted}>No matching connectors.</Text>}
       {selected && (
         <Sheet
-          title={selected === "google" ? "Google connections" : "OpenBot"}
+          title={
+            selected === "google"
+              ? "Google connections"
+              : selected === "mail"
+                ? "HyperCode Mail"
+                : "OpenBot"
+          }
           subtitle={
             selected === "google"
               ? w.mode === "sample"
                 ? `${google?.account ?? "not connected"} · demo account, not a real Google sign-in`
                 : google?.account
-              : "A computer for your agent"
+              : selected === "mail"
+                ? mailbox?.account
+                : "A computer for your agent"
           }
           onClose={() => setSelected(undefined)}
         >
-          {selected === "google" ? (
+          {selected === "mail" ? (
+            <MailboxSheet onClose={() => setSelected(undefined)} />
+          ) : selected === "google" ? (
             <View style={{ gap: 18 }}>
               <Text style={s.muted}>
                 {w.mode === "sample"

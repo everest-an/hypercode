@@ -29,6 +29,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -537,6 +538,7 @@ export function ChatScreen({
   function send() {
     const text = draft.trim();
     if ((!text && !attachments.length) || !isReady || !loaded) return;
+    Keyboard.dismiss();
     if (voiceActive.current) {
       try {
         ExpoSpeechRecognitionModule.stop();
@@ -583,6 +585,8 @@ export function ChatScreen({
           setAwayFromLatest(visible.length > 0 && !nearEnd);
         }}
         scrollEventThrottle={100}
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+        onScrollBeginDrag={() => Keyboard.dismiss()}
         onContentSizeChange={() => {
           if (active && visible.length > 0 && followLatest.current)
             list.current?.scrollToEnd({ animated: false });

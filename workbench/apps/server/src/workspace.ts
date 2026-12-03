@@ -18,8 +18,19 @@ import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 import { type Files, mimeForName } from "./files.ts";
 import type { GoogleAuth } from "./google-auth.ts";
+import type { MailboxService } from "./mailbox.ts";
 
 /** Google's own message is the useful one; anything else still has to say which leg failed. */
+type StoredMail = Mail & {
+  connectionId?: string;
+  messageId?: string;
+  references?: string[];
+};
+
+function isPlatformMail(mail: StoredMail) {
+  return mail.connectionId === "platform" || mail.connectionId === "smtp";
+}
+
 function googleFailure(reason: unknown) {
   return reason instanceof Error ? reason.message.slice(0, 200) : "Google read failed";
 }
@@ -46,6 +57,7 @@ export class WorkspaceService {
     private readonly config: Config,
     private readonly files: Files,
     private readonly googleAuth: GoogleAuth,
+    private readonly mailbox: MailboxService,
   ) {}
   google(owner: string, connectionId?: string) {
     return new GoogleClient({
@@ -70,6 +82,25 @@ export class WorkspaceService {
     return this.config.mode === "sample"
       ? (await this.db.get<{ enabled: boolean }>(owner, "settings", "google"))?.enabled !== false
       : Boolean(await this.googleAuth.tokens(owner));
+  }
+  /** Local mail is owned by HyperCode, so it is readable without a Google grant. */
+  private async localMail(owner: string) {
+    return (await this.db.list<StoredMail>(owner, "mail")).filter(isPlatformMail);
+  }
+  async emailReady(owner: string) {
+    if (this.config.mode === "sample") return true;
+    const mailbox = await this.mailbox.ensure(owner);
+    if (mailbox.sendMode === "google") return Boolean(await this.googleAuth.tokens(owner));
+    return true;
+  }
+  async emailAccount(owner: string) {
+    const mailbox = await this.mailbox.ensure(owner);
+    return mailbox.sendMode === "google"
+      ? ((await this.googleAuth.tokens(owner))?.account ?? mailbox.address)
+      : mailbox.address;
+  }
+  async emailMode(owner: string) {
+    return (await this.mailbox.ensure(owner)).sendMode;
   }
   async calendars(owner: string) {
     const connection = await this.connection(owner);
@@ -117,40 +148,67 @@ export class WorkspaceService {
     return result;
   }
   async thread(owner: string, id: string) {
+    const local = (await this.db.list<StoredMail>(owner, "mail")).filter(
+      (mail) => mail.threadId === id,
+    );
+    if (this.config.mode === "sample") {
+      if (!local.length) throw new AppError("Mail thread not found", 404);
+      return local.sort((a, b) => a.date.localeCompare(b.date));
+    }
     const connection = await this.connection(owner);
-    if (!connection) throw new AppError("Google is disconnected", 409);
-    const mail =
-      this.config.mode === "sample"
-        ? (await this.db.list<Mail>(owner, "mail")).filter((m) => m.threadId === id)
-        : await this.cacheMail(
-            owner,
-            await this.google(owner, connection.id).getThread(id),
-            connection.id,
-          );
-    if (!mail.length) throw new AppError("Mail thread not found", 404);
-    return mail.sort((a, b) => a.date.localeCompare(b.date));
-  }
-  async searchMail(owner: string, query: string) {
-    const connection = await this.connection(owner);
-    if (!connection) throw new AppError("Google is disconnected", 409);
-    if (this.config.mode === "live")
-      return this.cacheMail(
+    if (!connection) {
+      if (!local.length) throw new AppError("Mail thread not found", 404);
+      return local.sort((a, b) => a.date.localeCompare(b.date));
+    }
+    try {
+      const googleMail = await this.cacheMail(
         owner,
-        await this.google(owner, connection.id).listMail(query || "in:inbox"),
+        await this.google(owner, connection.id).getThread(id),
         connection.id,
       );
+      const merged = new Map<string, Mail>();
+      for (const mail of [...local, ...googleMail]) merged.set(mail.id, mail);
+      return [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
+    } catch (error) {
+      if (local.length) return local.sort((a, b) => a.date.localeCompare(b.date));
+      throw error;
+    }
+  }
+  async searchMail(owner: string, query: string) {
     const words = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    return (await this.db.list<Mail>(owner, "mail"))
-      .filter(
-        (message) =>
-          !/^Sent\b/i.test(message.label) &&
-          words.every((word) =>
-            `${message.sender} ${message.from} ${message.subject} ${message.body}`
-              .toLowerCase()
-              .includes(word),
-          ),
-      )
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const matches = (message: Mail) =>
+      !/^Sent\b/i.test(message.label) &&
+      words.every((word) =>
+        `${message.sender} ${message.from} ${message.subject} ${message.body}`
+          .toLowerCase()
+          .includes(word),
+      );
+    const local = (await this.localMail(owner)).filter((message) =>
+      query
+        ? matches(message)
+        : !/^Sent\b/i.test(message.label),
+    );
+    const connection = await this.connection(owner);
+    if (this.config.mode === "live" && connection) {
+      try {
+        const googleMail = await this.cacheMail(
+          owner,
+          await this.google(owner, connection.id).listMail(query || "in:inbox"),
+          connection.id,
+        );
+        const merged = new Map<string, Mail>();
+        for (const mail of [...local, ...googleMail]) merged.set(mail.id, mail);
+        return [...merged.values()].sort((a, b) => b.date.localeCompare(a.date));
+      } catch {
+        // A Google outage must not hide mail HyperCode already owns.
+      }
+    }
+    if (this.config.mode === "sample") {
+      return (await this.db.list<Mail>(owner, "mail"))
+        .filter((message) => !query || matches(message))
+        .sort((a, b) => b.date.localeCompare(a.date));
+    }
+    return local.sort((a, b) => b.date.localeCompare(a.date));
   }
   async ensureSample(owner: string, actions: ActionService) {
     if (this.config.mode !== "sample") return;
@@ -283,12 +341,24 @@ export class WorkspaceService {
       events: CalendarEvent[] = [];
     const degraded: { source: "mail" | "events"; message: string }[] = [];
     const connected = await this.connected(owner);
+    const local = (await this.localMail(owner)).filter((message) =>
+      query
+        ? `${message.sender} ${message.from} ${message.subject} ${message.body}`
+            .toLowerCase()
+            .includes(query.toLowerCase())
+        : true,
+    );
+    const mergeMail = (googleMail: Mail[]) => {
+      const merged = new Map<string, Mail>();
+      for (const message of [...local, ...googleMail]) merged.set(message.id, message);
+      return [...merged.values()];
+    };
     if (this.config.mode === "live" && connected) {
       const connection = await this.connection(owner);
       if (!connection) throw new AppError("Google is disconnected", 409);
       if (Date.now() < (this.googlePausedUntil.get(owner) ?? 0)) {
         // 退避窗口内不打 Google：读上次缓存，并把"这是缓存"如实告诉调用方
-        mail = await this.db.list<Mail>(owner, "mail");
+        mail = mergeMail(await this.db.list<Mail>(owner, "mail"));
         events = await this.db.list<CalendarEvent>(owner, "events");
         degraded.push(
           { source: "mail", message: "Google reads paused after a rate limit" },
@@ -301,9 +371,9 @@ export class WorkspaceService {
           google.listEvents(),
         ]);
         if (mailResult.status === "fulfilled")
-          mail = await this.cacheMail(owner, mailResult.value, connection.id);
+          mail = mergeMail(await this.cacheMail(owner, mailResult.value, connection.id));
         else {
-          mail = await this.db.list<Mail>(owner, "mail");
+          mail = mergeMail(await this.db.list<Mail>(owner, "mail"));
           degraded.push({ source: "mail", message: googleFailure(mailResult.reason) });
         }
         if (eventsResult.status === "fulfilled") {
@@ -323,16 +393,23 @@ export class WorkspaceService {
         mail = mail.filter((m) =>
           `${m.sender} ${m.subject} ${m.body}`.toLowerCase().includes(query.toLowerCase()),
         );
+    } else if (this.config.mode === "live") {
+      mail = local;
+      events = [];
     } else {
       mail = [];
       events = [];
     }
     const tokens = this.config.mode === "live" ? await this.googleAuth.tokens(owner) : null;
+    const mailbox = this.config.mode === "live" ? await this.mailbox.ensure(owner) : null;
     return {
       mode: this.config.mode,
       profile: {
         name: this.config.mode === "sample" ? "Alex" : "You",
-        email: tokens?.account ?? (this.config.mode === "sample" ? "alex@example.com" : ""),
+        email:
+          tokens?.account ??
+          mailbox?.address ??
+          (this.config.mode === "sample" ? "alex@example.com" : ""),
       },
       mail: mail.sort((a, b) => b.date.localeCompare(a.date)),
       events: events.sort((a, b) => a.start.localeCompare(b.start)),
@@ -354,6 +431,13 @@ export class WorkspaceService {
             tokens?.account ?? (this.config.mode === "sample" ? "alex@example.com" : undefined),
           capabilities:
             this.config.mode === "sample" ? ["Gmail", "Calendar"] : (tokens?.scopes ?? []),
+        },
+        {
+          id: "mail",
+          name: "HyperCode Mail",
+          status: mailbox ? "connected" : "unconfigured",
+          account: mailbox?.address,
+          capabilities: ["Send", "Receive", "Attachments"],
         },
         {
           id: "browser",
@@ -430,19 +514,6 @@ export class WorkspaceService {
       await this.db.put(owner, "events", { ...input.data, id });
       return `Saved to local calendar · ${id}`;
     }
-    const tokens = await this.googleAuth.tokens(owner);
-    if (!tokens) throw new AppError("Google is disconnected", 409);
-    const capability = input.kind === "email.send" ? "gmail.send" : "calendar.events";
-    if (!tokens.scopes.includes(`https://www.googleapis.com/auth/${capability}`))
-      throw new AppError("Enable Google write access in Connections before approving", 403);
-    if (tokens.connectionId !== connectionId)
-      throw new AppError("Google account or connection changed. Prepare a new action.", 409);
-    const google = this.google(owner, connectionId);
-    if ((input.kind === "calendar.update" || input.kind === "calendar.delete") && !targetVersion)
-      throw new AppError(
-        "This calendar review predates target-version checks. Prepare a new review.",
-        409,
-      );
     if (input.kind === "email.send") {
       const attachments = await Promise.all(
         input.data.attachmentIds.map(async (id) => {
@@ -454,9 +525,32 @@ export class WorkspaceService {
           };
         }),
       );
-      const receipt = await google.sendEmail(input.data, attachments);
-      return `Gmail sent message · ${receipt.id}`;
+      const mailbox = await this.mailbox.ensure(owner);
+      if (mailbox.sendMode === "google") {
+        const tokens = await this.googleAuth.tokens(owner);
+        if (!tokens) throw new AppError("Connect Google or switch this mailbox to HyperCode Mail", 409);
+        if (!tokens.scopes.includes("https://www.googleapis.com/auth/gmail.send"))
+          throw new AppError("Enable Google write access in Connections before approving", 403);
+        if (tokens.connectionId !== connectionId)
+          throw new AppError("Google account or connection changed. Prepare a new action.", 409);
+        const receipt = await this.google(owner, connectionId).sendEmail(input.data, attachments);
+        return `Gmail sent message · ${receipt.id}`;
+      }
+      const receipt = await this.mailbox.send(owner, input.data, attachments);
+      return `HyperCode Mail sent message · ${receipt.id}`;
     }
+    const tokens = await this.googleAuth.tokens(owner);
+    if (!tokens) throw new AppError("Google is disconnected", 409);
+    if (!tokens.scopes.includes("https://www.googleapis.com/auth/calendar.events"))
+      throw new AppError("Enable Google write access in Connections before approving", 403);
+    if (tokens.connectionId !== connectionId)
+      throw new AppError("Google account or connection changed. Prepare a new action.", 409);
+    const google = this.google(owner, connectionId);
+    if ((input.kind === "calendar.update" || input.kind === "calendar.delete") && !targetVersion)
+      throw new AppError(
+        "This calendar review predates target-version checks. Prepare a new review.",
+        409,
+      );
     if (input.kind === "calendar.delete") {
       await google.deleteEvent(input.data.calendarId, input.data.eventId, targetVersion);
       await this.db.remove(owner, "events", input.data.eventId);

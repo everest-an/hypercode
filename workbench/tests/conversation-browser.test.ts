@@ -198,16 +198,18 @@ test("chat mail tools report disconnected mail and refuse another owner's thread
   const fixture = await chatFixture(t);
   await fixture.workspace.ensureSample("another-owner", fixture.actions);
   await fixture.db.put("local-user", "settings", { id: "google", enabled: false });
-  async function toolError() {
+  async function toolResult() {
     const events = (await lastValueFrom(fixture.conversation.run(runInput()).pipe(toArray()))).map(
       (event) => EventSchemas.parse(event),
     );
     const result = events.find((event) => event.type === EventType.TOOL_CALL_RESULT);
     assert.ok(result && result.type === EventType.TOOL_CALL_RESULT);
-    return JSON.parse(result.content).error;
+    return JSON.parse(result.content);
   }
-  assert.match(await toolError(), /disconnected/);
+  // Local HyperCode Mail is readable even without a Google grant, so an empty
+  // search is a valid result instead of a connector error.
+  assert.equal((await toolResult()).error, undefined);
   await fixture.db.put("local-user", "settings", { id: "google", enabled: true });
   call = { name: "read_mail_thread", arguments: { threadId: "trip-thread" } };
-  assert.match(await toolError(), /not found/);
+  assert.match((await toolResult()).error, /not found/);
 });

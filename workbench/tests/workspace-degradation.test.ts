@@ -6,6 +6,7 @@ import type { Config } from "../apps/server/src/config.ts";
 import { createStore } from "../apps/server/src/db.ts";
 import { Files } from "../apps/server/src/files.ts";
 import { GoogleAuth } from "../apps/server/src/google-auth.ts";
+import { MailboxService } from "../apps/server/src/mailbox.ts";
 import { WorkspaceService } from "../apps/server/src/workspace.ts";
 import type { Mail } from "../packages/domain/src/index.ts";
 import type { GoogleClient } from "../packages/integrations/src/google.ts";
@@ -75,7 +76,13 @@ async function fixture() {
   const config = liveConfig();
   const auth = new Auth(db, config, "test-signing-key");
   const files = new Files(db, config, auth);
-  const service = new Faked(db, config, files, new GoogleAuth(db, config));
+  const service = new Faked(
+    db,
+    config,
+    files,
+    new GoogleAuth(db, config),
+    new MailboxService(db, config, files),
+  );
   return { db, service };
 }
 

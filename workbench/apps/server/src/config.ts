@@ -49,6 +49,18 @@ export interface Config {
   googleClientId?: string;
   googleClientSecret?: string;
   googleRedirectUri: string;
+  platformMailDomain?: string;
+  platformMailFrom?: string;
+  platformMailFromName?: string;
+  platformMailAllowAliasFrom?: boolean;
+  platformSmtp?: {
+    host: string;
+    port: number;
+    secure: boolean;
+    username: string;
+    password: string;
+  };
+  mailInboundSecret?: string;
   workerUrl?: string;
   workerToken?: string;
   taskWorkerEnabled?: boolean;
@@ -124,6 +136,21 @@ export function readConfig(): Config {
     googleClientId: process.env.GOOGLE_CLIENT_ID,
     googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
     googleRedirectUri: `${publicUrl}/api/google/callback`,
+    platformMailDomain: process.env.PLATFORM_MAIL_DOMAIN?.trim() || "agent.awareliquid.ai",
+    platformMailFrom: process.env.PLATFORM_MAIL_FROM?.trim(),
+    platformMailFromName: process.env.PLATFORM_MAIL_FROM_NAME?.trim() || "HyperCode Mail",
+    platformMailAllowAliasFrom: process.env.PLATFORM_MAIL_ALLOW_ALIAS_FROM === "1",
+    platformSmtp:
+      process.env.PLATFORM_SMTP_HOST && process.env.PLATFORM_SMTP_USER && process.env.PLATFORM_SMTP_PASS
+        ? {
+            host: process.env.PLATFORM_SMTP_HOST.trim(),
+            port: Number(process.env.PLATFORM_SMTP_PORT ?? 465),
+            secure: process.env.PLATFORM_SMTP_SECURE !== "false",
+            username: process.env.PLATFORM_SMTP_USER.trim(),
+            password: process.env.PLATFORM_SMTP_PASS,
+          }
+        : undefined,
+    mailInboundSecret: process.env.MAIL_INBOUND_SECRET?.trim(),
     workerUrl: process.env.BROWSER_WORKER_URL,
     workerToken: process.env.WORKER_TOKEN,
     taskWorkerEnabled: process.env.TASK_WORKER_ENABLED !== "false",

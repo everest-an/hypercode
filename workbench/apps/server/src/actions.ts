@@ -26,6 +26,10 @@ interface Options {
   }>;
   connected: (owner: string) => Promise<boolean>;
   connection?: (owner: string) => Promise<{ id: string; account: string } | null>;
+  /** An email can go through HyperCode Mail even when Google is not connected. */
+  emailReady?: (owner: string) => Promise<boolean>;
+  emailAccount?: (owner: string) => Promise<string | undefined>;
+  emailMode?: (owner: string) => Promise<"platform" | "smtp" | "google">;
   now?: () => number;
 }
 export class ActionService {
@@ -52,9 +56,25 @@ export class ActionService {
     }
     const parsed = proposalSchema.parse(raw);
     const connection = await this.options.connection?.(owner);
-    if (this.options.connection && !connection)
+    if (this.options.connection && !connection && parsed.kind !== "email.send")
       throw new AppError("Connect Google before preparing an action", 409);
-    const prepared = await this.options.prepare?.(owner, parsed, connection?.id);
+    const emailMode =
+      parsed.kind === "email.send" ? await this.options.emailMode?.(owner) : undefined;
+    const viaGoogle =
+      parsed.kind === "email.send" ? emailMode === "google" || (!emailMode && Boolean(connection)) : true;
+    const actionConnection = viaGoogle ? connection : undefined;
+    if (parsed.kind === "email.send" && !viaGoogle) {
+      if (this.options.emailReady && !(await this.options.emailReady(owner)))
+        throw new AppError(
+          "Set up HyperCode Mail or connect Google before preparing an email",
+          409,
+        );
+    }
+    const emailAccount =
+      parsed.kind === "email.send" && !viaGoogle
+        ? await this.options.emailAccount?.(owner)
+        : undefined;
+    const prepared = await this.options.prepare?.(owner, parsed, actionConnection?.id);
     const input = proposalSchema.parse(prepared?.input ?? parsed);
     const title =
       input.kind === "email.send"
@@ -69,8 +89,8 @@ export class ActionService {
       title,
       kind: input.kind,
       data: input.data,
-      account: connection?.account,
-      connectionId: connection?.id,
+      account: actionConnection?.account ?? emailAccount,
+      connectionId: actionConnection?.id,
       target: prepared?.target,
       targetVersion: prepared?.targetVersion,
       status: "awaiting_review",
@@ -78,7 +98,8 @@ export class ActionService {
         .update(
           JSON.stringify({
             input,
-            connection,
+            connection: actionConnection,
+            emailAccount,
             target: prepared?.target,
             targetVersion: prepared?.targetVersion,
           }),
@@ -133,9 +154,21 @@ export class ActionService {
       }
       throw new AppError("This review expired. Create a fresh proposal.", 409);
     }
-    if (decision === "approve" && !(await this.options.connected(owner)))
-      throw new AppError("Google is disconnected. Reconnect before approving this action.", 409);
-    if (decision === "approve" && this.options.connection) {
+    if (decision === "approve") {
+      if (proposal.kind === "email.send" && !proposal.connectionId) {
+        const ready = this.options.emailReady
+          ? await this.options.emailReady(owner)
+          : await this.options.connected(owner);
+        if (!ready)
+          throw new AppError(
+            "HyperCode Mail is not available or Google is disconnected. Set up mail in Connections before approving.",
+            409,
+          );
+      } else if (!(await this.options.connected(owner))) {
+        throw new AppError("Google is disconnected. Reconnect before approving this action.", 409);
+      }
+    }
+    if (decision === "approve" && proposal.connectionId && this.options.connection) {
       const connection = await this.options.connection(owner);
       if (
         !connection ||

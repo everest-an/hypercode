@@ -114,7 +114,10 @@ export async function createBrowserManager(options: {
     const target = await validatePublicUrl(url);
     const { page } = active(id);
     try {
-      await page.goto(target.url.href, { waitUntil: "domcontentloaded", timeout: 20_000 });
+      await page.goto(target.url.href, { waitUntil: "domcontentloaded", timeout: 25_000 });
+      // SPAs such as ChatGPT finish rendering after domcontentloaded. Do not make
+      // every navigation wait for networkidle, but give the page a short chance.
+      await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {});
       // Chromium can follow redirects outside Playwright's initial route hook.
       // The proxy blocks those sockets, but its 403 is still an HTTP response:
       // validate the final location so the API does not report it as success.
@@ -125,9 +128,10 @@ export async function createBrowserManager(options: {
       }
       // A successful attachment intentionally aborts page navigation.
       if (!(error instanceof Error && /Download is starting/.test(error.message))) {
+        const host = target.url.host;
         throw new WorkerError(
           "NAVIGATION_FAILED",
-          "The page could not be loaded. It may be unreachable or contain a blocked destination.",
+          `${host} could not be opened. It may block automated browsers, require a sign-in, or be unreachable. Open it on your phone if the site shows a verification screen.`,
           502,
         );
       }
@@ -181,8 +185,12 @@ export async function createBrowserManager(options: {
         },
         headless: true,
         viewport: { width: 1280, height: 800 },
+        locale: "en-US",
+        timezoneId: "Asia/Shanghai",
+        userAgent:
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
         proxy: { server: proxy.url, bypass: "<-loopback>" },
-        serviceWorkers: "block",
+        serviceWorkers: "allow",
         acceptDownloads: true,
         downloadsPath: tempDirectory,
         timeout: 25_000,
@@ -190,6 +198,7 @@ export async function createBrowserManager(options: {
           "--disable-quic",
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
           "--disable-extensions",
+          "--disable-blink-features=AutomationControlled",
           "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
         ],
       });
@@ -214,6 +223,11 @@ export async function createBrowserManager(options: {
       } catch (error) {
         if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
       }
+      await context.addInitScript(() => {
+        Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+        Object.defineProperty(navigator, "languages", { get: () => ["en-US", "en"] });
+        Object.defineProperty(navigator, "plugins", { get: () => [1, 2, 3, 4, 5] });
+      });
       await context.route("**/*", async (route) => {
         try {
           await validatePublicUrl(route.request().url());
@@ -222,15 +236,12 @@ export async function createBrowserManager(options: {
           await route.abort("blockedbyclient").catch(() => {});
         }
       });
-      await context.routeWebSocket("**/*", (socket) => socket.close());
       for (const old of context.pages()) await old.close();
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
+      await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
       const instance: Running = { context, page, touched: Date.now(), pending: new Set() };
       running.set(id, instance);
-      context.on("page", (popup) => {
-        void popup.close();
-      });
       page.on("dialog", (dialog) => {
         void dialog.dismiss();
       });

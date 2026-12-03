@@ -3,6 +3,7 @@ import {
   ChevronUp,
   CornerDownLeft,
   Delete,
+  ExternalLink,
   Globe2,
   RefreshCw,
 } from "lucide-react-native";
@@ -10,6 +11,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
+  Linking,
   PanResponder,
   Pressable,
   Text,
@@ -68,6 +71,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
 
   async function go() {
     if (busy) return;
+    Keyboard.dismiss();
     let target: string;
     try {
       target = browserAddress(url);
@@ -108,6 +112,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
   function sendText() {
     const value = text.trim();
     if (!value) return;
+    Keyboard.dismiss();
     void act({ type: "text", text: value }).then(() => setText(""));
   }
 
@@ -245,6 +250,13 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
           onPress={() => {
             setError("");
             setTick((value) => value + 1);
+          }}
+        />
+        <Control
+          icon={ExternalLink}
+          label="Open on phone"
+          onPress={() => {
+            if (session.url) void Linking.openURL(session.url);
           }}
         />
       </View>
