@@ -70,6 +70,13 @@ function monthStart(): Date {
 export function llmProxyRoutes(store: Store): Hono {
   const app = new Hono();
 
+  app.use("*", async (c, next) => {
+    const expected = (process.env.INTERNAL_LLM_TOKEN ?? process.env.TOKEN_ENCRYPTION_KEY ?? "").trim();
+    if (!expected || c.req.header("x-hypercode-internal") !== expected)
+      return c.json({ error: { message: "unauthorized" } }, 401);
+    await next();
+  });
+
   app.post("/chat/completions", async (c) => {
     const { base, key } = upstreamConfig();
     if (!key) return c.json({ error: { message: "upstream api key missing" } }, 500);

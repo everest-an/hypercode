@@ -58,6 +58,22 @@ test("API protects private data and rejects unrelated web origins", async () => 
     403,
   );
 });
+test("the internal LLM gateway rejects callers without its secret", async () => {
+  process.env.INTERNAL_LLM_TOKEN = "test-internal-gateway-token";
+  try {
+    assert.equal((await app.request("/internal/llm/v1/quota")).status, 401);
+    assert.equal(
+      (
+        await app.request("/internal/llm/v1/quota", {
+          headers: { "x-hypercode-internal": "test-internal-gateway-token" },
+        })
+      ).status,
+      200,
+    );
+  } finally {
+    delete process.env.INTERNAL_LLM_TOKEN;
+  }
+});
 test("sample workspace serves a real PDF and filling creates a new version", async () => {
   const response = await app.request("/api/workspace", { headers: headers() });
   assert.equal(response.status, 200);

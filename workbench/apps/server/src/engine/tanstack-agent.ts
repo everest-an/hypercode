@@ -114,7 +114,7 @@ function responsesFetch(input: string | URL | Request, init: RequestInit = {}) {
 
 // Same "provider/model" strings, env vars and base URL formats as the AI SDK resolver in
 // @copilotkit/runtime. Each provider SDK retries transient failures up to MODEL_MAX_RETRIES times.
-function adapter(spec: string) {
+function adapter(spec: string, owner?: string) {
   const [, provider = "", model = ""] = spec.trim().match(/^([^/:]*)[/:](.*)$/) ?? [];
   if (!provider || !model.trim())
     throw new Error(
@@ -123,9 +123,18 @@ function adapter(spec: string) {
   const id = model.trim();
   switch (provider.toLowerCase()) {
     case "openai": {
+      const internalGateway = process.env.OPENAI_BASE_URL?.includes("/internal/llm/") === true;
+      const internalToken = internalGateway
+        ? (process.env.INTERNAL_LLM_TOKEN ?? process.env.TOKEN_ENCRYPTION_KEY ?? "").trim()
+        : "";
+      const defaultHeaders = {
+        ...(internalToken ? { "x-hypercode-internal": internalToken } : {}),
+        ...(owner ? { "x-hypercode-owner": owner } : {}),
+      };
       const config = {
         baseURL: process.env.OPENAI_BASE_URL,
         maxRetries: MODEL_MAX_RETRIES,
+        ...(Object.keys(defaultHeaders).length ? { defaultHeaders } : {}),
       };
       // DeepSeek and our /internal/llm gateway speak Chat Completions, not the
       // OpenAI Responses API. Using openaiText here makes the SDK POST to
@@ -214,6 +223,8 @@ export function tanstackAgent(options: {
   prompt: string;
   /** Said when the step limit, not the model, ends a run; otherwise the reply just stops. */
   stepLimitNote?: string;
+  /** Per-user metering owner for a shared gateway; omitted for single-tenant workspaces. */
+  owner?: string;
 }) {
   const agent = new BuiltInAgent({
     type: "tanstack",
@@ -232,7 +243,7 @@ export function tanstackAgent(options: {
       )
         system += `\n## Application State\nThis is state from the application that you can edit by calling AGUISendStateSnapshot or AGUISendStateDelta.\n\`\`\`json\n${JSON.stringify(input.state, null, 2)}\n\`\`\`\n`;
       return chat({
-        adapter: adapter(options.model),
+        adapter: adapter(options.model, options.owner),
         messages: converted.messages,
         systemPrompts: system ? [system] : [],
         tools: [

@@ -168,7 +168,9 @@ export async function createApp(
   // ---- 账户与用量（与计量同源：model_calls + quotas）----
   const quotaOwner = () => (process.env.LLM_DEFAULT_OWNER || "tenant").trim();
   app.get("/api/account", async (c) => {
-    const owner = quotaOwner();
+    const owner = config.sharedAccounts
+      ? await auth.owner(c.req.header("authorization"))
+      : quotaOwner();
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
