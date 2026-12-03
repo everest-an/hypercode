@@ -88,7 +88,7 @@ services:
       COMPUTER_DEPLOYMENT_ID: shared-pilot
       COMPUTER_IDLE_MINUTES: ${COMPUTER_IDLE_MINUTES:-30}
       DOCKER_HOST: unix:///run/user/${SHARED_UID:-1000}/docker.sock
-      TASK_WORKER_ENABLED: "false"
+      TASK_WORKER_ENABLED: "true"
     volumes:
       - shared_data:/data
       - /run/user/${SHARED_UID:-1000}:/run/user/${SHARED_UID:-1000}
