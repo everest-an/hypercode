@@ -289,14 +289,26 @@ export async function createApp(
   // must be registered before the /api/* session gate below. The body is kept
   // as raw MIME when the provider posts it; JSON is accepted for simple relays.
   app.post("/api/mail/inbound", async (c) => {
-    if (!mailbox.verifyInboundSecret(c.req.header("x-hypercode-mail-secret")))
+    const raw = await c.req.text();
+    const contentType = c.req.header("content-type") ?? "text/plain";
+    if (mailbox.verifyInboundSecret(c.req.header("x-hypercode-mail-secret")))
+      return c.json(await mailbox.receive(raw, contentType));
+    if (
+      !mailbox.verifyEmailitSignature(
+        raw,
+        c.req.header("x-emailit-signature"),
+        c.req.header("x-emailit-timestamp"),
+      )
+    )
       return c.json({ error: "unauthorized" }, 401);
-    return c.json(
-      await mailbox.receive(
-        await c.req.text(),
-        c.req.header("content-type") ?? "text/plain",
-      ),
-    );
+    const parsed = JSON.parse(raw);
+    const events = Array.isArray(parsed) ? parsed : [parsed];
+    const results: unknown[] = [];
+    for (const event of events) {
+      if (!event || typeof event !== "object" || event.type !== "email.received") continue;
+      results.push(await mailbox.receive(JSON.stringify(event.data ?? event), "application/json"));
+    }
+    return c.json({ ok: true, processed: results.length, results });
   });
   app.use("/api/*", async (c, next) => {
     const signedRoute =

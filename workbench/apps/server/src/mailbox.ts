@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import nodemailer from "nodemailer";
 import { type ParsedMail, simpleParser } from "mailparser";
 import type { Artifact, EmailDraft, Mail } from "../../../packages/domain/src/index.ts";
@@ -408,33 +408,105 @@ export class MailboxService {
   }
 
   private inboundFromJson(body: unknown): InboundMessage {
-    const value = body as Record<string, unknown>;
-    const text = typeof value.text === "string" ? value.text : "";
-    const html = typeof value.html === "string" ? value.html : undefined;
+    const envelope = body as Record<string, unknown>;
+    // Emailit and similar relays wrap the message in a `data` object. Accept
+    // both the flat shape used by simple relays and the wrapped shape.
+    const value =
+      envelope.data && typeof envelope.data === "object"
+        ? (envelope.data as Record<string, unknown>)
+        : envelope;
+    const text =
+      typeof value.text === "string"
+        ? value.text
+        : typeof value.text_body === "string"
+          ? value.text_body
+          : "";
+    const html =
+      typeof value.html === "string"
+        ? value.html
+        : typeof value.html_body === "string"
+          ? value.html_body
+          : undefined;
     const rawAttachments = Array.isArray(value.attachments) ? value.attachments : [];
+    const toValue = value.to;
+    const to = Array.isArray(toValue)
+      ? toValue
+          .map((entry) =>
+            typeof entry === "string"
+              ? entry
+              : entry && typeof entry === "object"
+                ? String(
+                    (entry as Record<string, unknown>).address ??
+                      (entry as Record<string, unknown>).email ??
+                      "",
+                  )
+                : "",
+          )
+          .filter(Boolean)
+      : String(toValue ?? "");
+    const fromValue = value.from;
+    const from =
+      fromValue && typeof fromValue === "object"
+        ? extractEmail(
+            (fromValue as Record<string, unknown>).address ??
+              (fromValue as Record<string, unknown>).email,
+          )
+        : extractEmail(value.fromEmail ?? fromValue);
+    const sender =
+      fromValue && typeof fromValue === "object"
+        ? String(
+            (fromValue as Record<string, unknown>).name ??
+              (fromValue as Record<string, unknown>).address ??
+              "Unknown sender",
+          )
+        : String(value.sender ?? value.fromName ?? fromValue ?? "Unknown sender");
     return {
-      to: parseAddressList(value.to as string | string[] | undefined),
-      from: extractEmail(value.fromEmail ?? value.from),
-      sender: String(value.sender ?? value.fromName ?? value.from ?? "Unknown sender"),
+      to: parseAddressList(to),
+      from,
+      sender,
       subject: String(value.subject ?? "(no subject)"),
       text: text || (html ? plainTextFromHtml(html) : ""),
       ...(html ? { html } : {}),
-      ...(typeof value.messageId === "string" ? { messageId: value.messageId } : {}),
-      ...(typeof value.inReplyTo === "string" ? { inReplyTo: value.inReplyTo } : {}),
+      ...(typeof value.messageId === "string"
+        ? { messageId: value.messageId }
+        : typeof value.message_id === "string"
+          ? { messageId: value.message_id }
+          : {}),
+      ...(typeof value.inReplyTo === "string"
+        ? { inReplyTo: value.inReplyTo }
+        : typeof value.in_reply_to === "string"
+          ? { inReplyTo: value.in_reply_to }
+          : {}),
       references: Array.isArray(value.references) ? value.references.map(String) : [],
-      ...(typeof value.date === "string" ? { date: value.date } : {}),
+      ...(typeof value.date === "string"
+        ? { date: value.date }
+        : typeof value.created_at === "string"
+          ? { date: value.created_at }
+          : {}),
       attachments: rawAttachments.flatMap((entry) => {
         if (!entry || typeof entry !== "object") return [];
         const attachment = entry as Record<string, unknown>;
-        const content = typeof attachment.content === "string" ? attachment.content : "";
+        const content =
+          typeof attachment.content === "string"
+            ? attachment.content
+            : typeof attachment.data === "string"
+              ? attachment.data
+              : "";
         if (!content) return [];
         return [
           {
-            filename: typeof attachment.filename === "string" ? attachment.filename : "attachment",
+            filename:
+              typeof attachment.filename === "string"
+                ? attachment.filename
+                : typeof attachment.name === "string"
+                  ? attachment.name
+                  : "attachment",
             contentType:
               typeof attachment.contentType === "string"
                 ? attachment.contentType
-                : "application/octet-stream",
+                : typeof attachment.content_type === "string"
+                  ? attachment.content_type
+                  : "application/octet-stream",
             content: Buffer.from(content, "base64"),
           },
         ];
@@ -447,6 +519,19 @@ export class MailboxService {
     if (!expected || !secret) return false;
     const left = Buffer.from(expected);
     const right = Buffer.from(secret);
+    return left.length === right.length && timingSafeEqual(left, right);
+  }
+
+  /** Emailit signs `{timestamp}.{raw body}` with HMAC-SHA256 and the full whsec secret. */
+  verifyEmailitSignature(raw: string, signature?: string, timestamp?: string) {
+    const secret = this.config.emailitWebhookSecret;
+    if (!secret || !signature || !timestamp || !/^\d+$/.test(timestamp)) return false;
+    if (Math.abs(Math.floor(Date.now() / 1000) - Number(timestamp)) > 300) return false;
+    const expected = createHmac("sha256", secret)
+      .update(`${timestamp}.${raw}`)
+      .digest("hex");
+    const left = Buffer.from(expected);
+    const right = Buffer.from(signature);
     return left.length === right.length && timingSafeEqual(left, right);
   }
 

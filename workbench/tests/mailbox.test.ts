@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,6 +43,7 @@ before(async () => {
       password: "test-password",
     },
     mailInboundSecret: "inbound-test-secret",
+    emailitWebhookSecret: "whsec_test_secret",
   };
   const auth = new Auth(db, config, "test-signing-key");
   files = new Files(db, config, auth);
@@ -162,4 +163,18 @@ test("inbound mail requires the configured secret", async () => {
   assert.equal(mailbox.verifyInboundSecret(undefined), false);
   assert.equal(mailbox.verifyInboundSecret("wrong"), false);
   assert.equal(mailbox.verifyInboundSecret("inbound-test-secret"), true);
+});
+
+test("Emailit signatures cover the timestamp and raw body", () => {
+  const raw = JSON.stringify([{ type: "email.received", data: { subject: "Hi" } }]);
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac("sha256", "whsec_test_secret")
+    .update(`${timestamp}.${raw}`)
+    .digest("hex");
+  assert.equal(mailbox.verifyEmailitSignature(raw, signature, timestamp), true);
+  assert.equal(mailbox.verifyEmailitSignature(`${raw} `, signature, timestamp), false);
+  assert.equal(
+    mailbox.verifyEmailitSignature(raw, signature, String(Number(timestamp) - 400)),
+    false,
+  );
 });

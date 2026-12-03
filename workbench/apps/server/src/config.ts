@@ -61,6 +61,7 @@ export interface Config {
     password: string;
   };
   mailInboundSecret?: string;
+  emailitWebhookSecret?: string;
   workerUrl?: string;
   workerToken?: string;
   taskWorkerEnabled?: boolean;
@@ -151,6 +152,7 @@ export function readConfig(): Config {
           }
         : undefined,
     mailInboundSecret: process.env.MAIL_INBOUND_SECRET?.trim(),
+    emailitWebhookSecret: process.env.EMAILIT_WEBHOOK_SECRET?.trim(),
     workerUrl: process.env.BROWSER_WORKER_URL,
     workerToken: process.env.WORKER_TOKEN,
     taskWorkerEnabled: process.env.TASK_WORKER_ENABLED !== "false",
