@@ -199,6 +199,10 @@ async function desktop() {
     console.error(`[hypercode] Desktop server did not become ready on port ${port}`);
     process.exit(1);
   }
+  if (!env("OPENAI_API_KEY") && !env("LLM_UPSTREAM_API_KEY"))
+    console.log(
+      "[hypercode] No model key found. Set OPENAI_API_KEY (or LLM_UPSTREAM_API_KEY) in .env to chat.",
+    );
   const url = `http://127.0.0.1:${port}/desktop?token=${launchToken}`;
   console.log(`[hypercode] Desktop workspace ${url}`);
   console.log(`[hypercode] Data stays in ${dataDir}`);
