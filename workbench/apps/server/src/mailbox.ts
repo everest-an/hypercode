@@ -659,6 +659,11 @@ export class MailboxService {
           message_id?: string;
           created_at?: string;
           body?: { text?: string; html?: string };
+          attachments?: {
+            filename?: string;
+            content_type?: string;
+            content?: string;
+          }[];
         };
         if (email.type !== "inbound") {
           processed.add(item.id);
@@ -674,6 +679,7 @@ export class MailboxService {
               html: email.body?.html,
               messageId: email.message_id,
               date: email.created_at,
+              attachments: email.attachments,
             }),
             "application/json",
           );

@@ -2,7 +2,10 @@
 // HyperCode 命令行：一条命令拉起 AG-UI shim + 本地 API（可选 web）。
 // 只做编排，不改运行时行为；所有判据仍由 apps/server 自己的 config.ts 把关。
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -85,7 +88,125 @@ async function doctor() {
   process.exit(existsSync(join(SHIM_DIR, "shim.ts")) ? 0 : 1);
 }
 
+function desktopDataDir() {
+  const home = homedir();
+  if (process.platform === "win32")
+    return join(process.env.APPDATA ?? join(home, "AppData", "Roaming"), "HyperCode Workbench");
+  if (process.platform === "darwin")
+    return join(home, "Library", "Application Support", "HyperCode Workbench");
+  return join(process.env.XDG_DATA_HOME ?? join(home, ".local", "share"), "hypercode-workbench");
+}
+
+function freePort(port) {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    probe.once("error", () => resolve(false));
+    probe.once("listening", () => probe.close(() => resolve(true)));
+    probe.listen(port, "127.0.0.1");
+  });
+}
+
+async function pickPort(start) {
+  for (let port = start; port < start + 20; port += 1) {
+    if (await freePort(port)) return port;
+  }
+  throw new Error(`No free local port in ${start}-${start + 19}`);
+}
+
+function openBrowser(url) {
+  const [file, argv] =
+    process.platform === "win32"
+      ? ["cmd", ["/c", "start", "", url]]
+      : process.platform === "darwin"
+        ? ["open", [url]]
+        : ["xdg-open", [url]];
+  const child = spawn(file, argv, { stdio: "ignore", detached: true });
+  child.unref();
+}
+
+async function waitForHealth(port, timeout = 30_000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/health`, {
+        signal: AbortSignal.timeout(1_000),
+      });
+      if (response.ok) return true;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  return false;
+}
+
+async function desktop() {
+  const dataDir = desktopDataDir();
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const stateFile = join(dataDir, "desktop.json");
+  let state = {};
+  try {
+    state = JSON.parse(readFileSync(stateFile, "utf8"));
+  } catch {}
+  if (!state.accessKey || state.accessKey.length < 24)
+    state.accessKey = randomBytes(32).toString("base64url");
+  if (!state.encryptionKey) state.encryptionKey = randomBytes(32).toString("base64");
+
+  const webDir = [join(ROOT, "apps/mobile/dist/web"), join(ROOT, "apps/mobile/dist")].find(
+    (candidate) => existsSync(join(candidate, "index.html")),
+  );
+  if (!webDir) {
+    console.error("[hypercode] Missing web build. Run: pnpm build:web");
+    process.exit(1);
+  }
+
+  // Keep the port stable: localStorage/IndexedDB are scoped by origin, so a
+  // new port would look like a brand-new install and lose the local cache.
+  const preferred = Number(env("DESKTOP_PORT") || state.port || 8787);
+  const port = (await freePort(preferred)) ? preferred : await pickPort(8787);
+  state.port = port;
+  writeFileSync(stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  const launchToken = randomBytes(32).toString("hex");
+  const built = join(ROOT, "dist/apps/server/src/index.js");
+  const useBuilt = existsSync(built);
+  const serverEnv = {
+    WORKSPACE_MODE: "live",
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    PUBLIC_API_URL: `http://127.0.0.1:${port}`,
+    DATA_DIR: dataDir,
+    HYPERCODE_ACCESS_KEY: state.accessKey,
+    TOKEN_ENCRYPTION_KEY: state.encryptionKey,
+    HYPERCODE_THREADS: "local",
+    HYPERCODE_WEB_DIR: webDir,
+    HYPERCODE_DESKTOP_TOKEN: launchToken,
+    AGENT_BACKEND: env("AGENT_BACKEND") || "model",
+    TASK_WORKER_ENABLED: env("TASK_WORKER_ENABLED") || "true",
+    COMPUTER_ENABLED: env("COMPUTER_ENABLED") || "false",
+    ...(env("MODEL") ? { MODEL: env("MODEL") } : {}),
+    ...(env("OPENAI_API_KEY") ? { OPENAI_API_KEY: env("OPENAI_API_KEY") } : {}),
+    ...(env("OPENAI_BASE_URL") ? { OPENAI_BASE_URL: env("OPENAI_BASE_URL") } : {}),
+    ...(env("LLM_UPSTREAM_BASE_URL") ? { LLM_UPSTREAM_BASE_URL: env("LLM_UPSTREAM_BASE_URL") } : {}),
+    ...(env("LLM_UPSTREAM_API_KEY") ? { LLM_UPSTREAM_API_KEY: env("LLM_UPSTREAM_API_KEY") } : {}),
+  };
+  run(
+    "desktop",
+    useBuilt ? process.execPath : "pnpm",
+    useBuilt
+      ? [built]
+      : ["exec", "tsx", "apps/server/src/index.ts"],
+    { env: serverEnv },
+  );
+  if (!(await waitForHealth(port))) {
+    console.error(`[hypercode] Desktop server did not become ready on port ${port}`);
+    process.exit(1);
+  }
+  const url = `http://127.0.0.1:${port}/desktop?token=${launchToken}`;
+  console.log(`[hypercode] Desktop workspace ${url}`);
+  console.log(`[hypercode] Data stays in ${dataDir}`);
+  if (process.env.HC_DESKTOP_NO_OPEN !== "1") openBrowser(url);
+}
+
 if (cmd === "doctor") await doctor();
+if (cmd === "desktop") await desktop();
 
 if (cmd === "start") {
   // 大脑由 .env 的 AGENT_BACKEND 决定：agui=外部 hypercode，model=OpenMuse 内建 agent（带 browse_web 等工具）
@@ -136,8 +257,10 @@ if (cmd === "start") {
 }
 
 if (cmd === "--help" || cmd === "-h" || cmd === "help") {
-  console.log(`用法：hypercode [start|doctor] [--web] [--no-shim] [--auto]
-  start   拉起 AG-UI shim + 本地 API（--web 同时起 Expo web）
-  doctor  检查起得来不起：Intelligence key、shim 目录、模型凭证
-环境变量：HYPERCODE_SHIM_DIR SHIM_PORT PORT AGENT_TOKEN HC_ENGINE_CMD DEEPSEEK_API_KEY`);
+  console.log(`用法：hypercode [start|doctor|desktop] [--web] [--no-shim] [--auto]
+  start    拉起 AG-UI shim + 本地 API（--web 同时起 Expo web）
+  desktop  桌面本地运行：本地库/文件/agent + 内置 web，自动打开（先 pnpm build:web）
+  doctor   检查起得来不起：Intelligence key、shim 目录、模型凭证
+环境变量：HYPERCODE_SHIM_DIR SHIM_PORT PORT AGENT_TOKEN HC_ENGINE_CMD DEEPSEEK_API_KEY
+          DESKTOP_PORT MODEL OPENAI_API_KEY OPENAI_BASE_URL`);
 }

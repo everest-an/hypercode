@@ -2,6 +2,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { Platform } from "react-native";
 import type { Workspace } from "../../../packages/domain/src";
 import type { QueuedMessage } from "./conversation-queue";
+import { readWebCache, writeWebCache } from "./web-storage";
 
 /**
  * A small, versioned local cache. It is deliberately scoped by workspace URL
@@ -56,12 +57,12 @@ async function read(url: string): Promise<CacheFile> {
   const cached = memory.get(url);
   if (cached) return cached;
   try {
-    const raw =
+    const stored =
       Platform.OS === "web"
-        ? globalThis.localStorage?.getItem(storageKey(url))
-        : await FileSystem.readAsStringAsync(await pathFor(url));
-    if (!raw) return empty();
-    const parsed = JSON.parse(raw) as Partial<CacheFile>;
+        ? await readWebCache(storageKey(url))
+        : JSON.parse(await FileSystem.readAsStringAsync(await pathFor(url)));
+    if (!stored || typeof stored !== "object") return empty();
+    const parsed = stored as Partial<CacheFile>;
     const value: CacheFile = {
       version: 1,
       savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : new Date(0).toISOString(),
@@ -90,11 +91,11 @@ function write(url: string, value: CacheFile) {
   const next = previous
     .catch(() => {})
     .then(async () => {
-      const raw = JSON.stringify(value);
       if (Platform.OS === "web") {
-        globalThis.localStorage?.setItem(storageKey(url), raw);
+        await writeWebCache(storageKey(url), value);
         return;
       }
+      const raw = JSON.stringify(value);
       const folder = await directory();
       await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
       await FileSystem.writeAsStringAsync(await pathFor(url), raw);

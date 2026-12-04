@@ -97,6 +97,18 @@ Open [localhost:8081](http://localhost:8081). The API runs at [localhost:8787/ap
 
 For iOS or Android, use `pnpm --dir apps/mobile ios` or `pnpm --dir apps/mobile android`. Xcode or Android tooling is required. The PDF reader needs an Expo development build; use [native setup](apps/mobile/README.md). To use a phone as a remote, open **Apps → Connect your phone** on the computer and scan the code; see [pairing](docs/PAIRING.md).
 
+### Desktop local runtime
+
+The same Expo web build can run as a local-first desktop workspace. The local API owns the database, files and agent; the window opens without a workspace address or access key.
+
+```sh
+pnpm build:server
+pnpm build:web
+node scripts/hypercode.mjs desktop
+```
+
+The launcher keeps data in `%APPDATA%\HyperCode Workbench` (Windows), `~/Library/Application Support/HyperCode Workbench` (macOS), or `~/.local/share/hypercode-workbench` (Linux). It reuses a stable port so IndexedDB and the saved connection survive restarts, and opens `/desktop` once to install that connection. Set `DESKTOP_PORT` to pin the port. Model credentials come from the environment or `.env` (`MODEL`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`); without them the workspace still runs but chat asks for a model.
+
 ## Configure the agent and Google
 
 Copy the commented settings in [.env.example](.env.example) into your private `.env`:

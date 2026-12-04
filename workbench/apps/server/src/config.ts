@@ -64,6 +64,10 @@ export interface Config {
   emailitWebhookSecret?: string;
   emailitApiKey?: string;
   emailitPollEnabled?: boolean;
+  /** Static Expo web build served by this server (desktop local runtime). */
+  webDir?: string;
+  /** One-shot token the desktop launcher puts in the /desktop URL. */
+  desktopLaunchToken?: string;
   workerUrl?: string;
   workerToken?: string;
   taskWorkerEnabled?: boolean;
@@ -157,6 +161,8 @@ export function readConfig(): Config {
     emailitWebhookSecret: process.env.EMAILIT_WEBHOOK_SECRET?.trim(),
     emailitApiKey: process.env.EMAILIT_API_KEY?.trim(),
     emailitPollEnabled: process.env.EMAILIT_POLL_ENABLED !== "false",
+    webDir: process.env.HYPERCODE_WEB_DIR?.trim() || undefined,
+    desktopLaunchToken: process.env.HYPERCODE_DESKTOP_TOKEN?.trim(),
     workerUrl: process.env.BROWSER_WORKER_URL,
     workerToken: process.env.WORKER_TOKEN,
     taskWorkerEnabled: process.env.TASK_WORKER_ENABLED !== "false",

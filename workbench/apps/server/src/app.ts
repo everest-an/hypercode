@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { MessageSchema } from "@ag-ui/core";
+import { serveStatic } from "@hono/node-server/serve-static";
 import { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
 import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -588,8 +591,37 @@ export async function createApp(
     );
     return new Response(body, { status: response.status, headers: response.headers });
   });
-  app.get("/", (c) =>
-    c.json({ name: "HyperCode", app: "http://localhost:8081", health: "/api/health" }),
-  );
+  const webIndex = config.webDir
+    ? await readFile(join(config.webDir, "index.html"), "utf8").catch(() => {
+        throw new Error(`HYPERCODE_WEB_DIR does not contain index.html: ${config.webDir}`);
+      })
+    : undefined;
+  if (webIndex && config.webDir) {
+    // The desktop launcher opens /desktop?token=... once. The page writes the
+    // local connection before the app bundle runs, so the workspace opens
+    // without asking for an address or access key.
+    app.get("/desktop", async (c) => {
+      if (!config.desktopLaunchToken || c.req.query("token") !== config.desktopLaunchToken)
+        throw new AppError("Desktop launch token is invalid", 401);
+      const session = await auth.session(config.accessKey);
+      await openWorkspace(session.owner);
+      const connection = JSON.stringify({
+        url: new URL(c.req.url).origin,
+        token: session.token,
+        ...(config.accessKey ? { accessKey: config.accessKey } : {}),
+      });
+      const script =
+        `<script>try{localStorage.setItem("hypercode.connection.v1",` +
+        `${JSON.stringify(connection)})}catch{}</script>`;
+      return c.html(webIndex.replace(/<head([^>]*)>/i, (match) => `${match}${script}`));
+    });
+    app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
+    app.use("/*", serveStatic({ root: config.webDir }));
+    app.get("*", (c) => c.html(webIndex));
+  } else {
+    app.get("/", (c) =>
+      c.json({ name: "HyperCode", app: "http://localhost:8081", health: "/api/health" }),
+    );
+  }
   return { app, auth, files, actions, workspace, mailbox, agent, computer, pairing };
 }
