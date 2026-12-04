@@ -616,6 +616,17 @@ export async function createApp(
       return c.html(webIndex.replace(/<head([^>]*)>/i, (match) => `${match}${script}`));
     });
     app.all("/api/*", (c) => c.json({ error: "not_found" }, 404));
+    app.use("/*", async (c, next) => {
+      // Hashed bundles can be cached forever; the shell must revalidate so a
+      // desktop update is visible on the next launch.
+      c.header(
+        "Cache-Control",
+        c.req.path.startsWith("/_expo/static/")
+          ? "public, max-age=31536000, immutable"
+          : "no-cache",
+      );
+      await next();
+    });
     app.use("/*", serveStatic({ root: config.webDir }));
     app.get("*", (c) => c.html(webIndex));
   } else {
