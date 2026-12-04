@@ -165,6 +165,55 @@ test("inbound mail requires the configured secret", async () => {
   assert.equal(mailbox.verifyInboundSecret("inbound-test-secret"), true);
 });
 
+test("Emailit polling imports attachments from the inbox API", async () => {
+  const pollOwner = "u-pollen123456";
+  const settings = await mailbox.ensure(pollOwner);
+  config.emailitApiKey = "test-emailit-key";
+  config.emailitPollEnabled = true;
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.includes("/v2/emails?type=inbound"))
+      return Response.json({ data: [{ id: "em_poll_1" }] });
+    if (url.includes("/v2/emails/em_poll_1"))
+      return Response.json({
+        object: "email",
+        id: "em_poll_1",
+        type: "inbound",
+        status: "received",
+        to: settings.address,
+        from: "sender@example.com",
+        subject: "Polled attachment",
+        message_id: "<poll-1@example.com>",
+        created_at: new Date().toISOString(),
+        body: { text: "Attached.", html: null },
+        attachments: [
+          {
+            filename: "poll.txt",
+            content_type: "text/plain",
+            content: Buffer.from("polled bytes").toString("base64"),
+          },
+        ],
+      });
+    throw new Error(`unexpected fetch ${url}`);
+  }) as typeof fetch;
+  try {
+    assert.equal((await mailbox.pollInbound()).processed, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    config.emailitApiKey = undefined;
+    config.emailitPollEnabled = false;
+  }
+  const saved = (await db.list<{ subject: string; attachments: string[] }>(pollOwner, "mail")).find(
+    (mail) => mail.subject === "Polled attachment",
+  );
+  assert.equal(saved?.attachments.length, 1);
+  assert.equal(
+    (await files.bytes(pollOwner, saved?.attachments[0] ?? "")).toString(),
+    "polled bytes",
+  );
+});
+
 test("Emailit signatures cover the timestamp and raw body", () => {
   const raw = JSON.stringify([{ type: "email.received", data: { subject: "Hi" } }]);
   const timestamp = String(Math.floor(Date.now() / 1000));
