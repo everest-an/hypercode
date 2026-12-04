@@ -10,6 +10,8 @@ The release is a personal-agent alpha: delegate a job, inspect its plan, supply 
 - Persistent Chromium sessions, public-page reading, screenshots, manual interaction, and PDF downloads.
 - A private Docker Linux computer with bounded terminal commands, persistent workspace files, a text editor, PDF import/export, command receipts, and stop/restart recovery. Terminal networking is disabled.
 - PDF viewing and supported form filling, reviewed Gmail/Calendar adapters, CSV spending artifacts, identity, and editable memory.
+- Mobile local cache: the last workspace snapshot, per-thread messages, and the unsent outbox survive a cold start and a lost connection.
+- Desktop local runtime: `pnpm desktop` serves the same Expo web build from a loopback API with local PGlite/files, a stable origin, and IndexedDB-backed workspace and conversation cache.
 
 ## Integration acceptance next
 
