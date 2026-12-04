@@ -28,6 +28,49 @@ import { MailboxService } from "./mailbox.ts";
 import { Pairing } from "./pairing.ts";
 import { WorkspaceService } from "./workspace.ts";
 
+type ToolAwareMessage = {
+  role?: string;
+  toolCalls?: { id?: string }[];
+  toolCallId?: string;
+};
+
+/**
+ * A run can stop after the model emitted a tool call but before the tool
+ * result was stored. Replaying that history makes the provider reject the
+ * whole thread. Drop the incomplete assistant turn and any orphan tool
+ * results before CopilotKit sees them.
+ */
+function repairToolHistory<T extends ToolAwareMessage>(messages: readonly T[]): T[] {
+  const validToolIds = new Set<string>();
+  const dropped = new Set<number>();
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index];
+    if (message.role !== "assistant" || !message.toolCalls?.length) continue;
+    const callIds = new Set(
+      message.toolCalls.map((call) => call.id).filter((id): id is string => Boolean(id)),
+    );
+    const resultIds = new Set<string>();
+    let cursor = index + 1;
+    while (cursor < messages.length && messages[cursor].role === "tool") {
+      const id = messages[cursor].toolCallId;
+      if (typeof id === "string") resultIds.add(id);
+      cursor += 1;
+    }
+    if ([...callIds].every((id) => resultIds.has(id))) {
+      for (const id of callIds) validToolIds.add(id);
+      continue;
+    }
+    dropped.add(index);
+    for (let tool = index + 1; tool < cursor; tool += 1) dropped.add(tool);
+  }
+  return messages.filter((message, index) => {
+    if (dropped.has(index)) return false;
+    if (message.role === "tool")
+      return typeof message.toolCallId === "string" && validToolIds.has(message.toolCallId);
+    return true;
+  });
+}
+
 /**
  * The consent round trip happens in a window the app opened, so the result has to reach the app
  * window that still holds the live session — a fresh page load would lose it, which is why the
@@ -579,7 +622,35 @@ export async function createApp(
         "Configure a model and provider API key, or a valid AG-UI endpoint, to start chat",
         503,
       );
-    const response = await runtime.fetch(c.req.raw);
+    let request = c.req.raw;
+    if (c.req.method === "POST") {
+      const raw = await c.req.text();
+      let body: unknown;
+      try {
+        body = raw ? JSON.parse(raw) : undefined;
+      } catch {}
+      let next = raw;
+      if (
+        body &&
+        typeof body === "object" &&
+        Array.isArray((body as { messages?: unknown }).messages)
+      ) {
+        const messages = (body as { messages: ToolAwareMessage[] }).messages;
+        const repaired = repairToolHistory(messages);
+        if (repaired.length !== messages.length) {
+          (body as { messages: ToolAwareMessage[] }).messages = repaired;
+          next = JSON.stringify(body);
+        }
+      }
+      const headers = new Headers(c.req.raw.headers);
+      headers.delete("content-length");
+      request = new Request(c.req.url, {
+        method: c.req.method,
+        headers,
+        body: next,
+      });
+    }
+    const response = await runtime.fetch(request);
     // Runtime 1.70 emits SSE strings; a WHATWG Response body requires byte chunks.
     const encoder = new TextEncoder();
     const body = response.body?.pipeThrough(
