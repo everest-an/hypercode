@@ -47,7 +47,7 @@ import { BackgroundUpdates } from "./background-updates";
 import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
 import { BrowserThreadCard } from "./computer";
 import { ConversationQueue, type QueuedMessage } from "./conversation-queue";
-import { runConversationTurn } from "./conversation-run";
+import { repairToolHistory, runConversationTurn } from "./conversation-run";
 import {
   loadLocalConversation,
   loadLocalOutbox,
@@ -491,8 +491,28 @@ export function ChatScreen({
     }
   }
   const saveHistory = useCallback(async () => {
-    if (!richThreads) await api.request("/api/conversation", { messages: agent.messages }, "PUT");
-    setSaveError("");
+    if (richThreads) {
+      setSaveError("");
+      return;
+    }
+    let failure: unknown;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await api.request(
+          "/api/conversation",
+          { messages: agent.messages },
+          "PUT",
+          45_000,
+        );
+        setSaveError("");
+        return;
+      } catch (error) {
+        failure = error;
+        if (attempt === 0)
+          await new Promise((resolve) => setTimeout(resolve, 1_500));
+      }
+    }
+    throw failure;
   }, [agent, api, richThreads]);
   const run = useCallback(
     async (message?: QueuedMessage) => {
@@ -503,12 +523,25 @@ export function ChatScreen({
       setError("");
       if (message) agent.addMessage({ id: message.id, role: "user", content: message.text });
       try {
+        const repaired = repairToolHistory(agent.messages || []);
+        if (repaired.length !== (agent.messages?.length ?? 0))
+          agent.setMessages(repaired);
         await runConversationTurn(
           agentId,
           () => copilotkit.runAgent({ agent }),
           (onError) => copilotkit.subscribe({ onError }),
         );
         await Promise.all([refresh(), refreshAgent()]);
+      } catch (error) {
+        // The client can give up while the tenant keeps running the turn. Stop
+        // it explicitly, or the next message is rejected as "Thread already
+        // running" and the thread stays locked.
+        try {
+          await copilotkit.stopAgent({ agent });
+        } catch {}
+        agent.detachActiveRun();
+        setError(error instanceof Error ? error.message : String(error));
+        throw error;
       } finally {
         try {
           await saveHistory();
@@ -609,9 +642,13 @@ export function ChatScreen({
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const replying = busy || agent.isRunning;
   return (
-    <View style={{ flex: 1 }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1 }}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       <ScrollView
         ref={list}
+        style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ gap: 13, paddingTop: 15, paddingBottom: 20, flexGrow: 1 }}
         onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
@@ -843,7 +880,7 @@ export function ChatScreen({
           Latest messages
         </Button>
       )}
-      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <>
         <ErrorNotice error={saveError} />
         {!!saveError && (
           <Button
@@ -1041,7 +1078,6 @@ export function ChatScreen({
               style={{
                 flex: 1,
                 color: colors.text,
-                height: inputHeight,
                 minHeight: 44,
                 maxHeight: 140,
                 fontSize: 17,
@@ -1050,6 +1086,7 @@ export function ChatScreen({
                 paddingTop: 10,
                 paddingBottom: 10,
               }}
+              scrollEnabled={inputHeight >= 140}
               multiline
               editable
               onKeyPress={
@@ -1115,7 +1152,7 @@ export function ChatScreen({
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
-    </View>
+      </>
+    </KeyboardAvoidingView>
   );
 }

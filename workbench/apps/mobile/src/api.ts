@@ -46,17 +46,28 @@ export class MuseApi {
     readonly baseUrl: string,
     readonly onUnauthorized?: () => void,
   ) {}
-  async request<T>(path: string, body?: unknown, method?: string): Promise<T> {
-    const response = await send(this.baseUrl, path, {
-      method: method ?? (body === undefined ? "GET" : "POST"),
-      headers: {
-        Authorization: `Bearer ${this.token}`,
-        ...(body === undefined || body instanceof FormData
-          ? {}
-          : { "Content-Type": "application/json" }),
+  async request<T>(
+    path: string,
+    body?: unknown,
+    method?: string,
+    timeoutMs = 30_000,
+  ): Promise<T> {
+    const response = await send(
+      this.baseUrl,
+      path,
+      {
+        method: method ?? (body === undefined ? "GET" : "POST"),
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          ...(body === undefined || body instanceof FormData
+            ? {}
+            : { "Content-Type": "application/json" }),
+        },
+        body:
+          body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
       },
-      body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
-    });
+      timeoutMs,
+    );
     const text = await response.text();
     let payload: unknown = {};
     try {
@@ -125,18 +136,18 @@ async function post<T>(baseUrl: string, path: string, body: unknown): Promise<T>
   return payload;
 }
 
-async function send(baseUrl: string, path: string, init: RequestInit) {
+async function send(baseUrl: string, path: string, init: RequestInit, timeoutMs = 30_000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(`${baseUrl}${path}`, { ...init, signal: controller.signal });
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError")
       throw new ServerUnreachableError(
-        `${baseUrl} did not answer in 20 seconds. The workspace may be restarting; try again.`,
+        `${baseUrl} did not answer in ${Math.round(timeoutMs / 1000)} seconds. The workspace may be restarting; try again.`,
       );
     throw new ServerUnreachableError(
-      `Cannot reach ${baseUrl}. Check that the computer is awake, on the same network, and running HyperCode.`,
+      `Cannot reach your workspace at ${baseUrl}. It may be restarting; your messages are kept on this device.`,
     );
   } finally {
     clearTimeout(timer);
