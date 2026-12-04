@@ -1,0 +1,26 @@
+diff --git a/dist/streaming-fetch-BTESzLKX.cjs b/dist/streaming-fetch-BTESzLKX.cjs
+index 71a58ca403e3cbda813eb6e242e8e5c0b73cc021..c076efc8720d2c309d550e3b9afd7680361cddb6 100644
+--- a/dist/streaming-fetch-BTESzLKX.cjs
++++ b/dist/streaming-fetch-BTESzLKX.cjs
+@@ -29,7 +29,7 @@ function installStreamingFetch() {
+ 			}
+ 			const xhr = new XMLHttpRequest();
+ 			xhr.open(method, url);
+-			xhr.timeout = 6e4;
++			xhr.timeout = 6e5;
+ 			let headerEntries;
+ 			if (headers instanceof Headers) headerEntries = Array.from(headers.entries());
+ 			else if (Array.isArray(headers)) headerEntries = headers;
+diff --git a/dist/streaming-fetch-BnQh3vBz.mjs b/dist/streaming-fetch-BnQh3vBz.mjs
+index 51f19f91a590854b00b785cfbbc322ecf66cc18c..dfcb1903f6aa348505079b6669f1a78e03169cef 100644
+--- a/dist/streaming-fetch-BnQh3vBz.mjs
++++ b/dist/streaming-fetch-BnQh3vBz.mjs
+@@ -28,7 +28,7 @@ function installStreamingFetch() {
+ 			}
+ 			const xhr = new XMLHttpRequest();
+ 			xhr.open(method, url);
+-			xhr.timeout = 6e4;
++			xhr.timeout = 6e5;
+ 			let headerEntries;
+ 			if (headers instanceof Headers) headerEntries = Array.from(headers.entries());
+ 			else if (Array.isArray(headers)) headerEntries = headers;
