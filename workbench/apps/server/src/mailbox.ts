@@ -535,7 +535,23 @@ export class MailboxService {
     return left.length === right.length && timingSafeEqual(left, right);
   }
 
-  async receive(raw: string, contentType: string) {
+  /**
+   * The signed webhook and the polling fallback can deliver the same message
+   * at the same moment. Serializing inbound writes keeps the messageId
+   * duplicate check authoritative without a database constraint.
+   */
+  receive(raw: string, contentType: string) {
+    const next = this.inboundQueue.then(
+      () => this.receiveOne(raw, contentType),
+      () => this.receiveOne(raw, contentType),
+    );
+    this.inboundQueue = next.catch(() => {});
+    return next;
+  }
+
+  private inboundQueue: Promise<unknown> = Promise.resolve();
+
+  private async receiveOne(raw: string, contentType: string) {
     const parsed =
       contentType.includes("application/json") || raw.trimStart().startsWith("{")
         ? this.inboundFromJson(JSON.parse(raw))
