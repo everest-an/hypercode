@@ -1,0 +1,150 @@
+import * as FileSystem from "expo-file-system/legacy";
+import { Platform } from "react-native";
+import type { Workspace } from "../../../packages/domain/src";
+import type { QueuedMessage } from "./conversation-queue";
+
+/**
+ * A small, versioned local cache. It is deliberately scoped by workspace URL
+ * and contains only data the app already showed: the last workspace snapshot,
+ * the last messages per thread, and queued messages that have not been sent.
+ *
+ * The server remains the source of truth. This cache is what makes opening the
+ * app fast and keeps history readable while the workspace is unreachable.
+ */
+interface CacheFile {
+  version: 1;
+  savedAt: string;
+  workspace?: Workspace;
+  conversations: Record<string, unknown[]>;
+  outboxes: Record<string, QueuedMessage[]>;
+}
+
+const memory = new Map<string, CacheFile>();
+const writes = new Map<string, Promise<void>>();
+
+function hash(value: string) {
+  let result = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    result = (result * 31 + value.charCodeAt(index)) | 0;
+  }
+  return Math.abs(result).toString(36);
+}
+
+function storageKey(url: string) {
+  return `hypercode.cache.v1.${hash(url)}`;
+}
+
+function empty(): CacheFile {
+  return {
+    version: 1,
+    savedAt: new Date(0).toISOString(),
+    conversations: {},
+    outboxes: {},
+  };
+}
+
+async function directory() {
+  if (!FileSystem.documentDirectory) throw new Error("Local storage is unavailable");
+  return `${FileSystem.documentDirectory}hypercode-cache`;
+}
+
+async function pathFor(url: string) {
+  return `${await directory()}/${hash(url)}.json`;
+}
+
+async function read(url: string): Promise<CacheFile> {
+  const cached = memory.get(url);
+  if (cached) return cached;
+  try {
+    const raw =
+      Platform.OS === "web"
+        ? globalThis.localStorage?.getItem(storageKey(url))
+        : await FileSystem.readAsStringAsync(await pathFor(url));
+    if (!raw) return empty();
+    const parsed = JSON.parse(raw) as Partial<CacheFile>;
+    const value: CacheFile = {
+      version: 1,
+      savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : new Date(0).toISOString(),
+      ...(parsed.workspace ? { workspace: parsed.workspace as Workspace } : {}),
+      conversations:
+        parsed.conversations && typeof parsed.conversations === "object"
+          ? (parsed.conversations as Record<string, unknown[]>)
+          : {},
+      outboxes:
+        parsed.outboxes && typeof parsed.outboxes === "object"
+          ? (parsed.outboxes as Record<string, QueuedMessage[]>)
+          : {},
+    };
+    memory.set(url, value);
+    return value;
+  } catch {
+    return empty();
+  }
+}
+
+function write(url: string, value: CacheFile) {
+  value.version = 1;
+  value.savedAt = new Date().toISOString();
+  memory.set(url, value);
+  const previous = writes.get(url) ?? Promise.resolve();
+  const next = previous
+    .catch(() => {})
+    .then(async () => {
+      const raw = JSON.stringify(value);
+      if (Platform.OS === "web") {
+        globalThis.localStorage?.setItem(storageKey(url), raw);
+        return;
+      }
+      const folder = await directory();
+      await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+      await FileSystem.writeAsStringAsync(await pathFor(url), raw);
+    });
+  writes.set(url, next);
+  return next;
+}
+
+export async function loadLocalWorkspace(url: string): Promise<Workspace | undefined> {
+  return (await read(url)).workspace;
+}
+
+export async function saveLocalWorkspace(url: string, workspace: Workspace) {
+  const value = await read(url);
+  value.workspace = workspace;
+  return write(url, value);
+}
+
+export async function loadLocalConversation(url: string, threadId: string): Promise<unknown[]> {
+  return (await read(url)).conversations[threadId] ?? [];
+}
+
+export async function saveLocalConversation(
+  url: string,
+  threadId: string,
+  messages: unknown[],
+) {
+  const value = await read(url);
+  const threads = Object.keys(value.conversations);
+  if (!threads.includes(threadId) && threads.length >= 20) {
+    // Keep the cache bounded: drop the oldest insertion, not the active thread.
+    delete value.conversations[threads[0] ?? ""];
+  }
+  value.conversations[threadId] = messages.slice(-200);
+  return write(url, value);
+}
+
+export async function loadLocalOutbox(
+  url: string,
+  threadId: string,
+): Promise<QueuedMessage[]> {
+  return (await read(url)).outboxes[threadId] ?? [];
+}
+
+export async function saveLocalOutbox(
+  url: string,
+  threadId: string,
+  outbox: readonly QueuedMessage[],
+) {
+  const value = await read(url);
+  value.outboxes[threadId] = outbox.slice(0, 50);
+  return write(url, value);
+}

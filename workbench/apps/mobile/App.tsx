@@ -56,6 +56,7 @@ import {
   saveConnection,
 } from "./src/connection";
 import { Details } from "./src/details";
+import { loadLocalWorkspace, saveLocalWorkspace } from "./src/local-cache";
 import { type PairingTarget, parsePairingLink } from "./src/pairing";
 import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
 import { ThreadsProvider, ThreadsSheet, useMuseThread } from "./src/threads";
@@ -301,7 +302,19 @@ function WorkspaceApp({
     const snapshot = await api.request<Workspace>("/api/workspace");
     setWorkspace(snapshot);
     setError("");
-  }, [api]);
+    void saveLocalWorkspace(connection.url, snapshot).catch(() => {});
+  }, [api, connection.url]);
+  useEffect(() => {
+    let active = true;
+    void loadLocalWorkspace(connection.url).then((cached) => {
+      // Show the last known workspace immediately; the live refresh below
+      // replaces it as soon as the server answers.
+      if (active && cached) setWorkspace((current) => current ?? cached);
+    });
+    return () => {
+      active = false;
+    };
+  }, [connection.url]);
   // 401 由 MuseApi 的 onUnauthorized 退回登录屏；这里还要清掉上一次快照，
   // 否则过期后界面继续显示"已连接"的样子，点哪都失败却没有解释
   const fail = useCallback((e: unknown) => {

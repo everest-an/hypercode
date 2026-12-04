@@ -48,6 +48,12 @@ import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
 import { BrowserThreadCard } from "./computer";
 import { ConversationQueue, type QueuedMessage } from "./conversation-queue";
 import { runConversationTurn } from "./conversation-run";
+import {
+  loadLocalConversation,
+  loadLocalOutbox,
+  saveLocalConversation,
+  saveLocalOutbox,
+} from "./local-cache";
 import { MailToolCard } from "./mail-tool-card";
 import { FileThreadCard, TaskThreadCard } from "./thread-artifacts";
 import { type Selection, useMuseThread } from "./threads";
@@ -194,7 +200,7 @@ export function ChatScreen({
   thread?: Selection;
   active?: boolean;
 }) {
-  const { api, workspace: w, refresh, navigate } = useWorkspace();
+  const { api, workspace: w, refresh, navigate, serverUrl } = useWorkspace();
   const { data: agentWorkspace, refresh: refreshAgent } = useAgentWorkspace();
   const { enabled: richThreads, mainId, claimPrompt } = useMuseThread();
   const selection = thread || { id: "local", existing: false };
@@ -221,6 +227,18 @@ export function ChatScreen({
   const list = useRef<ScrollView>(null);
   const [queue] = useState(() => new ConversationQueue());
   const outbox = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
+  const outboxLoaded = useRef(false);
+  useEffect(() => {
+    if (!active || outboxLoaded.current) return;
+    outboxLoaded.current = true;
+    void loadLocalOutbox(serverUrl, threadId).then((items) => {
+      for (const item of items) queue.enqueue(item);
+    });
+  }, [active, queue, serverUrl, threadId]);
+  useEffect(() => {
+    if (active && outboxLoaded.current)
+      void saveLocalOutbox(serverUrl, threadId, outbox.pending);
+  }, [active, outbox.pending, serverUrl, threadId]);
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const runLock = useRef(false);
@@ -238,7 +256,10 @@ export function ChatScreen({
       },
     });
     async function hydrate() {
+      let cached: unknown[] = [];
       try {
+        cached = await loadLocalConversation(serverUrl, threadId);
+        if (active && cached.length) agent.setMessages(cached as Message[]);
         if (richThreads) {
           if (selection.existing)
             await runConversationTurn(
@@ -252,7 +273,14 @@ export function ChatScreen({
         }
         if (active) setLoaded(true);
       } catch (e) {
-        if (active) {
+        if (active && cached.length) {
+          // The saved copy is already on screen. Keep it readable and explain
+          // that this is a cache, not a live conversation.
+          setLoaded(true);
+          setHistoryError(
+            `Showing your saved copy. Live history is unavailable: ${e instanceof Error ? e.message : String(e)}`,
+          );
+        } else if (active) {
           setLoaded(false);
           setHistoryError(
             `Could not load conversation. Your saved messages have not been changed. ${e instanceof Error ? e.message : String(e)}`,
@@ -566,6 +594,13 @@ export function ChatScreen({
     setComposerError("");
   }
   const messages = agent.messages || [];
+  useEffect(() => {
+    if (!loaded || !messages.length) return;
+    const timer = setTimeout(() => {
+      void saveLocalConversation(serverUrl, threadId, messages.slice(-200));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [messages, loaded, serverUrl, threadId]);
   const attachedIds = new Set(attachments.map((file) => file.id));
   const latestUserIndex = messages.reduce(
     (last, message, index) => (message.role === "user" ? index : last),
