@@ -558,6 +558,18 @@ export class MailboxService {
       (value): value is string => Boolean(value),
     );
     const parent = existing.find((mail) => mail.messageId && candidates.includes(mail.messageId));
+    if (parsed.messageId) {
+      const duplicate = existing.find((mail) => mail.messageId === parsed.messageId);
+      if (duplicate)
+        return {
+          ok: true,
+          id: duplicate.id,
+          owner,
+          address: recipient,
+          attachments: duplicate.attachments.length,
+          duplicate: true,
+        };
+    }
     const id = randomUUID();
     const attachmentIds: string[] = [];
     const failures: string[] = [];
@@ -604,4 +616,104 @@ export class MailboxService {
       ...(failures.length ? { attachmentErrors: failures } : {}),
     };
   }
+
+  /**
+   * Emailit's webhook can lag or miss events. Polling the same inbox is a
+   * belt-and-braces path: duplicate messages are ignored by messageId.
+   */
+  async pollInbound() {
+    const apiKey = this.config.emailitApiKey;
+    if (!apiKey || this.config.emailitPollEnabled === false) return { processed: 0 };
+    if (this.polling) return { processed: 0 };
+    this.polling = true;
+    try {
+      const state =
+        (await this.db.get<{ id: string; processed: string[] }>(
+          "system",
+          "emailit-state",
+          "inbound",
+        )) ?? { id: "inbound", processed: [] };
+      const processed = new Set(state.processed);
+      const response = await fetch("https://api.emailit.com/v2/emails?type=inbound&limit=50", {
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok) throw new Error(`Emailit inbox returned ${response.status}`);
+      const list = (await response.json()) as { data?: { id: string }[] };
+      let count = 0;
+      for (const item of list.data ?? []) {
+        if (processed.has(item.id)) continue;
+        const detailResponse = await fetch(
+          `https://api.emailit.com/v2/emails/${encodeURIComponent(item.id)}`,
+          {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            signal: AbortSignal.timeout(20_000),
+          },
+        );
+        if (!detailResponse.ok) continue;
+        const email = (await detailResponse.json()) as {
+          type?: string;
+          to?: string;
+          from?: string;
+          subject?: string;
+          message_id?: string;
+          created_at?: string;
+          body?: { text?: string; html?: string };
+        };
+        if (email.type !== "inbound") {
+          processed.add(item.id);
+          continue;
+        }
+        try {
+          await this.receive(
+            JSON.stringify({
+              to: email.to,
+              from: email.from,
+              subject: email.subject,
+              text: email.body?.text,
+              html: email.body?.html,
+              messageId: email.message_id,
+              date: email.created_at,
+            }),
+            "application/json",
+          );
+          count += 1;
+        } catch (error) {
+          // Unknown recipients are permanent failures; do not retry forever.
+          if (!(error instanceof AppError && error.status === 404)) throw error;
+        }
+        processed.add(item.id);
+      }
+      await this.db.put("system", "emailit-state", {
+        id: "inbound",
+        processed: [...processed].slice(-500),
+      });
+      return { processed: count };
+    } finally {
+      this.polling = false;
+    }
+  }
+
+  startInboundPolling() {
+    if (!this.config.emailitApiKey || this.config.emailitPollEnabled === false)
+      return () => {};
+    let stopped = false;
+    const tick = () => {
+      if (stopped) return;
+      void this.pollInbound().catch((error) =>
+        console.error("[mail] Emailit inbound poll failed", error),
+      );
+    };
+    const interval = setInterval(tick, 60_000);
+    interval.unref?.();
+    const initial = setTimeout(tick, 3_000);
+    initial.unref?.();
+    return () => {
+      stopped = true;
+      clearInterval(interval);
+      clearTimeout(initial);
+    };
+  }
+
+  private polling = false;
 }

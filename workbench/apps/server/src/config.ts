@@ -62,6 +62,8 @@ export interface Config {
   };
   mailInboundSecret?: string;
   emailitWebhookSecret?: string;
+  emailitApiKey?: string;
+  emailitPollEnabled?: boolean;
   workerUrl?: string;
   workerToken?: string;
   taskWorkerEnabled?: boolean;
@@ -153,6 +155,8 @@ export function readConfig(): Config {
         : undefined,
     mailInboundSecret: process.env.MAIL_INBOUND_SECRET?.trim(),
     emailitWebhookSecret: process.env.EMAILIT_WEBHOOK_SECRET?.trim(),
+    emailitApiKey: process.env.EMAILIT_API_KEY?.trim(),
+    emailitPollEnabled: process.env.EMAILIT_POLL_ENABLED !== "false",
     workerUrl: process.env.BROWSER_WORKER_URL,
     workerToken: process.env.WORKER_TOKEN,
     taskWorkerEnabled: process.env.TASK_WORKER_ENABLED !== "false",

@@ -9,8 +9,9 @@ const db = await createStore({
   databaseUrl: config.databaseUrl,
 });
 await db.recoverInterruptedActions();
-const { app, agent, computer } = await createApp(db, config);
+const { app, agent, computer, mailbox } = await createApp(db, config);
 if (config.taskWorkerEnabled) agent.start();
+const stopMailPolling = mailbox.startInboundPolling();
 const idleMinutes = Number(process.env.COMPUTER_IDLE_MINUTES ?? 30);
 const reaper =
   config.computerEnabled && config.sharedAccounts && idleMinutes > 0
@@ -31,6 +32,7 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: config.hos
   console.log(`HyperCode ${config.mode} API ready at ${config.publicUrl}`),
 );
 const shutdown = () => {
+  stopMailPolling();
   if (reaper) clearInterval(reaper);
   server.close(() => {
     void agent
