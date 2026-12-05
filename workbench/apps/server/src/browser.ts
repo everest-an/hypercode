@@ -30,6 +30,14 @@ const failureSchema = z.object({
 });
 type ChatBrowser = { id: string; sessionId: string };
 
+// A browser request covers a Playwright action and its response. Long pages,
+// uploads and downloads need more than the old 60 seconds, but a malformed
+// value must not turn into an invalid AbortSignal timeout.
+const requestTimeoutMs = Math.max(
+  5_000,
+  Number(process.env.BROWSER_REQUEST_TIMEOUT_MS ?? 180_000) || 180_000,
+);
+
 export class BrowserService {
   private readonly queues = new Map<string, Promise<unknown>>();
   private health?: { checkedAt: number; reachable: Promise<boolean> };
@@ -77,11 +85,8 @@ export class BrowserService {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: signal
-          ? AbortSignal.any([
-              signal,
-              AbortSignal.timeout(Number(process.env.BROWSER_REQUEST_TIMEOUT_MS ?? 180_000)),
-            ])
-          : AbortSignal.timeout(Number(process.env.BROWSER_REQUEST_TIMEOUT_MS ?? 180_000)),
+          ? AbortSignal.any([signal, AbortSignal.timeout(requestTimeoutMs)])
+          : AbortSignal.timeout(requestTimeoutMs),
       });
     } catch {
       signal?.throwIfAborted();

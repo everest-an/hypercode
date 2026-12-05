@@ -26,6 +26,10 @@ export const COMPUTER_COMMAND_TIMEOUT_MS = Math.max(
 );
 export const COMPUTER_COMMAND_TIMEOUT_SECONDS = Math.ceil(COMPUTER_COMMAND_TIMEOUT_MS / 1000);
 const leaseDuration = 180000;
+// A command lease must outlive the command itself. Otherwise a long build is
+// marked interrupted by a snapshot, and a second caller can start work on the
+// same container while the first is still running.
+const commandLeaseDuration = COMPUTER_COMMAND_TIMEOUT_MS + 30_000;
 export const computerCommandSchema = z.object({
   command: z.string().trim().min(1).max(16000),
   cwd: z.string().default("/workspace"),
@@ -367,7 +371,7 @@ export class ComputerService {
     const lease = {
       id: "lease",
       token: randomUUID(),
-      expiresAt: Date.now() + leaseDuration,
+      expiresAt: Date.now() + (operation === "command" ? commandLeaseDuration : leaseDuration),
       stopping: false,
       stopInFlight: false,
       stopAttempt: "",

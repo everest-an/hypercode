@@ -341,7 +341,23 @@ export async function createApp(
       },
       exceeded: status.exceeded,
       upgradeUrl: process.env.UPGRADE_URL || "",
+      // Stripe's customer portal (or a hosted billing page) is where a web
+      // subscriber cancels or changes payment. iOS subscribers must use the
+      // App Store instead, so the client only shows this off iOS.
+      billingPortalUrl: process.env.BILLING_PORTAL_URL || "",
     });
+  });
+
+  app.get("/api/account/export", async (c) => {
+    // Unlike plan/usage, this returns user content. Always require the session
+    // token, including single-tenant installations.
+    const owner = await auth.owner(c.req.header("authorization"));
+    const data = await db.exportOwner(owner);
+    c.header(
+      "content-disposition",
+      `attachment; filename="hypercode-export-${Date.now()}.json"`,
+    );
+    return c.json(data);
   });
 
   // ---- 计费回调（trust3 -> HyperCode）：只接受带密钥的服务端调用 ----

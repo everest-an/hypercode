@@ -127,7 +127,11 @@ export async function callModel(
   const controller = new AbortController();
   const timer = setTimeout(
     () => controller.abort(),
-    options.timeoutMs ?? Number(process.env.MODEL_CALL_TIMEOUT_MS ?? 300_000),
+    Math.max(
+      10_000,
+      options.timeoutMs ??
+        (Number(process.env.MODEL_CALL_TIMEOUT_MS ?? 300_000) || 300_000),
+    ),
   );
   let payload: unknown;
   try {

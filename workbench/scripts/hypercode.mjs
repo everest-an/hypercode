@@ -40,21 +40,62 @@ const ENGINE =
   `bun --conditions=browser ${resolve(ROOT, "../hypercode/packages/opencode/src/index.ts")} run -m ${MODEL}`;
 const HC_DIR = env("HC_DIR") || process.cwd();
 const children = [];
+let shuttingDown = false;
+
+function shutdown(code = 0) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  for (const child of children) {
+    try {
+      child.kill("SIGTERM");
+    } catch {}
+  }
+  process.exit(code);
+}
 
 function run(label, file, argv, opts = {}) {
-  const child = spawn(file, argv, {
-    cwd: opts.cwd ?? ROOT,
-    env: { ...process.env, ...opts.env },
-    stdio: "inherit",
-  });
-  child.on("exit", (code) => {
-    console.log(`[hypercode] ${label} 退出 code=${code}`);
-    for (const c of children) if (c !== child) c.kill("SIGTERM");
-    process.exit(code ?? 0);
-  });
-  children.push(child);
-  console.log(`[hypercode] 启动 ${label}: ${file} ${argv.join(" ")}`);
-  return child;
+  let restarts = 0;
+  const restartLimit = Number(opts.restartLimit ?? 10);
+  const spawnOnce = () => {
+    const child = spawn(file, argv, {
+      cwd: opts.cwd ?? ROOT,
+      env: { ...process.env, ...opts.env },
+      stdio: "inherit",
+    });
+    const startedAt = Date.now();
+    children.push(child);
+    child.on("exit", (code, signal) => {
+      const index = children.indexOf(child);
+      if (index >= 0) children.splice(index, 1);
+      if (shuttingDown) return;
+      if (!opts.restart) {
+        console.log(`[hypercode] ${label} 退出 code=${code}`);
+        shutdown(code ?? 0);
+        return;
+      }
+      // A run that stayed up long enough was healthy; only count back-to-back
+      // crashes as a crash loop.
+      if (Date.now() - startedAt > 60_000) restarts = 0;
+      restarts += 1;
+      if (restarts > restartLimit) {
+        console.error(`[hypercode] ${label} 连续退出 ${restarts} 次，停止重启`);
+        shutdown(code ?? 1);
+        return;
+      }
+      // Crash loops are common while a model key or the database is being
+      // configured. Keep the desktop alive and retry with a capped backoff
+      // instead of taking the whole app down on the first transient error.
+      const delay = Math.min(30_000, 500 * 2 ** Math.min(restarts - 1, 6));
+      console.log(
+        `[hypercode] ${label} 退出 code=${code} signal=${signal ?? ""}，${delay}ms 后重启` +
+          `（${restarts}/${restartLimit}）`,
+      );
+      setTimeout(spawnOnce, delay);
+    });
+    console.log(`[hypercode] 启动 ${label}: ${file} ${argv.join(" ")}`);
+    return child;
+  };
+  return spawnOnce();
 }
 
 async function doctor() {
@@ -193,7 +234,12 @@ async function desktop() {
     useBuilt
       ? [built]
       : ["exec", "tsx", "apps/server/src/index.ts"],
-    { env: serverEnv },
+    {
+      env: serverEnv,
+      // The desktop server is the whole local backend. A transient crash
+      // should not close the app; keep the same port and let the page retry.
+      restart: env("HC_DESKTOP_RESTART") !== "0",
+    },
   );
   if (!(await waitForHealth(port))) {
     console.error(`[hypercode] Desktop server did not become ready on port ${port}`);
@@ -208,6 +254,8 @@ async function desktop() {
   console.log(`[hypercode] Data stays in ${dataDir}`);
   if (process.env.HC_DESKTOP_NO_OPEN !== "1") openBrowser(url);
 }
+
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => shutdown(0));
 
 if (cmd === "doctor") await doctor();
 if (cmd === "desktop") await desktop();
@@ -255,9 +303,6 @@ if (cmd === "start") {
     `[hypercode] API http://127.0.0.1:${API_PORT}  大脑=${backend}` +
       (apiEnv.AGENT_URL ? `  agent→ ${apiEnv.AGENT_URL}` : `  模型=${env("MODEL") || "未设"}`),
   );
-  process.on("SIGINT", () => {
-    for (const c of children) c.kill("SIGTERM");
-  });
 }
 
 if (cmd === "--help" || cmd === "-h" || cmd === "help") {
@@ -266,5 +311,7 @@ if (cmd === "--help" || cmd === "-h" || cmd === "help") {
   desktop  桌面本地运行：本地库/文件/agent + 内置 web，自动打开（先 pnpm build:web）
   doctor   检查起得来不起：Intelligence key、shim 目录、模型凭证
 环境变量：HYPERCODE_SHIM_DIR SHIM_PORT PORT AGENT_TOKEN HC_ENGINE_CMD DEEPSEEK_API_KEY
-          DESKTOP_PORT MODEL OPENAI_API_KEY OPENAI_BASE_URL`);
+          DESKTOP_PORT MODEL OPENAI_API_KEY OPENAI_BASE_URL
+          HC_DESKTOP_RESTART=0 关闭桌面 server 崩溃自动重启；默认开启
+          COMPUTER_COMMAND_TIMEOUT_MS AGENT_MAX_STEPS ENGINE_MAX_STEPS MODEL_MAX_RETRIES`);
 }

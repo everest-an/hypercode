@@ -12,6 +12,7 @@ import {
 } from "../../../../packages/domain/src/agent.ts";
 import { computerInstructions, computerTools } from "../computer-tools.ts";
 import type { Config } from "../config.ts";
+import { compactMessages } from "./compaction.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 
@@ -228,7 +229,11 @@ export class ConversationAgent extends AbstractAgent {
     });
     return new Observable((subscriber) => {
       const subscription = agent
-        .run({ ...input, tools: input.tools.filter((t) => t.name === "open_workspace") })
+        .run({
+          ...input,
+          messages: compactMessages(input.messages),
+          tools: input.tools.filter((t) => t.name === "open_workspace"),
+        })
         .subscribe(subscriber);
       return () => {
         browserAbort.abort();

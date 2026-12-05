@@ -2,6 +2,7 @@ import { once } from "node:events";
 import { createServer, type OutgoingHttpHeaders, request } from "node:http";
 import { connect, type Socket } from "node:net";
 import { validatePublicUrl } from "./network.ts";
+import { navigationTimeoutMs } from "./timeouts.ts";
 
 /** All upstream sockets connect to a validated IP, never a second DNS lookup. */
 export async function startEgressProxy() {
@@ -21,7 +22,7 @@ export async function startEgressProxy() {
           path: `${target.url.pathname}${target.url.search}`,
           method: incoming.method,
           headers,
-          timeout: Number(process.env.WORKER_NAVIGATION_TIMEOUT_MS ?? 120_000),
+          timeout: navigationTimeoutMs,
           agent: false,
         },
         (result) => {
@@ -53,9 +54,7 @@ export async function startEgressProxy() {
       if (client.destroyed) return;
       const upstream = connect({ host: target.address, port: 443, family: target.family });
       sockets.add(upstream);
-      upstream.setTimeout(Number(process.env.WORKER_NAVIGATION_TIMEOUT_MS ?? 120_000), () =>
-        upstream.destroy(),
-      );
+      upstream.setTimeout(navigationTimeoutMs, () => upstream.destroy());
       upstream.on("close", () => {
         sockets.delete(upstream);
         client.destroy();

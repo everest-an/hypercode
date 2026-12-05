@@ -75,6 +75,57 @@ export class Store {
     );
     return result.rows.map((row) => row.data as { owner: string; value: T });
   }
+  /**
+   * Everything a person can reasonably receive as their own data. Session IDs,
+   * OAuth verifiers, provider credentials and inbox cursors are deliberately
+   * excluded: they are live secrets, not user content, and exporting them would
+   * hand an attacker the account.
+   */
+  async exportOwner(owner: string) {
+    const excluded = new Set([
+      "sessions",
+      "credentials",
+      "oauth",
+      "emailit-state",
+    ]);
+    const recordsResult = (await this.db.query(
+      "SELECT kind,data FROM records WHERE owner=$1 ORDER BY kind,updated_at,id",
+      [owner],
+    )) as unknown as { rows: { kind: string; data: Record<string, unknown> }[] };
+    const records: Record<string, Record<string, unknown>[]> = {};
+    for (const row of recordsResult.rows) {
+      if (excluded.has(row.kind)) continue;
+      (records[row.kind] ??= []).push(row.data);
+    }
+    const accountResult = (await this.db.query(
+      "SELECT email,plan,created_at,expires_at,iap_product_id,iap_environment FROM accounts WHERE owner=$1",
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    const quotaResult = (await this.db.query(
+      "SELECT plan,monthly_requests,monthly_tokens,period_start,expires_at FROM quotas WHERE owner=$1",
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    const usageResult = (await this.db.query(
+      `SELECT count(*)::int AS requests,
+              coalesce(sum(prompt_tokens+completion_tokens),0)::bigint AS tokens
+       FROM model_calls WHERE owner=$1 AND created_at>=date_trunc('month',now())`,
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    const billingResult = (await this.db.query(
+      "SELECT kind,payload,created_at FROM billing_events WHERE owner=$1 ORDER BY created_at",
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    return {
+      format: "hypercode-export/v1",
+      exportedAt: new Date().toISOString(),
+      owner,
+      account: accountResult.rows[0] ?? null,
+      quota: quotaResult.rows[0] ?? null,
+      usage: usageResult.rows[0] ?? { requests: 0, tokens: 0 },
+      billingEvents: billingResult.rows,
+      records,
+    };
+  }
   async claim<T>(owner: string, id: string, status: string, now: string): Promise<T | null> {
     const result = await this.db.query(
       `UPDATE records AS action SET data=jsonb_set(data,'{status}',$4::jsonb),updated_at=now()

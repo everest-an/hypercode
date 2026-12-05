@@ -1,6 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
+import * as Sharing from "expo-sharing";
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -1264,6 +1265,7 @@ function AccountCard() {
     periodEnd: string;
     exceeded: boolean;
     upgradeUrl: string;
+    billingPortalUrl: string;
   } | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
@@ -1447,23 +1449,55 @@ function AccountCard() {
                   </Text>
                 </View>
               )
-            ) : account.upgradeUrl ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setError("");
-                  void Linking.openURL(account.upgradeUrl).catch((e) =>
-                    setError(
-                      e instanceof Error
-                        ? `Could not open the upgrade page: ${e.message}`
-                        : "Could not open the upgrade page.",
-                    ),
-                  );
-                }}
-                style={{ backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 12, alignItems: "center" }}
-              >
-                <Text style={{ color: colors.text, fontWeight: "700" }}>Upgrade / top up</Text>
-              </Pressable>
+            ) : account.upgradeUrl || (account.plan === "paid" && account.billingPortalUrl) ? (
+              <View style={{ gap: 10 }}>
+                {account.plan === "paid" && account.billingPortalUrl ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Manage subscription"
+                    onPress={() => {
+                      setError("");
+                      void Linking.openURL(account.billingPortalUrl as string).catch((e) =>
+                        setError(
+                          e instanceof Error
+                            ? `Could not open billing: ${e.message}`
+                            : "Could not open billing.",
+                        ),
+                      );
+                    }}
+                    style={{
+                      backgroundColor: colors.card,
+                      borderWidth: 1,
+                      borderColor: colors.line,
+                      borderRadius: 14,
+                      paddingVertical: 12,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>
+                      Manage subscription
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {account.upgradeUrl ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setError("");
+                      void Linking.openURL(account.upgradeUrl).catch((e) =>
+                        setError(
+                          e instanceof Error
+                            ? `Could not open the upgrade page: ${e.message}`
+                            : "Could not open the upgrade page.",
+                        ),
+                      );
+                    }}
+                    style={{ backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 12, alignItems: "center" }}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>Upgrade / top up</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
             {iapNotice ? (
               <Text style={[s.small, { color: colors.blueDark, textAlign: "center" }]}>
@@ -1497,11 +1531,12 @@ function AccountCard() {
 }
 
 function DeleteAccountCard() {
-  const { email, provisionUrl, serverUrl, disconnect } = useWorkspace();
+  const { api, email, provisionUrl, serverUrl, disconnect } = useWorkspace();
   const [open, setOpen] = useState(false);
   const [accountEmail, setAccountEmail] = useState(email ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState("");
 
   // Older saved sessions predate `provisionUrl`; a shared workspace URL still
@@ -1548,6 +1583,28 @@ function DeleteAccountCard() {
     }
   };
 
+  const exportData = async () => {
+    setExporting(true);
+    setError("");
+    try {
+      const data = await api.request<Record<string, unknown>>("/api/account/export");
+      const target = `${FileSystem.cacheDirectory}hypercode-export-${Date.now()}.json`;
+      await FileSystem.writeAsStringAsync(target, JSON.stringify(data, null, 2));
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(target, {
+          mimeType: "application/json",
+          dialogTitle: "Export HyperCode data",
+        });
+      } else {
+        setError(`Export saved to ${target}`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <View style={{ gap: 8 }}>
       <Text style={[s.small, { marginLeft: 12 }]}>Account</Text>
@@ -1570,6 +1627,18 @@ function DeleteAccountCard() {
           <Text style={[s.text, { flex: 1 }]}>Sign out</Text>
           <ChevronRight size={18} color="#A4A7AA" />
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Export my data"
+          disabled={exporting}
+          onPress={() => void exportData()}
+          style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+        >
+          <Text style={[s.text, { flex: 1 }]}>
+            {exporting ? "Preparing export..." : "Export my data"}
+          </Text>
+          <ChevronRight size={18} color="#A4A7AA" />
+        </Pressable>
         {origin && (
           <Pressable
             accessibilityRole="button"
@@ -1585,6 +1654,9 @@ function DeleteAccountCard() {
           </Pressable>
         )}
       </View>
+      {error ? (
+        <Text style={[s.small, { color: colors.danger, marginHorizontal: 12 }]}>{error}</Text>
+      ) : null}
       {open && (
         <Sheet
           title="Delete account"

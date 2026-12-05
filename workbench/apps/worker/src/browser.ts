@@ -10,6 +10,7 @@ import {
 import { WorkerError } from "./errors.ts";
 import { validatePublicUrl } from "./network.ts";
 import { startEgressProxy } from "./proxy.ts";
+import { navigationTimeoutMs } from "./timeouts.ts";
 
 export interface Session {
   id: string;
@@ -116,7 +117,7 @@ export async function createBrowserManager(options: {
     try {
       await page.goto(target.url.href, {
         waitUntil: "domcontentloaded",
-        timeout: Number(process.env.WORKER_NAVIGATION_TIMEOUT_MS ?? 120_000),
+        timeout: navigationTimeoutMs,
       });
       // SPAs such as ChatGPT finish rendering after domcontentloaded. Do not make
       // every navigation wait for networkidle, but give the page a short chance.
@@ -252,7 +253,7 @@ export async function createBrowserManager(options: {
       });
       for (const old of context.pages()) await old.close();
       const page = await context.newPage();
-      page.setDefaultTimeout(Number(process.env.WORKER_NAVIGATION_TIMEOUT_MS ?? 120_000));
+      page.setDefaultTimeout(navigationTimeoutMs);
       await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
       const instance: Running = { context, page, touched: Date.now(), pending: new Set() };
       running.set(id, instance);

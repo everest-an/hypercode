@@ -10,6 +10,14 @@ import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import type { TaskContext } from "./worker.ts";
 
+// This bounds the whole delegated run, not one model call. A task that reads
+// several sources, uses the browser and writes an artifact can legitimately
+// take far longer than the old five minutes.
+const ENGINE_RUN_TIMEOUT_MS = Math.max(
+  60_000,
+  Number(process.env.ENGINE_RUN_TIMEOUT_MS ?? 30 * 60_000) || 30 * 60_000,
+);
+
 export async function executeModelTask(
   service: AgentService,
   owner: string,
@@ -322,8 +330,12 @@ export async function executeModelTask(
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => {
       agent.abortRun();
-      reject(new Error("Model run timed out after five minutes"));
-    }, 300000);
+      reject(
+        new Error(
+          `Model run timed out after ${Math.round(ENGINE_RUN_TIMEOUT_MS / 60_000)} minutes`,
+        ),
+      );
+    }, ENGINE_RUN_TIMEOUT_MS);
     const abort = () => {
       clearTimeout(timeout);
       agent.abortRun();
