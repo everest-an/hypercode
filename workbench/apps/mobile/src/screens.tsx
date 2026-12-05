@@ -1286,11 +1286,7 @@ function AccountCard() {
     if (Platform.OS !== "ios") return;
     try {
       const product = await loadProProduct();
-      setProPrice(
-        product && "localizedPrice" in product
-          ? String((product as { localizedPrice?: string }).localizedPrice ?? "")
-          : "",
-      );
+      setProPrice(product?.displayPrice ?? "");
       if (!product) setIapError("Subscription is not available yet. Tap to retry.");
     } catch (e) {
       setIapError(e instanceof Error ? e.message : String(e));
@@ -1301,8 +1297,8 @@ function AccountCard() {
     setIapError("");
     setIapNotice("");
     try {
-      const purchase = await buyPro();
-      await syncPurchase(api, purchase);
+      const { purchase, signedTransaction } = await buyPro();
+      await syncPurchase(api, signedTransaction);
       await finishPurchase(purchase);
       setIapNotice("Subscription active. Thank you!");
       await load();
