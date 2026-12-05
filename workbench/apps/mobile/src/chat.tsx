@@ -386,7 +386,7 @@ export function ChatScreen({
       const form = new FormData();
       const blob = asset.file ?? (await (await fetch(asset.uri)).blob());
       form.append("file", blob, asset.name);
-      return api.request<Artifact>("/api/files", form);
+      return api.request<Artifact>("/api/files", form, "POST", 120_000);
     }
     const result = await FileSystem.uploadAsync(api.url("/api/files"), asset.uri, {
       httpMethod: "POST",
