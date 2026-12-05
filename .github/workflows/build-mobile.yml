@@ -73,7 +73,7 @@ jobs:
           PROJECT=$(ls -d *.xcodeproj | head -n 1)
           SCHEME="${PROJECT%.xcodeproj}"
           echo "workspace=$WORKSPACE scheme=$SCHEME"
-          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/HyperCodeIOS.xcarchive" archive CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="HyperCode AI App Store" DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+          xcodebuild -workspace "$WORKSPACE" -scheme "$SCHEME" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/HyperCodeIOS.xcarchive" archive CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
           echo "--- archive contents ---"
           find "$RUNNER_TEMP/HyperCodeIOS.xcarchive" -maxdepth 3 | head -n 20
           test -d "$RUNNER_TEMP/HyperCodeIOS.xcarchive/Products/Applications"
