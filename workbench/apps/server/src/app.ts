@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Environment, SignedDataVerifier } from "@apple/app-store-server-library";
 import { MessageSchema } from "@ag-ui/core";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { CopilotKitIntelligence } from "@copilotkit/runtime/v2";
@@ -28,6 +30,46 @@ import { MailboxService } from "./mailbox.ts";
 import { Pairing } from "./pairing.ts";
 import { sendPlatformMail } from "./system-mail.ts";
 import { WorkspaceService } from "./workspace.ts";
+
+const APPLE_BUNDLE_ID = process.env.APPLE_BUNDLE_ID || "ai.awareliquid.hypercode";
+const APPLE_APP_ID = Number(process.env.APPLE_APP_ID || "6826464018");
+const IAP_PRODUCT_IDS = new Set(
+  (process.env.IAP_PRODUCT_IDS || "ai.awareliquid.hypercode.pro.monthly")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean),
+);
+
+/**
+ * Verify a StoreKit 2 signed transaction against Apple's root certificates.
+ * The unverified payload is only used to choose the matching Apple
+ * environment; the returned transaction comes from the verified signature.
+ */
+async function verifyAppStoreTransaction(jws: string) {
+  const payload = JSON.parse(
+    Buffer.from(jws.split(".")[1] || "", "base64url").toString("utf8"),
+  ) as { environment?: string };
+  const environment =
+    payload.environment === "Production"
+      ? Environment.PRODUCTION
+      : payload.environment === "Xcode"
+        ? Environment.XCODE
+        : payload.environment === "LocalTesting"
+          ? Environment.LOCAL_TESTING
+          : Environment.SANDBOX;
+  const roots = [
+    readFileSync(new URL("./certs/AppleRootCA-G3.cer", import.meta.url)),
+    readFileSync(new URL("./certs/AppleRootCA-G2.cer", import.meta.url)),
+  ];
+  const verifier = new SignedDataVerifier(
+    roots,
+    false,
+    environment,
+    APPLE_BUNDLE_ID,
+    environment === Environment.PRODUCTION ? APPLE_APP_ID : undefined,
+  );
+  return verifier.verifyAndDecodeTransaction(jws);
+}
 
 type ToolAwareMessage = {
   role?: string;
@@ -430,6 +472,50 @@ export async function createApp(
   app.post("/api/session/logout", async (c) => {
     await auth.revoke(c.req.header("authorization"));
     return c.json({ ok: true });
+  });
+
+  // StoreKit 2 entitlement sync. The app sends the signed transaction; we verify
+  // Apple's signature locally, then apply the exact expiry to this owner.
+  app.post("/api/billing/appstore", async (c) => {
+    const owner = c.get("owner");
+    const body = z
+      .object({ signedTransactionInfo: z.string().min(20) })
+      .parse(await c.req.json());
+    let transaction: Awaited<ReturnType<typeof verifyAppStoreTransaction>>;
+    try {
+      transaction = await verifyAppStoreTransaction(body.signedTransactionInfo);
+    } catch (error) {
+      console.error("appstore verification failed", error);
+      return c.json({ error: "Could not verify the App Store transaction." }, 400);
+    }
+    if (!transaction.productId || !IAP_PRODUCT_IDS.has(transaction.productId)) {
+      return c.json({ error: "Unknown subscription product." }, 400);
+    }
+    if (transaction.bundleId !== APPLE_BUNDLE_ID) {
+      return c.json({ error: "This transaction belongs to another app." }, 400);
+    }
+    if (transaction.revocationDate) {
+      return c.json({ error: "This subscription was refunded or revoked." }, 403);
+    }
+    if (!transaction.expiresDate || transaction.expiresDate <= Date.now()) {
+      return c.json({ error: "This subscription is not active." }, 400);
+    }
+    const expiresAt = new Date(transaction.expiresDate).toISOString();
+    await db.setIapEntitlement(owner, {
+      productId: transaction.productId,
+      expiresAt,
+      originalTransactionId:
+        transaction.originalTransactionId ?? transaction.transactionId ?? "",
+      environment: String(transaction.environment ?? "Unknown"),
+      monthlyRequests: PAID_REQUESTS(),
+      monthlyTokens: PAID_TOKENS(),
+    });
+    return c.json({
+      ok: true,
+      plan: "paid",
+      expiresAt,
+      productId: transaction.productId,
+    });
   });
   // Only a computer that is already signed in may mint a code, and the code
   // only ever moves that same owner onto another device.

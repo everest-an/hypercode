@@ -289,6 +289,38 @@ export class Store {
     );
   }
 
+  /** Apply an App Store subscription entitlement to both the account and quota rows. */
+  async setIapEntitlement(
+    owner: string,
+    input: {
+      productId: string;
+      expiresAt: string;
+      originalTransactionId: string;
+      environment: string;
+      monthlyRequests: number;
+      monthlyTokens: number;
+    },
+  ): Promise<void> {
+    await this.db.query(
+      "UPDATE accounts SET plan='paid', expires_at=$2, iap_original_transaction_id=$3, iap_product_id=$4, iap_environment=$5 WHERE owner=$1",
+      [
+        owner,
+        input.expiresAt,
+        input.originalTransactionId,
+        input.productId,
+        input.environment,
+      ],
+    );
+    await this.setQuota(
+      owner,
+      "paid",
+      input.monthlyRequests,
+      input.monthlyTokens,
+      new Date(input.expiresAt),
+    );
+    await this.recordBillingEvent(owner, "appstore.subscription", input);
+  }
+
   /** 记录计费事件（支付回调审计） */
   async recordBillingEvent(owner: string, kind: string, payload: unknown): Promise<void> {
     await this.db.query(
@@ -372,5 +404,10 @@ export async function createStore(
   await database.query(
     "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS expires_at timestamptz",
   );
+  await database.query(
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_original_transaction_id text",
+  );
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_product_id text");
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_environment text");
   return new Store(database);
 }

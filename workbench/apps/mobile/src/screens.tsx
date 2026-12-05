@@ -43,6 +43,7 @@ import type {
 } from "../../../packages/domain/src";
 import { localDateTime, zonedInstant } from "./date-time";
 import { waitForGoogleHandback } from "./google-return";
+import { buyPro, finishPurchase, loadProProduct, restorePro, syncPurchase } from "./iap";
 import { MailboxSheet } from "./mailbox-sheet";
 import {
   Button,
@@ -1266,6 +1267,10 @@ function AccountCard() {
   } | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [proPrice, setProPrice] = useState("");
+  const [iapBusy, setIapBusy] = useState(false);
+  const [iapError, setIapError] = useState("");
+  const [iapNotice, setIapNotice] = useState("");
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -1277,17 +1282,71 @@ function AccountCard() {
       setRefreshing(false);
     }
   }, [api]);
+  const loadProduct = useCallback(async () => {
+    if (Platform.OS !== "ios") return;
+    try {
+      const product = await loadProProduct();
+      setProPrice(
+        product && "localizedPrice" in product
+          ? String((product as { localizedPrice?: string }).localizedPrice ?? "")
+          : "",
+      );
+      if (!product) setIapError("Subscription is not available yet. Tap to retry.");
+    } catch (e) {
+      setIapError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+  const subscribe = async () => {
+    setIapBusy(true);
+    setIapError("");
+    setIapNotice("");
+    try {
+      const purchase = await buyPro();
+      await syncPurchase(api, purchase);
+      await finishPurchase(purchase);
+      setIapNotice("Subscription active. Thank you!");
+      await load();
+    } catch (e) {
+      setIapError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIapBusy(false);
+    }
+  };
+  const restore = async () => {
+    setIapBusy(true);
+    setIapError("");
+    setIapNotice("");
+    try {
+      const count = await restorePro(api);
+      await load();
+      setIapNotice(count ? "Subscription restored." : "No active subscription found.");
+    } catch (e) {
+      setIapError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIapBusy(false);
+    }
+  };
   useEffect(() => {
     void load();
   }, [load]);
   useEffect(() => {
-    // Stripe opens outside the app. Refresh the plan as soon as the person
-    // returns instead of leaving a stale "Free plan" card on screen.
+    void loadProduct();
+  }, [loadProduct]);
+  useEffect(() => {
+    // Refresh the plan when the person returns, and sync any renewal or restore
+    // that StoreKit delivered while the app was in the background.
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") void load();
+      if (state !== "active") return;
+      if (Platform.OS === "ios") {
+        void restorePro(api)
+          .catch(() => {})
+          .finally(() => void load());
+      } else {
+        void load();
+      }
     });
     return () => listener.remove();
-  }, [load]);
+  }, [api, load]);
   const pct =
     account && account.limits.requests > 0
       ? Math.min(100, Math.round((account.used.requests / account.limits.requests) * 100))
@@ -1316,7 +1375,83 @@ function AccountCard() {
               {Math.round(account.used.tokens / 1000)}k / {Math.round(account.limits.tokens / 1000)}k tokens
               {" · "}resets {new Date(account.periodEnd).toLocaleDateString()}
             </Text>
-            {account.upgradeUrl ? (
+            {Platform.OS === "ios" ? (
+              account.plan === "paid" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    void Linking.openURL("https://apps.apple.com/account/subscriptions")
+                  }
+                  style={{ alignItems: "center", paddingVertical: 8 }}
+                >
+                  <Text style={[s.small, { color: colors.blueDark }]}>Manage subscription</Text>
+                </Pressable>
+              ) : (
+                <View style={{ gap: 10 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Subscribe to HyperCode Pro"
+                    disabled={iapBusy || !proPrice}
+                    onPress={() => void subscribe()}
+                    style={{
+                      backgroundColor: colors.blue,
+                      borderRadius: 14,
+                      paddingVertical: 12,
+                      alignItems: "center",
+                      opacity: iapBusy || !proPrice ? 0.6 : 1,
+                    }}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>
+                      {iapBusy
+                        ? "Opening the App Store…"
+                        : proPrice
+                          ? `Subscribe · ${proPrice}/month`
+                          : "Subscription unavailable"}
+                    </Text>
+                  </Pressable>
+                  {!proPrice ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Retry loading the subscription"
+                      onPress={() => void loadProduct()}
+                      style={{ alignItems: "center", paddingVertical: 4 }}
+                    >
+                      <Text style={[s.small, { color: colors.blueDark }]}>Tap to retry</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Restore purchases"
+                    disabled={iapBusy}
+                    onPress={() => void restore()}
+                    style={{ alignItems: "center", paddingVertical: 4 }}
+                  >
+                    <Text style={[s.small, { color: colors.blueDark }]}>Restore purchases</Text>
+                  </Pressable>
+                  <Text style={[s.small, { color: colors.muted }]}>
+                    Payment will be charged to your Apple ID account at confirmation. The
+                    subscription renews automatically unless canceled at least 24 hours before
+                    the end of the current period. Manage or cancel in App Store account
+                    settings.
+                  </Text>
+                  <Text style={[s.small, { color: colors.muted, textAlign: "center" }]}>
+                    <Text
+                      style={{ color: colors.blueDark }}
+                      onPress={() => void Linking.openURL("https://awareliquid.ai/hypercode-terms")}
+                    >
+                      Terms
+                    </Text>
+                    {" · "}
+                    <Text
+                      style={{ color: colors.blueDark }}
+                      onPress={() => void Linking.openURL("https://awareliquid.ai/hypercode-privacy")}
+                    >
+                      Privacy
+                    </Text>
+                  </Text>
+                </View>
+              )
+            ) : account.upgradeUrl ? (
               <Pressable
                 accessibilityRole="button"
                 onPress={() => {
@@ -1333,6 +1468,16 @@ function AccountCard() {
               >
                 <Text style={{ color: colors.text, fontWeight: "700" }}>Upgrade / top up</Text>
               </Pressable>
+            ) : null}
+            {iapNotice ? (
+              <Text style={[s.small, { color: colors.blueDark, textAlign: "center" }]}>
+                {iapNotice}
+              </Text>
+            ) : null}
+            {iapError ? (
+              <Text style={[s.small, { color: colors.danger, textAlign: "center" }]}>
+                {iapError}
+              </Text>
             ) : null}
             <Pressable
               accessibilityRole="button"
