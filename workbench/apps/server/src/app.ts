@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -40,6 +40,23 @@ const IAP_PRODUCT_IDS = new Set(
     .filter(Boolean),
 );
 
+let appleRoots: Buffer[] | undefined;
+/**
+ * Read Apple's DER roots once and fail loudly if a deploy ever ships an HTML
+ * error page (which happened once and turned every purchase into a generic
+ * verification failure).
+ */
+function loadAppleRoots(): Buffer[] {
+  if (appleRoots) return appleRoots;
+  const roots = [
+    readFileSync(new URL("./certs/AppleRootCA-G3.cer", import.meta.url)),
+    readFileSync(new URL("./certs/AppleRootCA-G2.cer", import.meta.url)),
+  ];
+  for (const root of roots) new X509Certificate(root);
+  appleRoots = roots;
+  return roots;
+}
+
 /**
  * Verify a StoreKit 2 signed transaction against Apple's root certificates.
  * The unverified payload is only used to choose the matching Apple
@@ -57,10 +74,7 @@ async function verifyAppStoreTransaction(jws: string) {
         : payload.environment === "LocalTesting"
           ? Environment.LOCAL_TESTING
           : Environment.SANDBOX;
-  const roots = [
-    readFileSync(new URL("./certs/AppleRootCA-G3.cer", import.meta.url)),
-    readFileSync(new URL("./certs/AppleRootCA-G2.cer", import.meta.url)),
-  ];
+  const roots = loadAppleRoots();
   const verifier = new SignedDataVerifier(
     roots,
     false,
@@ -141,6 +155,14 @@ export async function createApp(
   options: { docker?: DockerRunner } = {},
 ) {
   assertApiDeploymentConfig(config);
+  try {
+    loadAppleRoots();
+  } catch (error) {
+    console.error(
+      "Apple root certificates are invalid; App Store purchase verification will fail",
+      error,
+    );
+  }
   const auth = await createAuth(db, config),
     files = new Files(db, config, auth),
     google = new GoogleAuth(db, config),

@@ -87,6 +87,7 @@ export class Store {
       "credentials",
       "oauth",
       "emailit-state",
+      "push_tokens",
     ]);
     const recordsResult = (await this.db.query(
       "SELECT kind,data FROM records WHERE owner=$1 ORDER BY kind,updated_at,id",

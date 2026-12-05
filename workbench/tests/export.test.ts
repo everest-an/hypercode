@@ -10,6 +10,7 @@ test("account export includes user content but never live secrets or sessions", 
     await db.put("owner", "credentials", { id: "google", secret: "must-not-leak" });
     await db.put("owner", "oauth", { id: "state", verifier: "must-not-leak" });
     await db.put("owner", "sessions", { id: "session-hash", owner: "owner" });
+    await db.put("owner", "push_tokens", { id: "device", token: "ExponentPushToken[secret]" });
 
     const exported = await db.exportOwner("owner");
     assert.equal(exported.owner, "owner");
@@ -18,6 +19,7 @@ test("account export includes user content but never live secrets or sessions", 
     assert.equal(exported.records.credentials, undefined);
     assert.equal(exported.records.oauth, undefined);
     assert.equal(exported.records.sessions, undefined);
+    assert.equal(exported.records.push_tokens, undefined);
     assert.ok(exported.exportedAt);
   } finally {
     await db.close();
