@@ -39,6 +39,8 @@ services:
       WORKER_TOKEN: ${WORKER_TOKEN:?WORKER_TOKEN required}
       WORKER_HOST: 0.0.0.0
       WORKER_DATA_DIR: /data
+      WORKER_HEADLESS: "false"
+    shm_size: 512m
     volumes:
       - shared_browser:/data
     networks: [shared]

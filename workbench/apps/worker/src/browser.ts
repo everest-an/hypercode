@@ -174,6 +174,7 @@ export async function createBrowserManager(options: {
     await mkdir(profileDir, { recursive: true, mode: 0o700 });
     await mkdir(tempDirectory, { recursive: true, mode: 0o700 });
     let context: BrowserContext;
+    const headless = process.env.WORKER_HEADLESS !== "false";
     try {
       const { chromium } = await import("playwright");
       context = await chromium.launchPersistentContext(profileDir, {
@@ -183,7 +184,7 @@ export async function createBrowserManager(options: {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           LANG: "C.UTF-8",
         },
-        headless: true,
+        headless,
         viewport: { width: 1280, height: 800 },
         locale: "en-US",
         timezoneId: "Asia/Shanghai",
@@ -198,8 +199,10 @@ export async function createBrowserManager(options: {
           "--disable-quic",
           "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
           "--disable-extensions",
+          "--disable-dev-shm-usage",
           "--disable-blink-features=AutomationControlled",
           "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+          ...(headless ? [] : ["--window-size=1440,900"]),
         ],
       });
     } catch (cause) {
