@@ -114,27 +114,32 @@ export async function createBrowserManager(options: {
     const target = await validatePublicUrl(url);
     const { page } = active(id);
     try {
-      await page.goto(target.url.href, { waitUntil: "domcontentloaded", timeout: 25_000 });
+      await page.goto(target.url.href, { waitUntil: "domcontentloaded", timeout: 45_000 });
       // SPAs such as ChatGPT finish rendering after domcontentloaded. Do not make
       // every navigation wait for networkidle, but give the page a short chance.
-      await page.waitForLoadState("networkidle", { timeout: 6_000 }).catch(() => {});
+      await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
       // Chromium can follow redirects outside Playwright's initial route hook.
       // The proxy blocks those sockets, but its 403 is still an HTTP response:
       // validate the final location so the API does not report it as success.
       await validatePublicUrl(page.url());
     } catch (error) {
       if (error instanceof WorkerError && error.code === "BLOCKED_URL") {
-        await page.goto("about:blank", { timeout: 5000 });
+        await page.goto("about:blank", { timeout: 5000 }).catch(() => {});
+        throw error;
       }
       // A successful attachment intentionally aborts page navigation.
-      if (!(error instanceof Error && /Download is starting/.test(error.message))) {
-        const host = target.url.host;
-        throw new WorkerError(
-          "NAVIGATION_FAILED",
-          `${host} could not be opened. It may block automated browsers, require a sign-in, or be unreachable. Open it on your phone if the site shows a verification screen.`,
-          502,
-        );
-      }
+      if (error instanceof Error && /Download is starting/.test(error.message)) return refresh(id);
+      // A slow SPA or a bot-check page may have a usable URL/title even when
+      // domcontentloaded does not fire within the timeout. Return what we have
+      // instead of turning every slow site into a hard tool failure.
+      const current = page.url();
+      if (current && current !== "about:blank") return refresh(id);
+      const host = target.url.host;
+      throw new WorkerError(
+        "NAVIGATION_FAILED",
+        `${host} could not be opened. It may block automated browsers, require a sign-in, or be unreachable. Open it on your phone if the site shows a verification screen.`,
+        502,
+      );
     }
     return refresh(id);
   }
@@ -183,6 +188,9 @@ export async function createBrowserManager(options: {
           HOME: process.env.HOME ?? "/tmp",
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           LANG: "C.UTF-8",
+          // Chromium does not need the worker API credential, but headful
+          // mode does need the X display started by the entrypoint.
+          ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
         },
         headless,
         viewport: { width: 1280, height: 800 },
