@@ -113,8 +113,8 @@ export async function createWorkerServer(options: {
       else response.end();
     }
   });
-  server.requestTimeout = 30_000;
-  server.headersTimeout = 10_000;
+  server.requestTimeout = Number(process.env.WORKER_REQUEST_TIMEOUT_MS ?? 180_000);
+  server.headersTimeout = 30_000;
   server.keepAliveTimeout = 5_000;
   server.maxRequestsPerSocket = 100;
   return {

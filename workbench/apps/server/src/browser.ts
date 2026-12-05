@@ -77,8 +77,11 @@ export class BrowserService {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(60000)])
-          : AbortSignal.timeout(60000),
+          ? AbortSignal.any([
+              signal,
+              AbortSignal.timeout(Number(process.env.BROWSER_REQUEST_TIMEOUT_MS ?? 180_000)),
+            ])
+          : AbortSignal.timeout(Number(process.env.BROWSER_REQUEST_TIMEOUT_MS ?? 180_000)),
       });
     } catch {
       signal?.throwIfAborted();

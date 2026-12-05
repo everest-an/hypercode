@@ -15,6 +15,16 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 const outputLimit = 128 * 1024;
 const fileLimit = 256 * 1024;
 const controlTimeout = 10000;
+// A computer command is a real shell command, not a chat turn. Give builds,
+// installs and data jobs room to finish, while still bounding a stuck process.
+export const COMPUTER_COMMAND_TIMEOUT_MS = Math.max(
+  5000,
+  Math.min(
+    3600000,
+    Number(process.env.COMPUTER_COMMAND_TIMEOUT_MS ?? 10 * 60 * 1000) || 10 * 60 * 1000,
+  ),
+);
+export const COMPUTER_COMMAND_TIMEOUT_SECONDS = Math.ceil(COMPUTER_COMMAND_TIMEOUT_MS / 1000);
 const leaseDuration = 180000;
 export const computerCommandSchema = z.object({
   command: z.string().trim().min(1).max(16000),
@@ -694,14 +704,17 @@ export class ComputerService {
               "/usr/bin/timeout",
               "--signal=TERM",
               "--kill-after=2s",
-              "30s",
+              `${COMPUTER_COMMAND_TIMEOUT_SECONDS}s`,
               "/bin/bash",
               "--noprofile",
               "--norc",
               "-c",
               args.command,
             ],
-            { timeoutMs: 35000, signal: options.signal },
+            {
+              timeoutMs: COMPUTER_COMMAND_TIMEOUT_MS + 5000,
+              signal: options.signal,
+            },
           );
         } catch {
           result = {

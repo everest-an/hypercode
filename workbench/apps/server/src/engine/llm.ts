@@ -125,7 +125,10 @@ export async function callModel(
   const config = modelConfig();
   if (!config.apiKey) throw new Error("OPENAI_API_KEY 未配置");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? 90_000);
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? Number(process.env.MODEL_CALL_TIMEOUT_MS ?? 300_000),
+  );
   let payload: unknown;
   try {
     const response = await fetch(`${config.baseUrl}/chat/completions`, {
