@@ -1599,8 +1599,8 @@ function DeleteAccountCard() {
           <ErrorNotice error={error} />
           <Text style={s.muted}>This cannot be undone. Enter your password to confirm.</Text>
           <Text style={s.small}>
-            If you have a paid plan, cancel it in billing first. Deleting the account does not
-            automatically cancel a Stripe subscription.
+            If you have a paid plan, cancel it in the App Store or your billing provider first.
+            Deleting the account does not automatically cancel the subscription.
           </Text>
           {!email && (
             <Field
