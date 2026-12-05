@@ -390,6 +390,8 @@ function WorkspaceApp({
         notify: setToast,
         ask,
         serverUrl: connection.url,
+        email: connection.email,
+        provisionUrl: connection.provisionUrl,
         disconnect: onDisconnect,
       }}
     >

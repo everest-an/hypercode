@@ -148,6 +148,37 @@ export class Store {
     return row ? { owner: row.owner, email: row.email } : null;
   }
 
+  /** Erase every row this owner owns. Used by in-app account deletion. */
+  async deleteOwner(owner: string): Promise<void> {
+    await this.deleteSessionsForOwner(owner);
+    await this.db.query("DELETE FROM records WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM model_calls WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM quotas WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM billing_events WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM accounts WHERE owner=$1", [owner]);
+  }
+
+  /** Revoke every bearer session belonging to an owner (used after a password reset). */
+  async deleteSessionsForOwner(owner: string): Promise<void> {
+    await this.db.query(
+      "DELETE FROM records WHERE owner='system' AND kind='sessions' AND data->>'owner'=$1",
+      [owner],
+    );
+  }
+
+  /** Rotate an account's long-lived workspace key without touching plan or expiry. */
+  async rotateAccessKey(
+    email: string,
+    owner: string,
+    accessKeyHash: string,
+  ): Promise<boolean> {
+    const result = await this.db.query(
+      "UPDATE accounts SET access_key_hash=$3, disabled_at=NULL WHERE email=$1 AND owner=$2 RETURNING owner",
+      [email, owner, accessKeyHash],
+    );
+    return result.rows.length === 1;
+  }
+
   async upsertAccount(input: {
     email: string;
     owner: string;

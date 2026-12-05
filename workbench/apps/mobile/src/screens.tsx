@@ -52,6 +52,7 @@ import {
   dateLabel,
   Empty,
   ErrorNotice,
+  Field,
   IconButton,
   LinkRow,
   Mascot,
@@ -1354,6 +1355,177 @@ function AccountCard() {
   );
 }
 
+function DeleteAccountCard() {
+  const { email, provisionUrl, serverUrl, disconnect } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const [accountEmail, setAccountEmail] = useState(email ?? "");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  // Older saved sessions predate `provisionUrl`; a shared workspace URL still
+  // tells us which provisioning origin issued it.
+  const origin =
+    provisionUrl ??
+    (() => {
+      try {
+        const parsed = new URL(serverUrl);
+        return parsed.pathname.replace(/\/+$/, "") === "/shared" ? parsed.origin : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+
+  const remove = async () => {
+    if (!origin) return;
+    const address = accountEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError("Enter the email address for this account.");
+      return;
+    }
+    if (!password) {
+      setError("Enter your password.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`${origin}/provision/delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: address, password }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Could not delete the account.");
+      setPassword("");
+      setOpen(false);
+      disconnect();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={[s.small, { marginLeft: 12 }]}>Account</Text>
+      <View style={{ paddingHorizontal: 16, borderRadius: 23, backgroundColor: colors.card }}>
+        <View style={[s.row, { minHeight: 61, gap: 12 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.text}>{email || "Cloud workspace"}</Text>
+            <Text style={s.small}>Signed in on this phone</Text>
+          </View>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Sign out"
+          onPress={() => {
+            setOpen(false);
+            disconnect();
+          }}
+          style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+        >
+          <Text style={[s.text, { flex: 1 }]}>Sign out</Text>
+          <ChevronRight size={18} color="#A4A7AA" />
+        </Pressable>
+        {origin && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Delete account"
+            onPress={() => {
+              setError("");
+              setOpen(true);
+            }}
+            style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+          >
+            <Text style={{ color: colors.danger, fontWeight: "600", flex: 1 }}>Delete account</Text>
+            <ChevronRight size={18} color="#A4A7AA" />
+          </Pressable>
+        )}
+      </View>
+      {open && (
+        <Sheet
+          title="Delete account"
+          subtitle="This permanently removes your workspace, chats, files and mailbox."
+          onClose={() => {
+            if (busy) return;
+            setOpen(false);
+            setPassword("");
+            setError("");
+          }}
+        >
+          <ErrorNotice error={error} />
+          <Text style={s.muted}>This cannot be undone. Enter your password to confirm.</Text>
+          <Text style={s.small}>
+            If you have a paid plan, cancel it in billing first. Deleting the account does not
+            automatically cancel a Stripe subscription.
+          </Text>
+          {!email && (
+            <Field
+              label="Account email"
+              value={accountEmail}
+              onChangeText={setAccountEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              placeholder="you@example.com"
+            />
+          )}
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            textContentType="password"
+            placeholder="Your password"
+          />
+          <Button danger busy={busy} onPress={() => void remove()}>
+            Delete forever
+          </Button>
+        </Sheet>
+      )}
+    </View>
+  );
+}
+
+function LegalLinks() {
+  const links = [
+    { label: "Privacy Policy", url: "https://awareliquid.ai/hypercode-privacy" },
+    { label: "Terms of Use", url: "https://awareliquid.ai/hypercode-terms" },
+    { label: "Help & support", url: "mailto:support@awareliquid.ai" },
+  ];
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={[s.small, { marginLeft: 12 }]}>Legal</Text>
+      <View style={{ paddingHorizontal: 16, borderRadius: 23, backgroundColor: colors.card }}>
+        {links.map((link, index) => (
+          <Pressable
+            key={link.label}
+            accessibilityRole="link"
+            accessibilityLabel={link.label}
+            onPress={() => void Linking.openURL(link.url)}
+            style={[
+              s.row,
+              {
+                minHeight: 54,
+                borderBottomWidth: index < links.length - 1 ? 1 : 0,
+                borderBottomColor: colors.line,
+              },
+            ]}
+          >
+            <Text style={[s.text, { flex: 1 }]}>{link.label}</Text>
+            <ArrowUpRight size={18} color="#A4A7AA" />
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export function ConnectionsScreen({ query = "" }: { query?: string }) {
   const { workspace: w, api, refresh, notify, open } = useWorkspace();
   const [selected, setSelected] = useState<string>();
@@ -1450,6 +1622,8 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   return (
     <View style={{ gap: 22 }}>
       <AccountCard />
+      <DeleteAccountCard />
+      <LegalLinks />
       {[true, false].map((isConnected) => {
         const group = rows.filter((row) => row.connected === isConnected);
         if (!group.length) return null;

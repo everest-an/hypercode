@@ -26,6 +26,7 @@ import { Files, mimeForName } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { MailboxService } from "./mailbox.ts";
 import { Pairing } from "./pairing.ts";
+import { sendPlatformMail } from "./system-mail.ts";
 import { WorkspaceService } from "./workspace.ts";
 
 type ToolAwareMessage = {
@@ -209,6 +210,64 @@ export async function createApp(
     await db.recordBillingEvent(body.owner, `admin.account.${plan}`, body);
     return c.json({ ok: true, plan, expiresAt });
   });
+
+  const provisionAuthorized = (c: Context) => {
+    const expected = process.env.PROVISION_ADMIN_TOKEN || "";
+    return Boolean(expected) && c.req.header("x-provision-secret") === expected;
+  };
+
+  // Erase an owner's workspace data for in-app account deletion.
+  app.post("/api/admin/accounts/delete", async (c) => {
+    if (!provisionAuthorized(c)) return c.json({ error: "unauthorized" }, 401);
+    const body = z
+      .object({ owner: z.string().min(3).max(64) })
+      .parse(await c.req.json());
+    await files.removeOwner(body.owner);
+    await db.deleteOwner(body.owner);
+    return c.json({ ok: true });
+  });
+
+  // Rotate the long-lived workspace key and revoke sessions after a password reset.
+  app.post("/api/admin/accounts/rotate-key", async (c) => {
+    if (!provisionAuthorized(c)) return c.json({ error: "unauthorized" }, 401);
+    const body = z
+      .object({
+        email: z.string().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
+        owner: z.string().min(3).max(64),
+        accessKeyHash: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .parse(await c.req.json());
+    const updated = await db.rotateAccessKey(
+      body.email.toLowerCase(),
+      body.owner,
+      body.accessKeyHash,
+    );
+    if (!updated) return c.json({ error: "account not found" }, 404);
+    await db.deleteSessionsForOwner(body.owner);
+    return c.json({ ok: true });
+  });
+
+  // Transactional account mail (verification and password reset), sent with the
+  // platform SMTP identity. Only the provisioning API holds the shared secret.
+  app.post("/api/admin/mail/send", async (c) => {
+    if (!provisionAuthorized(c)) return c.json({ error: "unauthorized" }, 401);
+    const body = z
+      .object({
+        to: z.string().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
+        subject: z.string().min(1).max(200),
+        text: z.string().min(1).max(20_000),
+        html: z.string().max(50_000).optional(),
+      })
+      .parse(await c.req.json());
+    try {
+      const messageId = await sendPlatformMail(config, body);
+      return c.json({ ok: true, messageId });
+    } catch (error) {
+      console.error("admin mail send failed", error);
+      return c.json({ error: "mail delivery failed" }, 502);
+    }
+  });
+
   app.get("/api/health", (c) =>
     c.json({
       ok: true,
