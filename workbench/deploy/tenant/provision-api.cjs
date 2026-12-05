@@ -181,8 +181,11 @@ function hashPassword(password, salt) {
 function readJson(file, fallback) {
   try {
     return JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch {
-    return fallback;
+  } catch (error) {
+    // A missing file is the normal first-run case. A corrupt file must fail
+    // loudly instead of being replaced with an empty account list.
+    if (error && error.code === "ENOENT") return fallback;
+    throw error;
   }
 }
 

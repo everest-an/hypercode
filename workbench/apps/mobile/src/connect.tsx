@@ -51,6 +51,7 @@ export function ConnectScreen(props: {
   const [verifyCode, setVerifyCode] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [resetRequested, setResetRequested] = useState(false);
   const [url, setUrl] = useState(props.scanned?.url ?? props.initialUrl ?? suggestedApiUrl);
   const [code, setCode] = useState(props.scanned?.code ?? "");
@@ -231,6 +232,10 @@ export function ConnectScreen(props: {
       setError("Password must be at least 8 characters.");
       return;
     }
+    if (newPassword !== confirmPassword) {
+      setError("The two passwords do not match.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -245,6 +250,7 @@ export function ConnectScreen(props: {
       setResetRequested(false);
       setResetCode("");
       setNewPassword("");
+      setConfirmPassword("");
       setPassword("");
       if (data.accessKey) {
         await open(data);
@@ -558,6 +564,16 @@ export function ConnectScreen(props: {
                       textContentType="newPassword"
                       placeholder="At least 8 characters"
                     />
+                    <Field
+                      label="Confirm new password"
+                      value={confirmPassword}
+                      onChangeText={setConfirmPassword}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      textContentType="newPassword"
+                      placeholder="Repeat the password"
+                    />
                     <Button primary busy={busy} onPress={() => void submitReset()}>
                       Update password
                     </Button>
@@ -579,6 +595,7 @@ export function ConnectScreen(props: {
                     setNotice("");
                     setResetCode("");
                     setNewPassword("");
+                    setConfirmPassword("");
                   }}
                   style={{ alignSelf: "center", marginTop: 12 }}
                 >
