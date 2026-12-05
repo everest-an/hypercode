@@ -1588,8 +1588,18 @@ function DeleteAccountCard() {
     setError("");
     try {
       const data = await api.request<Record<string, unknown>>("/api/account/export");
+      const text = JSON.stringify(data, null, 2);
+      if (Platform.OS === "web") {
+        const href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        const link = document.createElement("a");
+        link.href = href;
+        link.download = `hypercode-export-${Date.now()}.json`;
+        link.click();
+        URL.revokeObjectURL(href);
+        return;
+      }
       const target = `${FileSystem.cacheDirectory}hypercode-export-${Date.now()}.json`;
-      await FileSystem.writeAsStringAsync(target, JSON.stringify(data, null, 2));
+      await FileSystem.writeAsStringAsync(target, text);
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(target, {
           mimeType: "application/json",
