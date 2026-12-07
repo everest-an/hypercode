@@ -1,7 +1,12 @@
 import { Formatter, Logger, type LogLevel } from "effect"
+import fs from "fs"
 import path from "path"
 import { Global } from "../global"
 import { runID } from "./shared"
+
+const LOG_FILE = "opencode.log"
+const LOG_MAX_BYTES = 20 * 1024 * 1024
+const LOG_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 function formatter(id: string = runID) {
   return Logger.map(Logger.formatStructured, (output) => {
@@ -46,9 +51,38 @@ function format(input: unknown) {
   return /^[^\s="\\]+$/.test(value) ? value : JSON.stringify(value)
 }
 
-export function fileLogger(file = path.join(Global.Path.log, "opencode.log"), id: string = runID) {
+export function fileLogger(file = defaultLogFile(), id: string = runID) {
   // Do not set batchWindow to 0; it causes high idle CPU usage.
   return Logger.toFile(formatter(id), file, { flag: "a" })
+}
+
+function defaultLogFile() {
+  const dir = Global.Path.log
+  const file = path.join(dir, LOG_FILE)
+  rotateLog(dir, file)
+  return file
+}
+
+function rotateLog(dir: string, file: string) {
+  try {
+    if (fs.statSync(file).size >= LOG_MAX_BYTES) {
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-")
+      fs.renameSync(file, `${file}.${stamp}`)
+    }
+  } catch {
+    // A concurrent CLI may still hold the file. The next process gets a chance.
+  }
+
+  try {
+    const cutoff = Date.now() - LOG_MAX_AGE_MS
+    for (const entry of fs.readdirSync(dir)) {
+      if (!entry.startsWith(`${LOG_FILE}.`)) continue
+      const target = path.join(dir, entry)
+      try {
+        if (fs.statSync(target).mtimeMs < cutoff) fs.rmSync(target, { force: true })
+      } catch {}
+    }
+  } catch {}
 }
 
 const stderrLogger = Logger.make((options) => process.stderr.write(formatter().log(options) + "\n"))
