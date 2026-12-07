@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { app, utilityProcess } from "electron"
-import type { Details } from "electron"
+import type { Details, UtilityProcess } from "electron"
 import { getLogger } from "./logging"
 import { SERVER_USERNAME } from "./server-credentials"
 import { getUserShell, loadShellEnv } from "./shell-env"
@@ -20,6 +20,20 @@ export type SidecarListener = { stop: () => Promise<void> }
 const SIDECAR_SERVICE_NAME = "opencode server"
 const SIDECAR_START_STALL_TIMEOUT = 60_000
 const SIDECAR_STOP_TIMEOUT = 6_000
+// Long agent sessions hold tool output, file reads and model history in memory.
+// Electron's utility process otherwise inherits a much smaller default V8 heap
+// and aborts with 0xE0000008 (V8 OOM) while the CLI, which runs in Bun, keeps
+// going. The limit is deliberately generous but bounded; 0 disables restarts.
+const SIDECAR_HEAP_MB = Math.max(
+  1024,
+  Number(process.env.HYPERCODE_SERVER_HEAP_MB ?? 8192) || 8192,
+)
+const configuredRestarts = Number(process.env.HYPERCODE_SERVER_RESTARTS ?? 20)
+const SIDECAR_RESTART_LIMIT = Number.isFinite(configuredRestarts)
+  ? Math.max(0, Math.trunc(configuredRestarts))
+  : 20
+const SIDECAR_RESTART_BASE_MS = 1_000
+const SIDECAR_RESTART_MAX_MS = 30_000
 
 type SpawnLocalServerOptions = {
   userDataPath: string
@@ -62,126 +76,175 @@ export async function spawnLocalServer(
   options: SpawnLocalServerOptions,
 ) {
   const sidecar = join(dirname(fileURLToPath(import.meta.url)), "sidecar.js")
-  const child = utilityProcess.fork(sidecar, [], {
-    cwd: process.cwd(),
-    env: createSidecarEnv(),
-    serviceName: SIDECAR_SERVICE_NAME,
-    stdio: "pipe",
-  })
-  let exited = false
-  const exit = defer<number>()
+  let stopping = false
+  let stoppingPromise: Promise<void> | undefined
+  let restarts = 0
+  let restartPending = false
+  let active: ChildHandle | undefined
 
-  const onProcessGone = (_event: unknown, details: Details) => {
-    if (details.type !== "Utility" || details.name !== SIDECAR_SERVICE_NAME) return
-    options.onStderr?.(`utility process gone reason=${details.reason} exitCode=${details.exitCode}`)
+  const forkSidecar = () => {
+    const child = utilityProcess.fork(sidecar, [], {
+      cwd: process.cwd(),
+      env: createSidecarEnv(),
+      execArgv: [`--max-old-space-size=${SIDECAR_HEAP_MB}`],
+      serviceName: SIDECAR_SERVICE_NAME,
+      stdio: "pipe",
+    })
+    let exited = false
+    const exit = defer<number>()
+    const onProcessGone = (_event: unknown, details: Details) => {
+      if (details.type !== "Utility" || details.name !== SIDECAR_SERVICE_NAME) return
+      options.onStderr?.(`utility process gone reason=${details.reason} exitCode=${details.exitCode}`)
+    }
+
+    app.on("child-process-gone", onProcessGone)
+    child.once("exit", (code) => {
+      exited = true
+      app.off("child-process-gone", onProcessGone)
+      options.onExit?.(code)
+      exit.resolve(code)
+    })
+    child.on("error", (error) =>
+      options.onStderr?.(`utility process error: ${serializeError(error).message}`),
+    )
+    child.stdout?.on("data", (chunk: Buffer) => options.onStdout?.(chunk.toString("utf8").trimEnd()))
+    child.stderr?.on("data", (chunk: Buffer) => options.onStderr?.(chunk.toString("utf8").trimEnd()))
+
+    return { child, exit: exit.promise, isExited: () => exited }
   }
 
-  app.on("child-process-gone", onProcessGone)
-  child.once("exit", (code) => {
-    exited = true
-    app.off("child-process-gone", onProcessGone)
-    options.onExit?.(code)
-    exit.resolve(code)
-  })
-  child.on("error", (error) => options.onStderr?.(`utility process error: ${serializeError(error).message}`))
+  const waitUntilReady = (handle: ChildHandle) =>
+    new Promise<void>((resolve, reject) => {
+      let done = false
+      let timeout: NodeJS.Timeout
 
-  child.stdout?.on("data", (chunk: Buffer) => options.onStdout?.(chunk.toString("utf8").trimEnd()))
-  child.stderr?.on("data", (chunk: Buffer) => options.onStderr?.(chunk.toString("utf8").trimEnd()))
-
-  await new Promise<void>((resolve, reject) => {
-    let done = false
-    let timeout: NodeJS.Timeout
-
-    const fail = (error: Error) => {
-      if (done) return
-      done = true
-      cleanup()
-      reject(error)
-    }
-
-    const refreshTimeout = () => {
-      clearTimeout(timeout)
-      timeout = setTimeout(() => {
-        fail(new Error(`Sidecar did not become ready within ${SIDECAR_START_STALL_TIMEOUT}ms: ${sidecar}`))
-      }, SIDECAR_START_STALL_TIMEOUT)
-    }
-
-    const onMessage = (message: SidecarMessage) => {
-      if (message.type === "ready") {
+      const fail = (error: Error) => {
         if (done) return
         done = true
         cleanup()
-        resolve()
-        return
+        reject(error)
       }
-      if (message.type === "error") {
-        fail(Object.assign(new Error(message.error.message), { stack: message.error.stack }))
+      const cleanup = () => {
+        clearTimeout(timeout)
+        handle.child.off("message", onMessage)
+        handle.child.off("exit", onExit)
       }
-    }
-    const onExit = (code: number) => {
-      fail(new Error(`Sidecar exited before ready with code ${code}`))
-    }
-    const cleanup = () => {
-      clearTimeout(timeout)
-      child.off("message", onMessage)
-      child.off("exit", onExit)
-    }
-
-    child.on("message", onMessage)
-    child.on("exit", onExit)
-    refreshTimeout()
-    child.postMessage({
-      type: "start",
-      hostname,
-      port,
-      password,
-      userDataPath: options.userDataPath,
-    })
-  }).catch((error) => {
-    if (!exited) child.kill()
-    throw error
-  })
-
-  const wait = (async () => {
-    const url = `http://${hostname}:${port}`
-    let healthy = false
-    const gone = exit.promise.then((code) => {
-      if (healthy) return
-      throw new Error(`Sidecar exited before health check passed with code ${code}`)
-    })
-
-    const ready = async () => {
-      while (true) {
-        await new Promise((resolve) => setTimeout(resolve, 100))
-        if (await checkHealth(url, password)) {
-          healthy = true
+      const onMessage = (message: SidecarMessage) => {
+        if (message.type === "ready") {
+          if (done) return
+          done = true
+          cleanup()
+          resolve()
           return
         }
+        if (message.type === "error") {
+          fail(Object.assign(new Error(message.error.message), { stack: message.error.stack }))
+        }
       }
+      const onExit = (code: number) => {
+        fail(new Error(`Sidecar exited before ready with code ${code}`))
+      }
+
+      timeout = setTimeout(() => {
+        fail(new Error(`Sidecar did not become ready within ${SIDECAR_START_STALL_TIMEOUT}ms: ${sidecar}`))
+      }, SIDECAR_START_STALL_TIMEOUT)
+
+      handle.child.on("message", onMessage)
+      handle.child.on("exit", onExit)
+      handle.child.postMessage({
+        type: "start",
+        hostname,
+        port,
+        password,
+        userDataPath: options.userDataPath,
+      })
+    })
+
+  const waitForHealth = async (handle: ChildHandle) => {
+    const url = `http://${hostname}:${port}`
+    while (!handle.isExited()) {
+      if (await checkHealth(url, password)) return
+      await delay(100)
     }
+    throw new Error("Sidecar exited before health check passed")
+  }
 
-    await Promise.race([ready(), gone])
-  })()
+  const scheduleRestart = () => {
+    if (stopping || restartPending || SIDECAR_RESTART_LIMIT === 0) return
+    restarts += 1
+    if (restarts > SIDECAR_RESTART_LIMIT) {
+      options.onStderr?.(`sidecar crashed ${restarts} times; automatic restart stopped`)
+      return
+    }
+    restartPending = true
+    const delayMs = Math.min(
+      SIDECAR_RESTART_MAX_MS,
+      SIDECAR_RESTART_BASE_MS * 2 ** Math.min(restarts - 1, 5),
+    )
+    options.onStderr?.(`sidecar exited; restarting in ${delayMs}ms (${restarts}/${SIDECAR_RESTART_LIMIT})`)
+    setTimeout(() => {
+      restartPending = false
+      if (stopping) return
+      const startedAt = Date.now()
+      const handle = forkSidecar()
+      active = handle
+      handle.exit.then(() => {
+        if (stopping) return
+        if (Date.now() - startedAt > 60_000) restarts = 0
+        scheduleRestart()
+      })
+      void waitUntilReady(handle)
+        .then(() => {
+          if (stopping) return
+          options.onStderr?.(`sidecar restarted on ${hostname}:${port}`)
+          return waitForHealth(handle)
+        })
+        .catch((error) => {
+          options.onStderr?.(`sidecar restart failed: ${serializeError(error).message}`)
+          if (!handle.isExited()) handle.child.kill()
+          scheduleRestart()
+        })
+    }, delayMs)
+  }
 
-  let stopping: Promise<void> | undefined
+  const first = forkSidecar()
+  active = first
+  try {
+    await waitUntilReady(first)
+  } catch (error) {
+    if (!first.isExited()) first.child.kill()
+    throw error
+  }
+
+  first.exit.then(() => scheduleRestart())
+
+  const health = { wait: waitForHealth(first) }
 
   return {
     listener: {
       stop: () => {
-        if (stopping) return stopping
-        if (exited) return Promise.resolve()
-        child.postMessage({ type: "stop" })
-        stopping = Promise.race([
-          exit.promise.then(() => undefined),
+        if (stoppingPromise) return stoppingPromise
+        stopping = true
+        const current = active
+        if (!current || current.isExited()) return Promise.resolve()
+        current.child.postMessage({ type: "stop" })
+        stoppingPromise = Promise.race([
+          current.exit.then(() => undefined),
           delay(SIDECAR_STOP_TIMEOUT).then(() => {
-            if (!exited) child.kill()
+            if (!current.isExited()) current.child.kill()
           }),
         ])
-        return stopping
+        return stoppingPromise
       },
     },
-    health: { wait },
+    health,
   }
+}
+
+type ChildHandle = {
+  child: UtilityProcess
+  exit: Promise<number>
+  isExited: () => boolean
 }
 
 export async function checkHealth(url: string, password?: string | null): Promise<boolean> {
