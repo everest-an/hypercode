@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-student-customize
 description: >-
   中文触发词: 法律学习;案例分析;法条学习。
   Guided customization of your law-student study profile — change one thing

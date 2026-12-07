@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-commercial-customize
 description: >-
   中文触发词: 商业合同;买卖合同;服务合同;合同条款;交易文件。
   Guided customization of your commercial contracts practice profile — change

@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-privacy-cold-start-interview
 description: >-
   中文触发词: 隐私政策;数据合规;个人信息保护;个保法;GDPR;数据出境。
   Run the cold-start interview — learns your privacy practice and writes CLAUDE.md

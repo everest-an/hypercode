@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-commercial-cold-start-interview
 description: >-
   中文触发词: 商业合同;买卖合同;服务合同;合同条款;交易文件。
   Run the cold-start interview to learn your commercial contracts practice and write

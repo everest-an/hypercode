@@ -1,5 +1,5 @@
 ---
-name: reg-gap-analysis
+name: legal-privacy-reg-gap-analysis
 description: >-
   中文触发词: 隐私政策;数据合规;个人信息保护;个保法;GDPR;数据出境。
   Diff a new or changed regulation against current privacy policy and practice —

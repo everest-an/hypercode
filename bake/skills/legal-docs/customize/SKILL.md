@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-docs-customize
 description: >-
   中文触发词: 法律文书;文书模板;起诉状模板;合同模板。
   Guided customization of your Legal Builder Hub profile — change one thing

@@ -12,8 +12,12 @@
  * The script backs up the current app.asar, extracts it, patches
  * out/main/index.js with:
  *   - execArgv: ["--max-old-space-size=8192"] on the sidecar utilityProcess
- *   - a single app.relaunch() after an unexpected sidecar exit
+ *   - a single app.relaunch() after any unexpected sidecar exit
  * then repacks the archive. It refuses to run while HyperCode is running.
+ *
+ * The exit code is deliberately not checked. Electron reports a V8 OOM as
+ * exit code 0 on Windows, so checking `code !== 0` misses the crash users
+ * actually see: the sidecar disappears and the window stays on a dead socket.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -102,6 +106,12 @@ try {
     );
   }
 
+  // Older runs of this script installed the code !== 0 variant. Upgrade it in
+  // place too, so re-running the hotfix repairs an already-patched install.
+  if (code.includes("if (!expectedExit && code !== 0) {")) {
+    code = code.replace("if (!expectedExit && code !== 0) {", "if (!expectedExit) {")
+  }
+
   if (!code.includes("expectedExit")) {
     const exited = "  let exited = false;\n  const exit = defer();";
     if (code.includes(exited)) {
@@ -116,7 +126,7 @@ try {
         exitNeedle,
         "    options.onExit?.(code);\n" +
           "    exit.resolve(code);\n" +
-          "    if (!expectedExit && code !== 0) {\n" +
+          "    if (!expectedExit) {\n" +
           "      options.onStderr?.(`sidecar crashed with code ${code}; relaunching HyperCode`);\n" +
           "      setTimeout(() => {\n" +
           "        app.relaunch();\n" +

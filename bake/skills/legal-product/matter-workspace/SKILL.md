@@ -1,5 +1,5 @@
 ---
-name: matter-workspace
+name: legal-product-matter-workspace
 description: >-
   中文触发词: 产品合规;用户协议;服务条款;ToS。
   Manage matter workspaces — new, list, switch, close, or detach (practice-level).

@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-student-cold-start-interview
 description: >-
   中文触发词: 法律学习;案例分析;法条学习。
   About-you interview and materials intake — classes, bar jurisdiction,

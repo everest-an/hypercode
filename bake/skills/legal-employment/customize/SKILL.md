@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-employment-customize
 description: >-
   中文触发词: 劳动合同;用工;裁员;竞业限制;劳动争议;解雇。
   Guided customization of your employment practice profile — change one thing

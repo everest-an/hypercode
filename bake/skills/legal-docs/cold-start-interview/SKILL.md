@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-docs-cold-start-interview
 description: >-
   中文触发词: 法律文书;文书模板;起诉状模板;合同模板。
   Practice-profile interview that recommends and installs a starter pack of
