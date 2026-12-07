@@ -34,6 +34,11 @@ const CUSTOMIZE_HYPERCODE_SKILL_DESCRIPTION =
   "Use ONLY when the user is editing or creating HyperCode's own configuration: hypercode.json, hypercode.jsonc, files under .hypercode/, or files under ~/.config/hypercode/. Also use when creating or fixing HyperCode agents, subagents, skills, plugins, MCP servers, or permission rules. Do not use for the user's own application code, or for any project that is not configuring HyperCode itself."
 const CUSTOMIZE_HYPERCODE_SKILL_BODY = SkillPlugin.CustomizeHypercodeContent
 
+// A single install can contain hundreds of skills, and HyperCode creates one
+// skill state per directory. Warning for every duplicate on every instance
+// turned into ~190k log lines; report each colliding file once per process.
+const reportedDuplicates = new Set<string>()
+
 export const Info = Schema.Struct({
   name: Schema.String,
   description: Schema.optional(Schema.String),
@@ -123,11 +128,15 @@ const add = Effect.fnUntraced(function* (state: State, match: string, events: Ev
   if (!isSkillFrontmatter(md.data)) return
 
   if (state.skills[md.data.name]) {
-    yield* Effect.logWarning("duplicate skill name", {
-      name: md.data.name,
-      existing: state.skills[md.data.name].location,
-      duplicate: match,
-    })
+    const key = `${md.data.name}\0${match}`
+    if (!reportedDuplicates.has(key)) {
+      reportedDuplicates.add(key)
+      yield* Effect.logWarning("duplicate skill name", {
+        name: md.data.name,
+        existing: state.skills[md.data.name].location,
+        duplicate: match,
+      })
+    }
   }
 
   state.dirs.add(path.dirname(match))

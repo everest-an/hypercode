@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-employment-cold-start-interview
 description: >-
   中文触发词: 劳动合同;用工;裁员;竞业限制;劳动争议;解雇。
   Cold-start setup — learns your jurisdictional footprint and escalation rules

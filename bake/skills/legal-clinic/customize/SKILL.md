@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-clinic-customize
 description: >-
   中文触发词: 法律咨询;法律援助;公益法律。
   Guided customization of your legal clinic profile — change one thing without

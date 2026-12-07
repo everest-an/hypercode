@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-clinic-cold-start-interview
 description: >-
   中文触发词: 法律咨询;法律援助;公益法律。
   Professor's one-time clinic setup — practice areas, jurisdiction, supervision

@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-product-cold-start-interview
 description: >-
   中文触发词: 产品合规;用户协议;服务条款;ToS。
   Cold-start interview — connects to your launch tracker, reads past reviews,

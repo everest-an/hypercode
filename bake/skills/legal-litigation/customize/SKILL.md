@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-litigation-customize
 description: >-
   中文触发词: 诉讼;仲裁;起诉状;庭审;证据;举证;上诉。
   Guided customization of your litigation practice profile — change one thing

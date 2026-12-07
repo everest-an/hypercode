@@ -1,5 +1,5 @@
 ---
-name: matter-workspace
+name: legal-employment-matter-workspace
 description: >-
   中文触发词: 劳动合同;用工;裁员;竞业限制;劳动争议;解雇。
   Manage matter workspaces — new, list, switch, close, or detach (practice-

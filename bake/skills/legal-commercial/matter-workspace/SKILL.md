@@ -1,5 +1,5 @@
 ---
-name: matter-workspace
+name: legal-commercial-matter-workspace
 description: >-
   中文触发词: 商业合同;买卖合同;服务合同;合同条款;交易文件。
   Manage matter workspaces — new, list, switch, close, or detach (practice-level).

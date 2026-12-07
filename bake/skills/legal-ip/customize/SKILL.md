@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-ip-customize
 description: >-
   中文触发词: 知识产权;专利;商标;著作权;商业秘密;侵权。
   Guided customization of your IP practice profile — change one thing without

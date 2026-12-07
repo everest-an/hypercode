@@ -1,5 +1,5 @@
 ---
-name: matter-workspace
+name: legal-ip-matter-workspace
 description: >-
   中文触发词: 知识产权;专利;商标;著作权;商业秘密;侵权。
   Manage matter workspaces — create, list, switch, close, or detach the

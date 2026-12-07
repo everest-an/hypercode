@@ -1,5 +1,5 @@
 ---
-name: cold-start-interview
+name: legal-corporate-cold-start-interview
 description: >-
   中文触发词: 公司治理;股权结构;公司章程;股东协议;并购重组;投资协议;尽职调查。
   House cold-start interview (request list + prior memo), or --new-deal for

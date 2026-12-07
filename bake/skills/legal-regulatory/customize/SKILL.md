@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-regulatory-customize
 description: >-
   中文触发词: 监管合规;行政许可;行政处罚;行业监管。
   Guided customization of your regulatory practice profile — change one thing

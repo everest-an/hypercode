@@ -1,5 +1,5 @@
 ---
-name: customize
+name: legal-product-customize
 description: >-
   中文触发词: 产品合规;用户协议;服务条款;ToS。
   Guided customization of your product counsel practice profile — change one
