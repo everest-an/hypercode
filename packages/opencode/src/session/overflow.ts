@@ -11,12 +11,20 @@ export function usable(input: { cfg: ConfigV1.Info; model: Provider.Model; outpu
   const context = input.model.limit.context
   if (context === 0) return 0
 
-  const reserved =
-    input.cfg.compaction?.reserved ??
-    Math.min(COMPACTION_BUFFER, ProviderTransform.maxOutputTokens(input.model, input.outputTokenMax))
+  const output = ProviderTransform.maxOutputTokens(input.model, input.outputTokenMax)
+  const configured = input.cfg.compaction?.reserved
+  const reserved = configured ?? Math.min(COMPACTION_BUFFER, output)
+  // When the provider exposes a separate input limit, reserve the compaction
+  // buffer there. When it exposes only a combined context window, the output
+  // budget alone left no room for token-estimate error: a 1M-token request
+  // came back 588 tokens over the limit and the turn failed. Keep a
+  // proportional buffer there, capped so tiny windows still leave usable
+  // room.
+  const buffer =
+    configured ?? Math.min(COMPACTION_BUFFER, Math.max(1_000, Math.floor(context * 0.02)))
   return input.model.limit.input
     ? Math.max(0, input.model.limit.input - reserved)
-    : Math.max(0, context - ProviderTransform.maxOutputTokens(input.model, input.outputTokenMax))
+    : Math.max(0, context - output - buffer)
 }
 
 export function isOverflow(input: {
