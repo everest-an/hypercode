@@ -48,6 +48,15 @@ services:
     image: ${HC_SERVER_IMAGE:-hypercode-server:local}
     restart: unless-stopped
     depends_on: [postgres, worker]
+    # Docker alone does not restart a container whose Node process is alive
+    # but no longer listening. Mark it unhealthy so operators and the host
+    # watchdog can see it; the watchdog performs the actual restart.
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8787/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 180s
     # 以租户 uid 运行，才能访问本租户 rootless docker 的 socket（0660，属主=租户用户）
     user: "${TENANT_UID:?}:${TENANT_GID:?}"
     environment:
