@@ -63,6 +63,14 @@ export function makeRuntime(
         identifyUser,
         generateThreadNames: false,
       })
-    : new CopilotRuntime({ agents, runner: new InMemoryAgentRunner(), identifyUser });
+    : new CopilotRuntime({
+        agents,
+        // A follow-up on a thread whose previous run never released its lock
+        // used to throw "Thread already running" and leave the chat silent.
+        // Supersede the stale run instead, so the newest message always gets
+        // an answer and the lock is released.
+        runner: new InMemoryAgentRunner({ onConcurrentRun: "supersede" }),
+        identifyUser,
+      });
   return createCopilotHonoHandler({ runtime, basePath: "/api/copilotkit" });
 }
