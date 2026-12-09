@@ -31,7 +31,7 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
     try {
-      const next = await api.request<AgentWorkspace>("/api/agent");
+      const next = await api.request<AgentWorkspace>("/api/agent", undefined, "GET", 75_000);
       if (version === requestVersion.current) {
         setData(next);
         setError("");

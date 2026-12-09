@@ -50,7 +50,10 @@ export class MuseApi {
     path: string,
     body?: unknown,
     method?: string,
-    timeoutMs = 30_000,
+    // A cold workspace start can take ~45s (DB recovery + app init); 30s made
+    // a normal restart look like a dead workspace. Keep file uploads on their
+    // explicit longer timeout.
+    timeoutMs = 60_000,
   ): Promise<T> {
     const response = await send(
       this.baseUrl,
@@ -136,7 +139,7 @@ async function post<T>(baseUrl: string, path: string, body: unknown): Promise<T>
   return payload;
 }
 
-async function send(baseUrl: string, path: string, init: RequestInit, timeoutMs = 30_000) {
+async function send(baseUrl: string, path: string, init: RequestInit, timeoutMs = 60_000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
