@@ -244,7 +244,11 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
         if ((await serverSDK.protocol) === "v1") {
           const statuses = (await serverSDK.client.session.status()).data ?? {}
           seedActiveSessionStatuses(session, statuses)
-          for (const sessionID of Object.keys(statuses)) {
+          // Resolving a session instantiates its directory in the engine.
+          // Keep the startup burst bounded; the session page resolves its own
+          // session when opened, and the visible-directory effect warms the
+          // ones the sidebar shows.
+          for (const sessionID of Object.keys(statuses).slice(0, 8)) {
             void session.resolve(sessionID).catch(() => undefined)
           }
           return Object.fromEntries(
@@ -255,7 +259,7 @@ export function createServerSyncContextInner(serverSDK: ServerSDK) {
         }
         const active = await serverSDK.api.session.active()
         seedActiveSessionStatuses(session, active)
-        for (const sessionID of Object.keys(active)) {
+        for (const sessionID of Object.keys(active).slice(0, 8)) {
           void session.resolve(sessionID).catch(() => undefined)
         }
         return active

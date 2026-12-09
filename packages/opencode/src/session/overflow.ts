@@ -5,26 +5,21 @@ import type { Provider } from "@/provider/provider"
 import { ProviderTransform } from "@/provider/transform"
 import type { MessageV2 } from "./message-v2"
 
-const COMPACTION_BUFFER = 20_000
-
 export function usable(input: { cfg: ConfigV1.Info; model: Provider.Model; outputTokenMax?: number }) {
   const context = input.model.limit.context
   if (context === 0) return 0
 
   const output = ProviderTransform.maxOutputTokens(input.model, input.outputTokenMax)
   const configured = input.cfg.compaction?.reserved
-  const reserved = configured ?? Math.min(COMPACTION_BUFFER, output)
-  // When the provider exposes a separate input limit, reserve the compaction
-  // buffer there. When it exposes only a combined context window, the output
-  // budget alone left no room for token-estimate error: a 1M-token request
-  // came back 588 tokens over the limit and the turn failed. Keep a
-  // proportional buffer there, capped so tiny windows still leave usable
-  // room.
-  const buffer =
-    configured ?? Math.min(COMPACTION_BUFFER, Math.max(1_000, Math.floor(context * 0.02)))
+  // Reserve a tenth of the window, not just the output budget. At 1M tokens
+  // the old threshold only compacted around 1,016k; a long session reached
+  // 948k and the sidecar was already holding several GB when the provider
+  // rejected the next request. A 10% reserve compacts while there is still
+  // room to write the summary and lets small windows keep a small reserve.
+  const reserved = configured ?? Math.max(1_000, Math.floor(context * 0.1))
   return input.model.limit.input
     ? Math.max(0, input.model.limit.input - reserved)
-    : Math.max(0, context - output - buffer)
+    : Math.max(0, context - output - reserved)
 }
 
 export function isOverflow(input: {

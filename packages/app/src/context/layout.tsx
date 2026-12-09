@@ -589,27 +589,12 @@ export const { use: useLayout, provider: LayoutProvider } = createSimpleContext(
       }
     })
 
-    let sessionFrame: number | undefined
-    let sessionTimer: number | undefined
-
-    onMount(() => {
-      sessionFrame = requestAnimationFrame(() => {
-        sessionFrame = undefined
-        sessionTimer = window.setTimeout(() => {
-          sessionTimer = undefined
-          void Promise.all(
-            server.projects.list().map((project) => {
-              return serverSync().project.loadSessions(project.worktree)
-            }),
-          )
-        }, 0)
-      })
-    })
-
-    onCleanup(() => {
-      if (sessionFrame !== undefined) cancelAnimationFrame(sessionFrame)
-      if (sessionTimer !== undefined) window.clearTimeout(sessionTimer)
-    })
+    // Do not preload sessions for every project here. Each loadSessions()
+    // instantiates the directory in the engine, which loads the whole skill
+    // library and its watchers; a person with many open projects paid for all
+    // of them on every launch. The visible-session effect in pages/layout
+    // loads only the directories the sidebar is actually showing, and opening
+    // a project calls loadSessions on demand.
 
     return {
       route,

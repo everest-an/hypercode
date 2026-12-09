@@ -14,10 +14,10 @@ const DEFAULT_KEEP_TOKENS = 8_000
 const TOOL_OUTPUT_MAX_CHARS = 2_000
 const SUMMARY_OUTPUT_TOKENS = 4_096
 // Token.estimate is approximate, and providers count chat framing and tool
-// schemas too. Leaving exactly the output budget as headroom let a request
-// arrive 588 tokens over a 1M window. Keep a small absolute margin, capped at
-// 1% so small-context models still compact instead of thrashing.
-const SAFETY_MARGIN_TOKENS = 4_096
+// schemas too. A long session reached 948k of a 1M window and the sidecar was
+// already several GB before the next request overflowed. Keep a tenth of the
+// window as headroom; it scales down for smaller models.
+const SAFETY_MARGIN_RATIO = 0.1
 const SUMMARY_TEMPLATE = `Output exactly the Markdown structure shown inside <template> and keep the section order unchanged. Do not include the <template> tags in your response.
 <template>
 ## Objective
@@ -192,7 +192,7 @@ export const make = (dependencies: Dependencies) => {
       context: [previousSummary?.type === "compaction" ? previousSummary.recent : "", selected.head].filter(Boolean),
     })
     const summaryOutput = Math.min(output || SUMMARY_OUTPUT_TOKENS, SUMMARY_OUTPUT_TOKENS)
-    const margin = Math.min(SAFETY_MARGIN_TOKENS, Math.floor(context * 0.01))
+    const margin = Math.floor(context * SAFETY_MARGIN_RATIO)
     if (Token.estimate(summaryPrompt) > context - summaryOutput - margin) return false
     const messageID = SessionMessage.ID.create()
     yield* dependencies.events.publish(SessionEvent.Compaction.Started, {
@@ -240,7 +240,7 @@ export const make = (dependencies: Dependencies) => {
     const context = input.model.route.defaults.limits?.context
     if (context === undefined || context <= 0) return false
     const output = input.request.generation?.maxTokens ?? input.model.route.defaults.limits?.output ?? 0
-    const margin = Math.min(SAFETY_MARGIN_TOKENS, Math.floor(context * 0.01))
+    const margin = Math.floor(context * SAFETY_MARGIN_RATIO)
     if (
       estimate({ system: input.request.system, messages: input.request.messages, tools: input.request.tools }) <=
       context - Math.max(output, config.buffer) - margin
