@@ -93,6 +93,17 @@ export function getProjectAvatarSource(id?: string, icon?: { color?: string; url
   return icon?.url
 }
 
+export function projectForDirectory<T extends { worktree: string; sandboxes?: string[] }>(
+  directory: string,
+  projects: T[],
+) {
+  const key = pathKey(directory)
+  return projects.find(
+    (project) =>
+      pathKey(project.worktree) === key || project.sandboxes?.some((sandbox) => pathKey(sandbox) === key),
+  )
+}
+
 export function projectForSession<T extends { id?: string; worktree: string; sandboxes?: string[] }>(
   session: Session,
   projects: T[],
@@ -100,11 +111,7 @@ export function projectForSession<T extends { id?: string; worktree: string; san
 ) {
   const direct = byID.get(session.projectID)
   if (direct) return direct
-  const directory = pathKey(session.directory)
-  return projects.find(
-    (project) =>
-      pathKey(project.worktree) === directory || project.sandboxes?.some((sandbox) => pathKey(sandbox) === directory),
-  )
+  return projectForDirectory(session.directory, projects)
 }
 
 export const errorMessage = (err: unknown, fallback: string) => {

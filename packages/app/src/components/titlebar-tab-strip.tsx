@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createRoot, For, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createRoot, createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createResizeObserver } from "@solid-primitives/resize-observer"
 import { DragDropProvider, PointerSensor } from "@dnd-kit/solid"
@@ -28,6 +28,7 @@ function SessionTabSlot(props: {
   active: () => boolean
   forceTruncate: boolean
   session: () => Session | undefined
+  directory?: () => string | undefined
   fallbackTitle?: string
   onRename: (title: string) => Promise<void>
   onNavigate: (element: HTMLDivElement) => void
@@ -57,7 +58,9 @@ function SessionTabSlot(props: {
         }}
         href={tabHref(props.tab)}
         server={props.tab.server}
+        sessionId={props.tab.sessionId}
         session={props.session}
+        directory={props.directory}
         fallbackTitle={props.fallbackTitle}
         onRename={props.onRename}
         onNavigate={() => props.onNavigate(ref)}
@@ -86,16 +89,32 @@ function SessionTabEntry(props: {
   const sdk = createMemo(() => props.serverCtx()?.sdk ?? null)
   const cachedSession = createMemo(() => props.serverCtx()?.sync.session.peek(props.tab.sessionId))
   const persisted = createMemo(() => tabs.info[props.id])
+  const [resolveRequested, setResolveRequested] = createSignal(false)
   const [loadedSession] = createResource(
     () => {
       const ctx = props.serverCtx()
-      return ctx ? { id: props.tab.sessionId, ctx } : null
+      if (!ctx) return null
+      // Restored tabs already have a persisted title and directory. Resolving
+      // their sessions up front would ask the engine to load every project they
+      // point at; the tab strip only needs that detail for the active tab.
+      if (!props.active()) {
+        if (!tabs.infoReady()) return null
+        if (persisted()?.title) return null
+      }
+      return { id: props.tab.sessionId, ctx }
     },
-    ({ id, ctx }) => ctx.sync.session.resolve(id).catch(() => undefined),
+    ({ id, ctx }) => {
+      setResolveRequested(true)
+      return ctx.sync.session.resolve(id).catch(() => undefined)
+    },
   )
   const session = createMemo(() => cachedSession() ?? loadedSession())
-  const missingSession = createMemo(() => !!props.serverCtx() && !loadedSession.loading && !session())
-  const visible = createMemo(() => !!session() || missingSession() || !!persisted()?.title)
+  const missingSession = createMemo(
+    () => resolveRequested() && !!props.serverCtx() && !loadedSession.loading && !session(),
+  )
+  // A restored tab stays visible while its info is loading and while it is
+  // inactive; only a tab we actually tried to resolve may be marked missing.
+  const visible = createMemo(() => !!session() || !resolveRequested() || missingSession() || !!persisted()?.title)
   let prefetched = false
 
   const rename = async (title: string) => {
@@ -120,6 +139,11 @@ function SessionTabEntry(props: {
   createEffect(() => props.onVisibleChange(visible()))
 
   createEffect(() => {
+    // Restored tabs all resolve their session summary so the strip can show
+    // titles, but only the tab a person is actually looking at needs message
+    // history. Prefetching every tab used to instantiate every project in the
+    // engine at launch, which was the dominant startup cost on large installs.
+    if (!props.active()) return
     const ctx = props.serverCtx()
     const value = session()
     if (!ctx || !value || prefetched) return
@@ -158,6 +182,7 @@ function SessionTabEntry(props: {
         active={props.active}
         forceTruncate={props.forceTruncate}
         session={session}
+        directory={() => persisted()?.directory}
         fallbackTitle={persisted()?.title ?? (missingSession() ? language.t("session.tab.unknown") : undefined)}
         onRename={rename}
         onNavigate={props.onNavigate}

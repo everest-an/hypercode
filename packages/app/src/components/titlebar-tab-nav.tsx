@@ -7,7 +7,7 @@ import { Icon as IconV2 } from "@opencode-ai/ui/v2/icon"
 import { useGlobal } from "@/context/global"
 import { useLanguage } from "@/context/language"
 import { ServerConnection, serverName } from "@/context/server"
-import { displayName, projectForSession } from "@/pages/layout/helpers"
+import { displayName, projectForDirectory } from "@/pages/layout/helpers"
 import { SessionTabAvatar } from "@/pages/layout/session-tab-avatar"
 import type { Session } from "@opencode-ai/sdk/v2"
 import { canOpenTabRename, forwardTabRef } from "./titlebar-tab-gesture"
@@ -21,7 +21,9 @@ export function TabNavItem(props: {
   ref?: Ref<HTMLDivElement>
   href: string
   server: ServerConnection.Key
+  sessionId: string
   session: () => Session | undefined
+  directory?: () => string | undefined
   fallbackTitle?: string
   onRename: (title: string) => Promise<void>
   onClose: () => void
@@ -50,23 +52,24 @@ export function TabNavItem(props: {
     const conn = global.servers.list().find((item) => ServerConnection.key(item) === props.server)
     if (conn) return global.ensureServerCtx(conn)
   })
+  const directory = createMemo(() => props.session()?.directory ?? props.directory?.())
   const project = createMemo(() => {
-    const session = props.session()
-    if (!session) return
-    return projectForSession(session, serverCtx()?.projects.list() ?? [])
+    const dir = directory()
+    if (!dir) return
+    return projectForDirectory(dir, serverCtx()?.projects.list() ?? [])
   })
   const title = createMemo(() => props.session()?.title ?? props.fallbackTitle)
 
   const projectName = createMemo(() => {
-    const session = props.session()
-    if (!session) return
-    return displayName(project() ?? { worktree: session.directory })
+    const dir = directory()
+    if (!dir) return
+    return displayName(project() ?? { worktree: dir })
   })
   const previewPath = createMemo(() => {
-    const session = props.session()
-    if (!session) return
+    const dir = directory()
+    if (!dir) return
     const home = serverCtx()?.sync.data.path.home
-    return home ? session.directory.replace(home, "~") : session.directory
+    return home ? dir.replace(home, "~") : dir
   })
   // Only label the server when multiple servers are connected.
   const serverLabel = createMemo(() => {
@@ -76,7 +79,7 @@ export function TabNavItem(props: {
   })
 
   const [popoverOpen, setPopoverOpen] = createSignal(false)
-  const previewBlocked = () => !!props.dragging || editing() || !!props.pressed || !props.session()
+  const previewBlocked = () => !!props.dragging || editing() || !!props.pressed || !directory()
 
   const measureTitleOverflow = () => {
     if (!titleEl || editing()) {
@@ -224,17 +227,17 @@ export function TabNavItem(props: {
       >
         <span data-slot="project-avatar-slot" class="flex size-4 shrink-0 items-center justify-center">
           <Show
-            when={props.session()}
+            when={directory()}
             keyed
             fallback={
               <span class="block size-4 rounded-[3px] border border-v2-border-border-muted" aria-hidden="true" />
             }
           >
-            {(session) => (
+            {(dir) => (
               <SessionTabAvatar
                 project={project()}
-                directory={session.directory}
-                sessionId={session.id}
+                directory={dir}
+                sessionId={props.session()?.id ?? props.sessionId}
                 server={props.server}
               />
             )}
@@ -304,7 +307,7 @@ export function TabNavItem(props: {
       }}
       data={{
         projectName: projectName(),
-        title: props.session()?.title,
+        title: title(),
         path: previewPath(),
         serverName: serverLabel(),
       }}
