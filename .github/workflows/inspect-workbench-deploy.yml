@@ -1,0 +1,38 @@
+name: inspect-workbench-deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up SSH
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: Inspect the workbench checkout and tenant containers
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_deploy "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" 'bash -s' <<'REMOTE'
+          set -e
+          cd /opt/hypercode
+          echo "--- git status ---"
+          git status --short
+          echo "--- git log ---"
+          git log --oneline -3
+          echo "--- containers ---"
+          docker ps --format '{{.Names}} {{.Image}} {{.Status}}' | grep -E 'hc-ws-cb6eac29c634|hypercode' || true
+          echo "--- tenant env ---"
+          grep -E 'HC_SERVER_IMAGE|HC_WORKER_IMAGE|HOST_PORT|PUBLIC_API_URL' /srv/hypercode/tenants/ws-cb6eac29c634.env || true
+          echo "--- worker log ---"
+          docker logs --tail 30 hc-ws-cb6eac29c634-worker-1 2>&1 || true
+          REMOTE
