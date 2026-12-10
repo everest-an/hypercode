@@ -34,6 +34,8 @@ const SIDECAR_RESTART_LIMIT = Number.isFinite(configuredRestarts)
   : 20
 const SIDECAR_RESTART_BASE_MS = 1_000
 const SIDECAR_RESTART_MAX_MS = 30_000
+const SIDECAR_HEALTH_INTERVAL_MS = 30_000
+const SIDECAR_HEALTH_FAILURE_LIMIT = 3
 
 type SpawnLocalServerOptions = {
   userDataPath: string
@@ -81,6 +83,37 @@ export async function spawnLocalServer(
   let restarts = 0
   let restartPending = false
   let active: ChildHandle | undefined
+  let healthFailures = 0
+  let healthTimer: NodeJS.Timeout | undefined
+
+  const stopHealthMonitor = () => {
+    if (healthTimer) clearInterval(healthTimer)
+    healthTimer = undefined
+    healthFailures = 0
+  }
+
+  const startHealthMonitor = (handle: ChildHandle) => {
+    stopHealthMonitor()
+    const timer = setInterval(async () => {
+      if (stopping || restartPending || active !== handle || handle.isExited()) return
+      if (await checkHealth(`http://${hostname}:${port}`, password)) {
+        healthFailures = 0
+        return
+      }
+      healthFailures += 1
+      options.onStderr?.(
+        `sidecar health check failed (${healthFailures}/${SIDECAR_HEALTH_FAILURE_LIMIT})`,
+      )
+      if (healthFailures < SIDECAR_HEALTH_FAILURE_LIMIT) return
+      healthFailures = 0
+      options.onStderr?.("sidecar is unresponsive; restarting")
+      try {
+        handle.child.kill()
+      } catch {}
+    }, SIDECAR_HEALTH_INTERVAL_MS)
+    timer.unref?.()
+    healthTimer = timer
+  }
 
   const forkSidecar = () => {
     const child = utilityProcess.fork(sidecar, [], {
@@ -173,6 +206,7 @@ export async function spawnLocalServer(
     if (stopping || restartPending || SIDECAR_RESTART_LIMIT === 0) return
     restarts += 1
     if (restarts > SIDECAR_RESTART_LIMIT) {
+      stopHealthMonitor()
       options.onStderr?.(`sidecar crashed ${restarts} times; automatic restart stopped`)
       return
     }
@@ -199,6 +233,9 @@ export async function spawnLocalServer(
           options.onStderr?.(`sidecar restarted on ${hostname}:${port}`)
           return waitForHealth(handle)
         })
+        .then(() => {
+          if (!stopping) startHealthMonitor(handle)
+        })
         .catch((error) => {
           options.onStderr?.(`sidecar restart failed: ${serializeError(error).message}`)
           if (!handle.isExited()) handle.child.kill()
@@ -218,13 +255,18 @@ export async function spawnLocalServer(
 
   first.exit.then(() => scheduleRestart())
 
-  const health = { wait: waitForHealth(first) }
+  const health = {
+    wait: waitForHealth(first).then(() => {
+      if (!stopping) startHealthMonitor(first)
+    }),
+  }
 
   return {
     listener: {
       stop: () => {
         if (stoppingPromise) return stoppingPromise
         stopping = true
+        stopHealthMonitor()
         const current = active
         if (!current || current.isExited()) return Promise.resolve()
         current.child.postMessage({ type: "stop" })

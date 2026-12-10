@@ -15,6 +15,7 @@ import type { ServerReadyData } from "../preload/types"
 import { checkAppExists, resolveAppPath } from "./apps"
 import { resolveBundledPluginSource, seedBundledPlugin } from "./bundled-plugin"
 import { installBundledSkills } from "./bundled-skills"
+import { maintainDatabase } from "./maintenance"
 import { cacheDir, configDir } from "./engine-paths"
 import { CHANNEL } from "./constants"
 import { SERVER_USERNAME } from "./server-credentials"
@@ -445,6 +446,10 @@ const main = Effect.gen(function* () {
       }),
     ),
   )
+  // The engine must be stopped while this runs. Do it before the sidecar opens
+  // the database; it is a no-op until the file crosses the size threshold.
+  maintainDatabase()
+
   // Both payloads are on disk. Silent unless one of them actually announced work, so an ordinary launch
   // never shows the preparation screen at all.
   setupProgress.finish()
