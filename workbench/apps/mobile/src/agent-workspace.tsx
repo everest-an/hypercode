@@ -13,6 +13,7 @@ import type {
   AgentWorkspace,
   CreateTaskInput,
 } from "../../../packages/domain/src/agent";
+import { loadLocalAgentWorkspace, saveLocalAgentWorkspace } from "./local-cache";
 import { useWorkspace } from "./workspace";
 
 interface AgentContextValue {
@@ -24,10 +25,11 @@ interface AgentContextValue {
 }
 const AgentContext = createContext<AgentContextValue | null>(null);
 export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
-  const { api } = useWorkspace();
+  const { api, serverUrl } = useWorkspace();
   const [data, setData] = useState<AgentWorkspace>();
   const [error, setError] = useState("");
   const requestVersion = useRef(0);
+  const lastCacheWrite = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
     try {
@@ -35,12 +37,27 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
       if (version === requestVersion.current) {
         setData(next);
         setError("");
+        if (Date.now() - lastCacheWrite.current > 30_000) {
+          lastCacheWrite.current = Date.now();
+          void saveLocalAgentWorkspace(serverUrl, next).catch(() => {});
+        }
       }
     } catch (e) {
       if (version === requestVersion.current) setError(e instanceof Error ? e.message : String(e));
       throw e;
     }
-  }, [api]);
+  }, [api, serverUrl]);
+  useEffect(() => {
+    let alive = true;
+    void loadLocalAgentWorkspace(serverUrl).then((cached) => {
+      if (!alive || !cached) return;
+      // Never let a slower cache read replace a fresh server snapshot.
+      setData((current) => current ?? cached);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [serverUrl]);
   useEffect(() => {
     const visible = () =>
       AppState.currentState !== "background" &&
