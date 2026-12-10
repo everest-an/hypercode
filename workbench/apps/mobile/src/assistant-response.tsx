@@ -68,7 +68,8 @@ function MarkdownImage({ src, alt }: { src: string; alt?: string }) {
     );
   }
 
-  const imageWidth = Math.min(width - 72, 520);
+  const compact = aspect <= 1.35;
+  const imageWidth = compact ? Math.min(132, width - 72) : Math.min(width - 72, 520);
   return (
     <Text>
       <Image
