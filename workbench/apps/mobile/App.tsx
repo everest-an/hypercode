@@ -505,9 +505,9 @@ function WorkspaceShell({
         <View style={{ flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" }}>
           <View
             style={{
-              height: desktop ? 146 : 122,
+              height: desktop ? 132 : 108,
               paddingTop: desktop ? 14 : 2,
-              marginHorizontal: 20,
+              marginHorizontal: 18,
             }}
           >
             <View style={{ position: "absolute", left: 0, top: 16 }}>
@@ -528,20 +528,20 @@ function WorkspaceShell({
                   opacity: pressed ? 0.65 : 1,
                 })}
               >
-                <Mascot size={desktop ? 58 : 49} variant={data?.identity.avatar} />
+                <Mascot size={desktop ? 50 : 42} variant={data?.identity.avatar} />
                 <Text
                   style={{
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: "600",
                     color: colors.text,
-                    letterSpacing: -0.4,
+                    letterSpacing: -0.35,
                   }}
                 >
                   {agentName}
                 </Text>
                 <Text
                   numberOfLines={1}
-                  style={{ fontSize: 11, color: colors.muted, marginBottom: 6 }}
+                  style={{ fontSize: 10, color: colors.muted, marginBottom: 5 }}
                 >
                   {status}
                 </Text>

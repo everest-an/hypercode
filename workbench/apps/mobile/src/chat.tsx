@@ -93,6 +93,14 @@ export function WorkspaceTools() {
     ),
   });
   useRenderTool({
+    name: "search_images",
+    description: "Show images the agent found",
+    parameters: displayParameters,
+    render: ({ result, status }) => (
+      <ImageToolCard result={result} loading={status !== "complete"} />
+    ),
+  });
+  useRenderTool({
     name: "delegate_task",
     description: "Display delegated work",
     parameters: displayParameters,
@@ -191,6 +199,62 @@ function ServerToolCard({
     </Card>
   );
 }
+function ImageToolCard({ result, loading }: { result: unknown; loading: boolean }) {
+  let value = result;
+  if (typeof value === "string") {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      value = undefined;
+    }
+  }
+  const parsed = z
+    .object({
+      images: z
+        .array(
+          z.object({
+            url: z.string(),
+            title: z.string().optional(),
+            creator: z.string().optional(),
+            license: z.string().optional(),
+            source: z.string().optional(),
+          }),
+        )
+        .optional(),
+    })
+    .safeParse(value);
+  const images = (parsed.success ? parsed.data.images : undefined) ?? [];
+  return (
+    <Card style={{ padding: 12, gap: 8 }}>
+      <Text style={s.heading}>{loading ? "Finding images…" : "Images"}</Text>
+      {loading ? (
+        <ActivityIndicator size="small" color={colors.muted} />
+      ) : images.length ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+          {images.map((image) => (
+            <View key={image.url} style={{ width: 132, gap: 4 }}>
+              <Image
+                source={{ uri: image.url }}
+                style={{
+                  width: 132,
+                  height: 92,
+                  borderRadius: 10,
+                  backgroundColor: colors.canvas,
+                }}
+                resizeMode="cover"
+              />
+              <Text numberOfLines={2} style={[s.small, { lineHeight: 14 }]}>
+                {image.title || image.source || "Image"}
+              </Text>
+            </View>
+          ))}
+        </ScrollView>
+      ) : (
+        <Text style={s.muted}>No usable image was found. The answer will continue with text.</Text>
+      )}
+    </Card>
+  );
+}
 export function ChatScreen({
   prompt,
   thread,
@@ -244,12 +308,14 @@ export function ChatScreen({
   const runLock = useRef(false);
   const [saveError, setSaveError] = useState("");
   const [historyError, setHistoryError] = useState("");
+  const [historySyncing, setHistorySyncing] = useState(false);
   const [historyAttempt, setHistoryAttempt] = useState(0);
   useEffect(() => {
     if (!isReady) return;
     let active = true;
     setHistoryError("");
     setLoaded(false);
+    setHistorySyncing(false);
     const replay = agent.subscribe({
       onMessagesChanged: ({ messages }) => {
         if (active && richThreads && messages.length) setLoaded(true);
@@ -260,6 +326,12 @@ export function ChatScreen({
       try {
         cached = await loadLocalConversation(serverUrl, threadId);
         if (active && cached.length) agent.setMessages(cached as Message[]);
+        // Show saved messages right away. Waiting for a cold workspace before
+        // enabling the conversation made the app look stuck for a minute.
+        if (active) {
+          setLoaded(true);
+          setHistorySyncing(true);
+        }
         if (richThreads) {
           if (selection.existing)
             await runConversationTurn(
@@ -281,11 +353,15 @@ export function ChatScreen({
             `Showing your saved copy. Live history is unavailable: ${e instanceof Error ? e.message : String(e)}`,
           );
         } else if (active) {
-          setLoaded(false);
+          // Keep the composer usable: a failed history read must not look like
+          // a permanently loading conversation. The retry button is explicit.
+          setLoaded(true);
           setHistoryError(
             `Could not load conversation. Your saved messages have not been changed. ${e instanceof Error ? e.message : String(e)}`,
           );
         }
+      } finally {
+        if (active) setHistorySyncing(false);
       }
     }
     void hydrate();
@@ -673,6 +749,12 @@ export function ChatScreen({
             </Button>
           </>
         )}
+        {historySyncing && (
+          <View style={[s.row, { gap: 7, paddingVertical: 4 }]}>
+            <ActivityIndicator size="small" color={colors.muted} />
+            <Text style={s.small}>Syncing latest messages…</Text>
+          </View>
+        )}
         {!visible.length ? (
           <View
             style={{
@@ -686,16 +768,17 @@ export function ChatScreen({
           >
             <Text
               style={{
-                fontSize: 28,
-                letterSpacing: -1,
+                fontSize: 24,
+                lineHeight: 30,
+                letterSpacing: -0.8,
                 color: colors.text,
                 textAlign: "center",
-                maxWidth: 350,
+                maxWidth: 330,
               }}
             >
               A little help. A lot more room for life.
             </Text>
-            <Text style={[s.muted, { maxWidth: 320, textAlign: "center", lineHeight: 23 }]}>
+            <Text style={[s.muted, { maxWidth: 320, textAlign: "center", lineHeight: 20 }]}>
               Tell me what’s on your mind. I can make a plan, work with your apps, and use my
               computer to help.
             </Text>
@@ -736,16 +819,16 @@ export function ChatScreen({
                 {!!text && (
                   <View
                     style={{
-                      paddingHorizontal: 16,
-                      paddingVertical: 13,
-                      borderRadius: 22,
-                      borderBottomRightRadius: user ? 7 : 22,
-                      borderBottomLeftRadius: user ? 22 : 7,
+                      paddingHorizontal: 14,
+                      paddingVertical: 11,
+                      borderRadius: 20,
+                      borderBottomRightRadius: user ? 7 : 20,
+                      borderBottomLeftRadius: user ? 20 : 7,
                       backgroundColor: user ? colors.blue : "#16181C",
                     }}
                   >
                     {user ? (
-                      <Text selectable style={[s.text, { fontSize: 16, lineHeight: 24 }]}>
+                      <Text selectable style={[s.text, { fontSize: 14, lineHeight: 21 }]}>
                         {text}
                       </Text>
                     ) : (
@@ -1051,7 +1134,7 @@ export function ChatScreen({
                 backgroundColor: picking || pressed ? colors.sky : "transparent",
               })}
             >
-              <Text style={{ color: colors.text, fontSize: 29, fontWeight: "300", lineHeight: 32 }}>
+              <Text style={{ color: colors.text, fontSize: 26, fontWeight: "300", lineHeight: 29 }}>
                 +
               </Text>
             </Pressable>
@@ -1080,8 +1163,8 @@ export function ChatScreen({
                 color: colors.text,
                 minHeight: 44,
                 maxHeight: 140,
-                fontSize: 17,
-                lineHeight: 24,
+                fontSize: 15,
+                lineHeight: 21,
                 paddingHorizontal: 2,
                 paddingTop: 10,
                 paddingBottom: 10,

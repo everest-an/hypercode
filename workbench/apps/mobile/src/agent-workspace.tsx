@@ -57,7 +57,10 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
         });
     };
     poll();
-    const timer = setInterval(poll, 3000);
+    // Three seconds kept the phone decoding a full agent snapshot even while
+    // the person was reading chat. Eight seconds keeps task state fresh without
+    // making the UI feel like it is constantly reloading.
+    const timer = setInterval(poll, 8000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") poll();
     });

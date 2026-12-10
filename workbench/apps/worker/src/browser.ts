@@ -184,9 +184,9 @@ export async function createBrowserManager(options: {
     await mkdir(tempDirectory, { recursive: true, mode: 0o700 });
     let context: BrowserContext;
     const headless = process.env.WORKER_HEADLESS !== "false";
-    try {
+    const launch = async (useHeadless: boolean) => {
       const { chromium } = await import("playwright");
-      context = await chromium.launchPersistentContext(profileDir, {
+      return chromium.launchPersistentContext(profileDir, {
         // Chromium does not need the worker API credential in its environment.
         env: {
           HOME: process.env.HOME ?? "/tmp",
@@ -196,7 +196,7 @@ export async function createBrowserManager(options: {
           // mode does need the X display started by the entrypoint.
           ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
         },
-        headless,
+        headless: useHeadless,
         viewport: { width: 1280, height: 800 },
         locale: "en-US",
         timezoneId: "Asia/Shanghai",
@@ -214,9 +214,22 @@ export async function createBrowserManager(options: {
           "--disable-dev-shm-usage",
           "--disable-blink-features=AutomationControlled",
           "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-          ...(headless ? [] : ["--window-size=1440,900"]),
+          ...(useHeadless ? [] : ["--window-size=1440,900"]),
         ],
       });
+    };
+    try {
+      try {
+        context = await launch(headless);
+      } catch (cause) {
+        // A stale tenant can set WORKER_HEADLESS=false while its entrypoint or
+        // Xvfb is unavailable. Headless Chromium is still fully capable of
+        // screenshots and page reads, so fall back instead of failing every
+        // browse request with "Missing X server".
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (headless || !/x server|display|platform failed to initialize/i.test(message)) throw cause;
+        context = await launch(true);
+      }
     } catch (cause) {
       if (!previous) await rm(directory(id), { recursive: true, force: true });
       await rm(tempDirectory, { recursive: true, force: true });
