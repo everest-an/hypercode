@@ -1,20 +1,15 @@
-import { requireOptionalNativeModule } from "expo-modules-core";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { AssistantResponse } from "./assistant-response";
+import {
+  generateLocal,
+  hasLocalAiRuntime,
+  localAiAvailability,
+  type LocalAiAvailability,
+} from "./local-ai-native";
 import { Button, Card, colors, ErrorNotice, Field, s } from "./ui";
 
-type Availability = { available: boolean; reason?: string };
-type GenerateResult = { ok: boolean; text?: string; error?: string };
-type LocalAiNative = {
-  availability(): Promise<string>;
-  generate(prompt: string): Promise<string>;
-};
-
-const native =
-  Platform.OS === "ios"
-    ? requireOptionalNativeModule<LocalAiNative>("HypercodeLocalAi")
-    : null;
+type Availability = LocalAiAvailability;
 
 export function LocalAiCard() {
   const [availability, setAvailability] = useState<Availability | undefined>();
@@ -25,7 +20,7 @@ export function LocalAiCard() {
 
   useEffect(() => {
     let alive = true;
-    if (!native) {
+    if (!hasLocalAiRuntime()) {
       setAvailability({
         available: false,
         reason:
@@ -37,10 +32,9 @@ export function LocalAiCard() {
         alive = false;
       };
     }
-    void native
-      .availability()
-      .then((raw) => {
-        if (alive) setAvailability(JSON.parse(raw) as Availability);
+    void localAiAvailability()
+      .then((next) => {
+        if (alive) setAvailability(next);
       })
       .catch((e) => {
         if (alive) {
@@ -56,12 +50,12 @@ export function LocalAiCard() {
   }, []);
 
   const generate = async () => {
-    if (!native || !prompt.trim() || busy) return;
+    if (!hasLocalAiRuntime() || !prompt.trim() || busy) return;
     setBusy(true);
     setError("");
     setAnswer("");
     try {
-      const result = JSON.parse(await native.generate(prompt.trim())) as GenerateResult;
+      const result = await generateLocal(prompt.trim());
       if (result.ok && result.text) setAnswer(result.text);
       else setError(result.error || "The on-device model did not return an answer.");
     } catch (e) {
@@ -89,7 +83,7 @@ export function LocalAiCard() {
           <Text style={s.small}>{availability.reason}</Text>
         ) : null}
         {!availability ? <ActivityIndicator color={colors.muted} /> : null}
-        {availability?.available && native ? (
+        {availability?.available && hasLocalAiRuntime() ? (
           <>
             <Field
               label="Ask on this iPhone"

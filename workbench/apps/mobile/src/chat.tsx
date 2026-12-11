@@ -48,6 +48,7 @@ import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
 import { BrowserThreadCard } from "./computer";
 import { ConversationQueue, type QueuedMessage } from "./conversation-queue";
 import { repairToolHistory, runConversationTurn } from "./conversation-run";
+import { generateLocal, hasLocalAiRuntime, localAiAvailability } from "./local-ai-native";
 import {
   loadLocalConversation,
   loadLocalOutbox,
@@ -590,6 +591,47 @@ export function ChatScreen({
     }
     throw failure;
   }, [agent, api, richThreads]);
+  const localFallback = useCallback(async () => {
+    if (!hasLocalAiRuntime()) return false;
+    const messages = agent.messages || [];
+    let lastUserIndex = -1;
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      if (messages[index]?.role === "user") {
+        lastUserIndex = index;
+        break;
+      }
+    }
+    if (lastUserIndex < 0) return false;
+    const user = messages[lastUserIndex];
+    const text = typeof user?.content === "string" ? user.content.trim() : "";
+    // The local model cannot read attachments or continue a half-finished tool
+    // turn. Only use it for a plain text request with no tool steps.
+    if (!text || text.length > 4000 || text.includes("Attached files:")) return false;
+    const after = messages.slice(lastUserIndex + 1);
+    if (
+      after.some(
+        (item) =>
+          "toolCalls" in item &&
+          Array.isArray((item as { toolCalls?: unknown[] }).toolCalls) &&
+          ((item as { toolCalls: unknown[] }).toolCalls.length ?? 0) > 0,
+      )
+    )
+      return false;
+    const availability = await localAiAvailability().catch(() => undefined);
+    if (!availability?.available) return false;
+    const result = await generateLocal(text).catch(() => undefined);
+    if (!result?.ok || !result.text) return false;
+    agent.addMessage({
+      id: `assistant-local-${Date.now()}`,
+      role: "assistant",
+      content: `${result.text}\n\n_Answered on this iPhone because the cloud workspace was unavailable._`,
+    });
+    followLatest.current = true;
+    setAwayFromLatest(false);
+    setError("");
+    return true;
+  }, [agent]);
+
   const run = useCallback(
     async (message?: QueuedMessage) => {
       if (runLock.current || agent.isRunning || !isReady || !loaded)
@@ -616,7 +658,9 @@ export function ChatScreen({
           await copilotkit.stopAgent({ agent });
         } catch {}
         agent.detachActiveRun();
-        setError(error instanceof Error ? error.message : String(error));
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/abort|cancel|stop/i.test(message) && (await localFallback())) return;
+        setError(message);
         throw error;
       } finally {
         try {
@@ -632,7 +676,7 @@ export function ChatScreen({
         }
       }
     },
-    [agent, agentId, copilotkit, isReady, loaded, refresh, refreshAgent, saveHistory, queue],
+    [agent, agentId, copilotkit, isReady, loaded, refresh, refreshAgent, saveHistory, queue, localFallback],
   );
   const flush = useCallback(() => {
     if (!loaded || !isReady || runLock.current || agent.isRunning) return;
