@@ -1432,21 +1432,6 @@ function AccountCard() {
                     the end of the current period. Manage or cancel in App Store account
                     settings.
                   </Text>
-                  <Text style={[s.small, { color: colors.muted, textAlign: "center" }]}>
-                    <Text
-                      style={{ color: colors.blueDark }}
-                      onPress={() => void Linking.openURL("https://awareliquid.ai/hypercode-terms")}
-                    >
-                      Terms
-                    </Text>
-                    {" · "}
-                    <Text
-                      style={{ color: colors.blueDark }}
-                      onPress={() => void Linking.openURL("https://awareliquid.ai/hypercode-privacy")}
-                    >
-                      Privacy
-                    </Text>
-                  </Text>
                 </View>
               )
             ) : account.upgradeUrl || (account.plan === "paid" && account.billingPortalUrl) ? (
@@ -1509,6 +1494,40 @@ function AccountCard() {
                 {iapError}
               </Text>
             ) : null}
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "center",
+                gap: 14,
+                paddingTop: 4,
+              }}
+            >
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Terms of Use (EULA)"
+                onPress={() =>
+                  void Linking.openURL(
+                    "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+                  ).catch((e) =>
+                    setError(e instanceof Error ? e.message : "Could not open Terms of Use."),
+                  )
+                }
+              >
+                <Text style={[s.small, { color: colors.blueDark }]}>Terms of Use (EULA)</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Privacy Policy"
+                onPress={() =>
+                  void Linking.openURL("https://awareliquid.ai/hypercode-privacy").catch((e) =>
+                    setError(e instanceof Error ? e.message : "Could not open Privacy Policy."),
+                  )
+                }
+              >
+                <Text style={[s.small, { color: colors.blueDark }]}>Privacy Policy</Text>
+              </Pressable>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Refresh plan and usage"
