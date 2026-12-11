@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["HypercodeLocalAiModule"],
+    "podspecPath": "ios/HypercodeLocalAi.podspec"
+  }
+}

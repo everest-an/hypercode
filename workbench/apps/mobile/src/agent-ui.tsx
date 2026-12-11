@@ -44,6 +44,7 @@ import type {
   RunEvent,
 } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { LocalAiCard } from "./local-ai";
 import { PairPhoneCard } from "./pair-phone";
 import { hostOf } from "./pairing";
 import { ActivityScreen, ConnectionsScreen } from "./screens";
@@ -1805,6 +1806,7 @@ export function AppsScreen() {
           Disconnect this device
         </Button>
       </Card>
+      <LocalAiCard />
       <Button onPress={() => setSettings(!settings)}>
         {settings ? "Close agent settings" : "Personality & memory"}
       </Button>

@@ -1,0 +1,13 @@
+{
+  "name": "hypercode-local-ai",
+  "version": "0.1.0",
+  "description": "Apple Foundation Models bridge for HyperCode on-device answers",
+  "main": "index.ts",
+  "license": "MIT",
+  "author": "AwareLiquid",
+  "homepage": "https://awareliquid.ai",
+  "peerDependencies": {
+    "expo": "*",
+    "react-native": "*"
+  }
+}
