@@ -1,8 +1,8 @@
 ## What's new in 0.1.32
 
-- **Agent orchestration plugin updated to oh-my-openagent 5.1.107.** Browser, coding, and research agents get the latest fixes without waiting for a full app release.
-- **Independent plugin updates.** The orchestration plugin now updates from a published manifest, verifies its SHA-256, swaps atomically, and can restore the bundled version from Settings.
-- **Clearer work modes.** The composer's agent picker now labels the two supported modes: **OpenCode Build** for direct work and **Sisyphus Ultraworker** for plan-and-delegate work. Other native agents remain available.
+- **Validated agent orchestration plugin.** The installer ships oh-my-openagent 5.1.34, the version tested against this engine, and can now update it independently.
+- **Independent plugin updates.** The orchestration plugin updates from a published manifest, verifies its SHA-256, swaps atomically, and can restore the bundled version from Settings.
+- **Clearer work modes.** The composer's agent picker labels the two supported modes: **OpenCode Build** for direct work and **Sisyphus Ultraworker** for plan-and-delegate work. Other native agents remain available.
 - Includes the 0.1.31 reliability work: sidecar watchdog, database maintenance, and faster startup.
 
 ## Install
