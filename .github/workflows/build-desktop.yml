@@ -498,6 +498,8 @@ jobs:
             dist/hypercode-desktop-win-x64.exe \
             dist/hypercode-desktop-mac-arm64.dmg \
             dist/hypercode-desktop-mac-x64.dmg \
+            dist/hypercode-desktop-mac-arm64.zip \
+            dist/hypercode-desktop-mac-x64.zip \
             dist/latest.yml \
             dist/latest-mac.yml \
             dist/hypercode-desktop-win-x64.exe.blockmap \
