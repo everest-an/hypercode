@@ -15,11 +15,34 @@ const metainfoFpm = (appId: string) =>
 
 async function signWindows(configuration: { path: string }) {
   if (process.platform !== "win32") return
-  if (process.env.GITHUB_ACTIONS !== "true") return
+  if (process.env.GITHUB_ACTIONS === "true") {
+    await execFileAsync(
+      "pwsh",
+      ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", signScript, configuration.path],
+      { cwd: rootDir },
+    )
+    return
+  }
 
+  // Local release builds can use a certificate already imported into the user's store. CI keeps using the
+  // Azure Trusted Signing callback above, because the build runner never has the developer's private key.
+  // Example: HYPERCODE_CERT_THUMBPRINT=<sha1> HYPERCODE_SIGNTOOL=<path to signtool.exe> bun run package:win
+  const thumbprint = process.env.HYPERCODE_CERT_THUMBPRINT
+  if (!thumbprint) return
   await execFileAsync(
-    "pwsh",
-    ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", signScript, configuration.path],
+    process.env.HYPERCODE_SIGNTOOL ?? "signtool",
+    [
+      "sign",
+      "/fd",
+      "SHA256",
+      "/tr",
+      "http://timestamp.digicert.com",
+      "/td",
+      "SHA256",
+      "/sha1",
+      thumbprint,
+      configuration.path,
+    ],
     { cwd: rootDir },
   )
 }
