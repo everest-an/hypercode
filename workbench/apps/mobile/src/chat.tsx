@@ -48,7 +48,14 @@ import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
 import { BrowserThreadCard } from "./computer";
 import { ConversationQueue, type QueuedMessage } from "./conversation-queue";
 import { repairToolHistory, runConversationTurn } from "./conversation-run";
-import { generateLocal, hasLocalAiRuntime, localAiAvailability } from "./local-ai-native";
+import {
+  generateLocal,
+  hasLocalAiRuntime,
+  localAiAvailability,
+  streamLocal,
+  type LocalAiAvailability,
+  type LocalAiStream,
+} from "./local-ai-native";
 import {
   loadLocalConversation,
   loadLocalOutbox,
@@ -256,6 +263,46 @@ function ImageToolCard({ result, loading }: { result: unknown; loading: boolean 
     </Card>
   );
 }
+function ModeChip({
+  label,
+  active,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${label} reply mode`}
+      accessibilityState={{ selected: active, disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: active ? colors.blueDark : colors.line,
+        backgroundColor: active ? colors.sky : "transparent",
+        opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
+      })}
+    >
+      <Text
+        style={{
+          fontSize: 11,
+          fontWeight: "600",
+          color: active ? colors.text : colors.muted,
+        }}
+      >
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
 export function ChatScreen({
   prompt,
   thread,
@@ -286,6 +333,12 @@ export function ChatScreen({
   const [attaching, setAttaching] = useState(false);
   const [composerError, setComposerError] = useState("");
   const [listening, setListening] = useState(false);
+  const [localMode, setLocalMode] = useState(false);
+  const [localAvailability, setLocalAvailability] = useState<LocalAiAvailability>();
+  const [localBusy, setLocalBusy] = useState(false);
+  const [localStream, setLocalStream] = useState("");
+  const localCancel = useRef<LocalAiStream | null>(null);
+  const localText = useRef("");
   const voiceActive = useRef(false);
   const voiceBase = useRef("");
   const voiceFinal = useRef("");
@@ -304,6 +357,24 @@ export function ChatScreen({
     if (active && outboxLoaded.current)
       void saveLocalOutbox(serverUrl, threadId, outbox.pending);
   }, [active, outbox.pending, serverUrl, threadId]);
+  useEffect(() => {
+    if (!hasLocalAiRuntime()) return;
+    let alive = true;
+    void localAiAvailability()
+      .then((next) => {
+        if (alive) setLocalAvailability(next);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      localCancel.current?.cancel();
+    },
+    [],
+  );
   const followLatest = useRef(true);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const runLock = useRef(false);
@@ -632,6 +703,63 @@ export function ChatScreen({
     return true;
   }, [agent]);
 
+  const startLocal = useCallback(
+    (text: string) => {
+      const turnId = `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      agent.addMessage({ id: `user-${turnId}`, role: "user", content: text });
+      localText.current = "";
+      setLocalStream("");
+      setLocalBusy(true);
+      setError("");
+      setComposerError("");
+      followLatest.current = true;
+      setAwayFromLatest(false);
+      const current = streamLocal(text, (partial) => {
+        localText.current = partial;
+        setLocalStream(partial);
+      });
+      localCancel.current = current;
+      void current.result
+        .then((result) => {
+          const answer = (result.text || localText.current).trim();
+          if (!result.ok) {
+            if (answer) {
+              agent.addMessage({
+                id: `assistant-${turnId}`,
+                role: "assistant",
+                content: `${answer}\n\n_The on-device answer stopped early._`,
+              });
+            }
+            setError(
+              result.error ||
+                "The on-device model stopped unexpectedly. Switch to Cloud and try again.",
+            );
+            return;
+          }
+          if (!answer) {
+            if (!result.cancelled)
+              setError(
+                "The on-device model did not return an answer. Switch to Cloud and try again.",
+              );
+            return;
+          }
+          agent.addMessage({
+            id: `assistant-${turnId}`,
+            role: "assistant",
+            content: `${answer}\n\n_${result.cancelled ? "Stopped" : "Answered"} on this iPhone.${
+              result.cancelled ? "" : " This reply stays on your device."
+            }_`,
+          });
+        })
+        .finally(() => {
+          if (localCancel.current === current) localCancel.current = null;
+          setLocalBusy(false);
+          setLocalStream("");
+        });
+    },
+    [agent],
+  );
+
   const run = useCallback(
     async (message?: QueuedMessage) => {
       if (runLock.current || agent.isRunning || !isReady || !loaded)
@@ -710,24 +838,78 @@ export function ChatScreen({
   }, [copilotkit, agentId, queue]);
   async function stop() {
     queue.pause();
+    if (localCancel.current) {
+      localCancel.current.cancel();
+      return;
+    }
     try {
       await copilotkit.stopAgent({ agent });
     } catch (e) {
       setError(`Could not stop response: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
+  const localSelected = localMode && !!localAvailability?.available;
+  async function chooseOnDevice() {
+    const next = localAvailability ?? (await localAiAvailability().catch(() => undefined));
+    setLocalAvailability(next);
+    if (!next?.available) {
+      setLocalMode(false);
+      setComposerError(next?.reason || "On-device mode is not available on this iPhone.");
+      return;
+    }
+    setPicking(false);
+    setComposerError("");
+    setLocalMode(true);
+  }
+  function stopVoice() {
+    if (!voiceActive.current) return;
+    try {
+      ExpoSpeechRecognitionModule.stop();
+    } catch {
+      voiceActive.current = false;
+      setListening(false);
+    }
+  }
   function send() {
     const text = draft.trim();
+    if (localBusy) return;
+    if (localMode) {
+      if (!localSelected) {
+        setComposerError(
+          localAvailability?.reason || "On-device mode is not available on this iPhone.",
+        );
+        return;
+      }
+      if (attachments.length) {
+        setComposerError(
+          "On-device mode can't read photos or files. Remove them or switch to Cloud.",
+        );
+        return;
+      }
+      if (!text) {
+        setComposerError("Ask something first.");
+        return;
+      }
+      if (text.length > 4000) {
+        setComposerError(
+          "On-device messages are limited to 4,000 characters. Shorten it or switch to Cloud.",
+        );
+        return;
+      }
+      Keyboard.dismiss();
+      stopVoice();
+      setShowResults(false);
+      setDraft("");
+      setInputHeight(44);
+      setAttachments([]);
+      setPicking(false);
+      setComposerError("");
+      startLocal(text);
+      return;
+    }
     if ((!text && !attachments.length) || !isReady || !loaded) return;
     Keyboard.dismiss();
-    if (voiceActive.current) {
-      try {
-        ExpoSpeechRecognitionModule.stop();
-      } catch {
-        voiceActive.current = false;
-        setListening(false);
-      }
-    }
+    stopVoice();
     // A new submission can continue after Stop; held follow-ups still need explicit resume.
     if (!busy && !agent.isRunning && !saveError && !queue.getSnapshot().pending.length)
       queue.resume();
@@ -746,21 +928,29 @@ export function ChatScreen({
     setPicking(false);
     setComposerError("");
   }
+  function submitPrompt(text: string) {
+    if (localSelected) {
+      if (!localBusy) startLocal(text);
+      return;
+    }
+    enqueue(text);
+  }
   const messages = agent.messages || [];
   useEffect(() => {
-    if (!loaded || !messages.length) return;
+    if ((!loaded && !localSelected) || !messages.length) return;
     const timer = setTimeout(() => {
       void saveLocalConversation(serverUrl, threadId, messages.slice(-200));
     }, 400);
     return () => clearTimeout(timer);
-  }, [messages, loaded, serverUrl, threadId]);
+  }, [messages, loaded, localSelected, serverUrl, threadId]);
   const attachedIds = new Set(attachments.map((file) => file.id));
   const latestUserIndex = messages.reduce(
     (last, message, index) => (message.role === "user" ? index : last),
     -1,
   );
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
-  const replying = busy || agent.isRunning;
+  const replying = busy || agent.isRunning || localBusy;
+  const composerReady = localSelected || (loaded && isReady);
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
@@ -831,11 +1021,11 @@ export function ChatScreen({
                 {
                   text: "What’s on the deals board",
                   action: () =>
-                    enqueue("What supply and demand posts are on the awareness.market deals board?"),
+                    submitPrompt("What supply and demand posts are on the awareness.market deals board?"),
                 },
                 {
                   text: "Summarize awareness.market",
-                  action: () => enqueue("Summarize awareness.market"),
+                  action: () => submitPrompt("Summarize awareness.market"),
                 },
                 { text: "Keep an eye on a website", action: () => navigate("goals") },
               ].map((item) => (
@@ -900,6 +1090,50 @@ export function ChatScreen({
               </View>
             );
           })
+        )}
+        {localBusy && (
+          <View style={{ alignSelf: "flex-start", maxWidth: "95%", gap: 6 }}>
+            {localStream ? (
+              <View
+                style={{
+                  paddingHorizontal: 14,
+                  paddingVertical: 11,
+                  borderRadius: 20,
+                  borderBottomLeftRadius: 7,
+                  backgroundColor: "#16181C",
+                }}
+              >
+                <AssistantResponse content={localStream} />
+              </View>
+            ) : (
+              <View
+                style={[
+                  s.row,
+                  {
+                    gap: 7,
+                    paddingHorizontal: 19,
+                    paddingVertical: 18,
+                    backgroundColor: "#16181C",
+                    borderRadius: 28,
+                  },
+                ]}
+              >
+                {[0.4, 0.75, 0.5].map((opacity) => (
+                  <View
+                    key={opacity}
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 4,
+                      backgroundColor: colors.muted,
+                      opacity,
+                    }}
+                  />
+                ))}
+              </View>
+            )}
+            <Text style={[s.small, { paddingLeft: 4 }]}>On this iPhone…</Text>
+          </View>
         )}
         {!richThreads && (
           <>
@@ -1102,6 +1336,35 @@ export function ChatScreen({
             </Button>
           </Card>
         )}
+        {localAvailability?.available ? (
+          <View style={{ gap: 6, marginBottom: 8 }}>
+            <View style={[s.row, { gap: 6, paddingHorizontal: 10 }]}>
+              <Text style={[s.small, { marginRight: 2 }]}>Mode</Text>
+              <ModeChip
+                label="Cloud"
+                active={!localSelected}
+                disabled={replying}
+                onPress={() => {
+                  setLocalMode(false);
+                  setComposerError("");
+                }}
+              />
+              <ModeChip
+                label="On-device"
+                active={localSelected}
+                disabled={replying}
+                onPress={() => void chooseOnDevice()}
+              />
+              {localBusy ? <Text style={s.small}>Streaming…</Text> : null}
+            </View>
+            {localSelected ? (
+              <Text style={[s.small, { paddingHorizontal: 12, lineHeight: 14 }]}>
+                {attachments.length ? "Remove attachments or switch to Cloud. " : ""}
+                Replies stay on this iPhone. Tools, files, and long tasks need Cloud.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
         <ErrorNotice error={composerError} />
         {listening && (
           <Text style={[s.small, { textAlign: "center", marginBottom: 6 }]}>
@@ -1167,8 +1430,19 @@ export function ChatScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Add photos or files"
+              accessibilityHint={
+                localSelected ? "Switch to Cloud mode to add photos or files." : undefined
+              }
               accessibilityState={{ expanded: picking }}
-              onPress={() => setPicking(!picking)}
+              onPress={() => {
+                if (localSelected) {
+                  setComposerError(
+                    "Photos and files need Cloud mode. Switch to Cloud to add them.",
+                  );
+                  return;
+                }
+                setPicking(!picking);
+              }}
               style={({ pressed }) => ({
                 width: 44,
                 height: 44,
@@ -1190,13 +1464,15 @@ export function ChatScreen({
                 setInputHeight(Math.max(44, Math.min(140, event.nativeEvent.contentSize.height)))
               }
               placeholder={
-                !isReady
-                  ? "Connecting…"
-                  : !loaded
-                    ? historyError
-                      ? "Conversation unavailable"
-                      : "Loading conversation…"
-                    : "Message…"
+                localSelected
+                  ? "Ask this iPhone…"
+                  : !isReady
+                    ? "Connecting…"
+                    : !loaded
+                      ? historyError
+                        ? "Conversation unavailable"
+                        : "Loading conversation…"
+                      : "Message…"
               }
               placeholderTextColor="#949B9F"
               selectionColor={colors.blueDark}
@@ -1234,7 +1510,7 @@ export function ChatScreen({
               accessibilityRole="button"
               accessibilityLabel={listening ? "Stop voice input" : "Speak your message"}
               accessibilityState={{ selected: listening }}
-              disabled={replying || !loaded || !isReady}
+              disabled={replying || !composerReady}
               onPress={() => void toggleVoice()}
               style={({ pressed }) => ({
                 width: 44,
@@ -1254,7 +1530,7 @@ export function ChatScreen({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={replying ? "Stop reply" : "Send message"}
-              disabled={!replying && (!draft.trim() && !attachments.length || !loaded || !isReady)}
+              disabled={!replying && ((!draft.trim() && !attachments.length) || !composerReady)}
               onPress={replying ? () => void stop() : send}
               style={({ pressed }) => ({
                 width: 44,

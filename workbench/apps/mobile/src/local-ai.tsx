@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { AssistantResponse } from "./assistant-response";
 import {
-  generateLocal,
   hasLocalAiRuntime,
   localAiAvailability,
+  streamLocal,
   type LocalAiAvailability,
+  type LocalAiStream,
 } from "./local-ai-native";
 import { Button, Card, colors, ErrorNotice, Field, s } from "./ui";
 
@@ -17,6 +18,14 @@ export function LocalAiCard() {
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const stream = useRef<LocalAiStream | null>(null);
+
+  useEffect(
+    () => () => {
+      stream.current?.cancel();
+    },
+    [],
+  );
 
   useEffect(() => {
     let alive = true;
@@ -49,20 +58,27 @@ export function LocalAiCard() {
     };
   }, []);
 
-  const generate = async () => {
+  const generate = () => {
     if (!hasLocalAiRuntime() || !prompt.trim() || busy) return;
     setBusy(true);
     setError("");
     setAnswer("");
-    try {
-      const result = await generateLocal(prompt.trim());
-      if (result.ok && result.text) setAnswer(result.text);
-      else setError(result.error || "The on-device model did not return an answer.");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
+    const current = streamLocal(prompt.trim(), setAnswer);
+    stream.current = current;
+    void current.result
+      .then((result) => {
+        if (!result.ok) {
+          setError(result.error || "The on-device model did not return an answer.");
+          return;
+        }
+        if (result.text) setAnswer(result.text);
+        else if (!result.cancelled)
+          setError("The on-device model did not return an answer.");
+      })
+      .finally(() => {
+        if (stream.current === current) stream.current = null;
+        setBusy(false);
+      });
   };
 
   return (
@@ -94,10 +110,14 @@ export function LocalAiCard() {
               placeholder="Summarize a note, rewrite a paragraph, or ask a quick question…"
             />
             <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
-              <Button primary busy={busy} disabled={!prompt.trim()} onPress={() => void generate()}>
+              <Button primary busy={busy} disabled={!prompt.trim()} onPress={generate}>
                 Generate locally
               </Button>
-              {!busy && (answer || error) ? (
+              {busy ? (
+                <Button small onPress={() => stream.current?.cancel()}>
+                  Stop
+                </Button>
+              ) : (answer || error) ? (
                 <Button
                   small
                   onPress={() => {
@@ -113,7 +133,7 @@ export function LocalAiCard() {
             {busy ? (
               <View style={[s.row, { gap: 8 }]}>
                 <ActivityIndicator size="small" color={colors.muted} />
-                <Text style={s.small}>The model is thinking on this iPhone…</Text>
+                <Text style={s.small}>Answering on this iPhone…</Text>
               </View>
             ) : null}
             <ErrorNotice error={error} />
