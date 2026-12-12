@@ -1,0 +1,27 @@
+name: verify-release-signature
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to verify"
+        required: true
+        default: "v0.1.32"
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - name: Download the Windows installer
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: gh release download "${{ inputs.tag }}" --repo AwareLiquid/HyperCode --pattern hypercode-desktop-win-x64.exe --dir .
+      - name: Check Authenticode
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature .\hypercode-desktop-win-x64.exe
+          $sig | Format-List Status,StatusMessage,SignerCertificate
+          if ($sig.Status -ne 'Valid') {
+            Write-Error "Signature status: $($sig.Status)"
+            exit 1
+          }
