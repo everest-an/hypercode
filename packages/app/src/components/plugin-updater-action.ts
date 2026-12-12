@@ -15,7 +15,7 @@ export function pluginUpdaterAction(state: PluginUpdaterState | undefined) {
     case "available":
       return { label: "settings.updates.action.installPlugin" as const, run: "install" as const }
     case "ready":
-      return { label: "settings.updates.action.installedRestart" as const }
+      return { label: "settings.updates.action.installedRestart" as const, run: "restart" as const }
     case "disabled":
       return { label: "settings.updates.action.checkNow" as const }
     default:
@@ -33,6 +33,7 @@ export function usePluginUpdaterAction() {
     async run() {
       const run = action().run
       if (run === "install") return platform.pluginUpdater?.install()
+      if (run === "restart") return platform.restart()
       if (run !== "check") return undefined
 
       const state = await platform.pluginUpdater?.check()

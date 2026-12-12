@@ -1,4 +1,4 @@
-import { isAppCompatible, isCompatible } from "./plugin-compat"
+import { compareVersions, isAppCompatible, isCompatible } from "./plugin-compat"
 import { installPlugin, readInstalledPluginVersion, revertPlugin, type PluginManifest } from "./plugin-installer"
 
 export type PluginUpdaterState =
@@ -73,6 +73,10 @@ export function createPluginUpdaterController(input: {
       candidate = manifest
       const current = await readInstalledPluginVersion(input.cacheDir)
       if (current === manifest.version) return transition({ status: "up-to-date", version: current })
+      // A published manifest can lag the version an upgraded app already bundles. Never offer that as an
+      // "update": installing it would silently downgrade the orchestration plugin.
+      if (current && compareVersions(manifest.version, current) < 0)
+        return transition({ status: "up-to-date", version: current })
       return transition({ status: "available", version: manifest.version })
     })()
       .catch((error) =>
