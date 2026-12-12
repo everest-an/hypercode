@@ -9,6 +9,8 @@ export const PLUGIN_COMPAT: PluginCompat = {
   package: "oh-my-openagent",
   min: "4.19.4",
   maxExclusive: "6.0.0",
+  // 5.1.107 is deliberately absent: its server entrypoint registers no agents on the 0.1.8 engine
+  // (`agent "sisyphus" not found`), so the independent updater must not offer it until the core sync.
   tested: ["4.19.4", "5.1.34"],
 }
 
