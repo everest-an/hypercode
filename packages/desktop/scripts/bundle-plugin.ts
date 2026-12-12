@@ -25,7 +25,7 @@ export const DEFAULT_PACKAGE = "oh-my-openagent"
 // Pinned instead of floating on `latest`. The bundled plugin is the product's "software layer": a build has
 // to be reproducible, and the version that ships has to be one CI actually exercised against this engine.
 // Override with HYPERCODE_PLUGIN_VERSION (release builds) or --package name@version (local experiments).
-export const DEFAULT_PACKAGE_VERSION = "5.1.107"
+export const DEFAULT_PACKAGE_VERSION = "5.1.34"
 
 export function packageName(spec: string): string {
   const at = spec.indexOf("@", 1)
@@ -54,7 +54,7 @@ export type PruneOptions = {
   /**
    * Absolute path to the plugin's own package root, left untouched by the documentation rules.
    *
-   * An agent orchestration plugin is exactly the kind of package that reads markdown at runtime — prompts,
+   * An agent orchestration plugin is exactly the kind of package that reads markdown at runtime 鈥?prompts,
    * skill definitions, agent descriptions. Stripping `*.md` and `docs/` from a dependency is safe; doing it
    * to the plugin itself risks deleting content it loads. The savings live in the dependency tree anyway.
    */
@@ -166,7 +166,7 @@ async function main() {
   const expectedVersion = packageVersion(pkg)
   const out = path.resolve(packageDir, flag("out") ?? "plugin-payload")
   // Off by default. `typescript` is 23 MB and nothing in the tree declares it as a runtime dependency, but
-  // "nothing declares it" is not the same as "nothing requires it" — a lazy require() would only fail at
+  // "nothing declares it" is not the same as "nothing requires it" 鈥?a lazy require() would only fail at
   // runtime, in a shipped installer. Opt in once a build has been exercised end to end.
   const dropTypescript = args.includes("--drop-typescript")
   // Defaults to the host, but must be overridable: a macOS arm64 runner cross-building the x64 installer
@@ -216,7 +216,7 @@ async function main() {
   await fs.rm(out, { recursive: true, force: true })
   await fs.mkdir(path.dirname(out), { recursive: true })
   // verbatimSymlinks is not optional here. Without it fs.cp resolves every symlink and writes an *absolute*
-  // path back into the staging tree — which the next line deletes. npm fills node_modules/.bin with relative
+  // path back into the staging tree 鈥?which the next line deletes. npm fills node_modules/.bin with relative
   // symlinks on macOS and Linux (Windows gets .cmd shim files instead, which is why this stayed invisible to
   // a Windows-only team), so the shipped payload would carry a directory of links pointing into a CI temp
   // path that no longer exists, and leak that path into the .app besides.
