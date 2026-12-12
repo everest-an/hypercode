@@ -29,3 +29,4 @@ resources/icons
 resources/*.metainfo.xml
 resources/plugin
 plugin-payload
+plugin-assets
