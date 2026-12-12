@@ -327,6 +327,21 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # actions/upload-artifact stores paths relative to the least common ancestor of everything in the
+      # artifact. Adding plugin-assets/ to the Windows and macOS uploads moved that ancestor up to
+      # packages/desktop/, so the download lands as dist/dist/... and dist/plugin-assets/.... Flatten both
+      # shapes before the manifest and release steps, which read from the root.
+      - name: Flatten downloaded artifacts
+        run: |
+          set -euo pipefail
+          cd dist
+          if [ -d dist ]; then find dist -mindepth 1 -maxdepth 1 -exec mv -t . {} +; rmdir dist; fi
+          if [ -d plugin-assets ]; then find plugin-assets -mindepth 1 -maxdepth 1 -exec mv -t . {} +; rmdir plugin-assets; fi
+          if [ -d packages/desktop/dist ]; then find packages/desktop/dist -mindepth 1 -maxdepth 1 -exec mv -t . {} +; fi
+          if [ -d packages/desktop/plugin-assets ]; then find packages/desktop/plugin-assets -mindepth 1 -maxdepth 1 -exec mv -t . {} +; fi
+          rm -rf packages
+          ls -la
+
       - name: Generate plugin manifest
         env:
           VERSION: ${{ inputs.version }}
