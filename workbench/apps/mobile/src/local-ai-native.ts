@@ -63,6 +63,12 @@ export type LocalAiStream = {
   cancel(): void;
 };
 
+// The native module runs one generation at a time. If two screens both start
+// one (chat and the Apps card), the native side cancels the older task without
+// resolving its JS promise. Keep the streams serialized here so the previous
+// caller settles before the next generation starts.
+let activeStream: LocalAiStream | undefined;
+
 /**
  * Streams an Apple Intelligence answer. Each token callback receives the full
  * answer so far, because the native stream emits growing snapshots. Call
@@ -70,6 +76,7 @@ export type LocalAiStream = {
  * that was already shown.
  */
 export function streamLocal(prompt: string, onToken: (text: string) => void): LocalAiStream {
+  activeStream?.cancel();
   if (!native) {
     return {
       result: Promise.resolve({
@@ -107,6 +114,7 @@ export function streamLocal(prompt: string, onToken: (text: string) => void): Lo
     if (settled) return;
     settled = true;
     cleanup();
+    if (activeStream === stream) activeStream = undefined;
     resolveResult(next);
   };
 
@@ -126,6 +134,16 @@ export function streamLocal(prompt: string, onToken: (text: string) => void): Lo
     finish({ ok: false, text, error: payload.error || "The on-device model stopped unexpectedly." });
   });
 
+  const stream: LocalAiStream = {
+    result,
+    cancel() {
+      if (settled) return;
+      finish({ ok: true, text, cancelled: true });
+      void native.cancelGeneration(streamId).catch(() => {});
+    },
+  };
+  activeStream = stream;
+
   void (async () => {
     try {
       await native.startGeneration(prompt, streamId);
@@ -134,12 +152,5 @@ export function streamLocal(prompt: string, onToken: (text: string) => void): Lo
     }
   })();
 
-  return {
-    result,
-    cancel() {
-      if (settled) return;
-      finish({ ok: true, text, cancelled: true });
-      void native.cancelGeneration(streamId).catch(() => {});
-    },
-  };
+  return stream;
 }
