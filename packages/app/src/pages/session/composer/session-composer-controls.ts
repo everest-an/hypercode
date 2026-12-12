@@ -17,6 +17,17 @@ import { useTabs } from "@/context/tabs"
 import { useProviders } from "@/hooks/use-providers"
 import { pathKey } from "@/utils/path-key"
 
+// The two supported work modes. "build" is OpenCode's direct executor; "sisyphus" is the orchestration
+// agent bundled with oh-my-openagent that plans, delegates, and reviews. Other native agents keep their names.
+const AGENT_LABELS: Record<string, string> = {
+  build: "OpenCode Build",
+  sisyphus: "Sisyphus Ultraworker",
+}
+
+function agentLabel(name: string) {
+  return AGENT_LABELS[name] ?? name
+}
+
 export function createPromptInputController(input: {
   sessionKey: Accessor<string>
   sessionID: Accessor<string | undefined>
@@ -34,14 +45,17 @@ export function createPromptInputController(input: {
   const providersQuery = createQuery(() => input.queryOptions.providers(pathKey(sdk().directory)))
 
   return createMemo<PromptInputControls>(() => {
+    const agents = local.agent.list()
+    const labels = new Map(agents.map((agent) => [agentLabel(agent.name), agent.name]))
+    const current = local.agent.current()?.name
     return {
       agents: {
         available: sync().data.agent,
-        options: local.agent.list().map((agent) => agent.name),
-        current: local.agent.current()?.name ?? "",
+        options: agents.map((agent) => agentLabel(agent.name)),
+        current: current ? agentLabel(current) : "",
         loading: agentsQuery.isLoading,
         visible: local.agent.visible(),
-        select: local.agent.set,
+        select: (label) => local.agent.set(label ? (labels.get(label) ?? label) : undefined),
       },
       model: {
         selection: input.model ?? local.model,

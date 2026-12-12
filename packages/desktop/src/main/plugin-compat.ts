@@ -9,7 +9,7 @@ export const PLUGIN_COMPAT: PluginCompat = {
   package: "oh-my-openagent",
   min: "4.19.4",
   maxExclusive: "6.0.0",
-  tested: ["4.19.4", "5.1.34"],
+  tested: ["4.19.4", "5.1.34", "5.1.107"],
 }
 
 type ParsedVersion = {

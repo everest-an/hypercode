@@ -25,7 +25,7 @@ export const DEFAULT_PACKAGE = "oh-my-openagent"
 // Pinned instead of floating on `latest`. The bundled plugin is the product's "software layer": a build has
 // to be reproducible, and the version that ships has to be one CI actually exercised against this engine.
 // Override with HYPERCODE_PLUGIN_VERSION (release builds) or --package name@version (local experiments).
-export const DEFAULT_PACKAGE_VERSION = "5.1.34"
+export const DEFAULT_PACKAGE_VERSION = "5.1.107"
 
 export function packageName(spec: string): string {
   const at = spec.indexOf("@", 1)

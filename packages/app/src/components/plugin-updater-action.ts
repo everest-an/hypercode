@@ -51,10 +51,10 @@ export function usePluginUpdaterAction() {
         showToast({
           title: language.t("settings.updates.toast.pluginIncompatible.title"),
           description: language.t("settings.updates.toast.pluginIncompatible.description"),
-          })
-        }
-        return undefined
-      },
-      revert: () => platform.pluginUpdater?.revert(),
+        })
+      }
+      return undefined
+    },
+    revert: () => platform.pluginUpdater?.revert(),
   }
 }

@@ -16,6 +16,7 @@ import {
   useLanguage,
 } from "@opencode-ai/app"
 import type { UpdaterState } from "@opencode-ai/app/updater"
+import type { PluginUpdaterState } from "@opencode-ai/app/plugin-updater"
 import * as Sentry from "@sentry/solid"
 import type { AsyncStorage } from "@solid-primitives/storage"
 import { createMemoryHistory, MemoryRouter, type BaseRouterProps } from "@solidjs/router"
@@ -63,6 +64,10 @@ if (import.meta.env.VITE_SENTRY_DSN) {
 
 const [updaterState, setUpdaterState] = createSignal<UpdaterState>({ status: "disabled" })
 void window.api.updater.subscribe(setUpdaterState)
+const [pluginUpdaterState, setPluginUpdaterState] = createSignal<PluginUpdaterState>({
+  status: "disabled",
+})
+void window.api.pluginUpdater.subscribe(setPluginUpdaterState)
 
 const deepLinkEvent = "opencode:deep-link"
 
@@ -242,6 +247,13 @@ const createPlatform = (windowState: DesktopWindowState): Platform => {
       state: updaterState,
       check: () => window.api.updater.check(),
       install: () => window.api.updater.install(),
+    },
+
+    pluginUpdater: {
+      state: pluginUpdaterState,
+      check: () => window.api.pluginUpdater.check(),
+      install: () => window.api.pluginUpdater.install(),
+      revert: () => window.api.pluginUpdater.revert(),
     },
 
     license: {

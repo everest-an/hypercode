@@ -193,7 +193,7 @@ const defaultSettings: Settings = {
     showReasoningSummaries: false,
     shellToolPartsExpanded: false,
     editToolPartsExpanded: false,
-    showCustomAgents: false,
+    showCustomAgents: true,
     mobileTitlebarPosition: "top",
   },
   appearance: {
