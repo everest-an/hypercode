@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 env:
-  HYPERCODE_PLUGIN_VERSION: "5.1.107"
+  HYPERCODE_PLUGIN_VERSION: "5.1.34"
 
 jobs:
   build-win:
