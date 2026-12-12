@@ -222,6 +222,13 @@ jobs:
           # that platform signs through a custom signtool callback instead, which is unaffected.)
           HYPERCODE_VERSION: ${{ inputs.version }}
 
+      # The second package run overwrites latest-mac.yml. Keep each architecture's manifest under its own
+      # name so draft-release can merge them into one update feed instead of shipping only the Intel feed
+      # (or, if the Intel run goes first, only Apple Silicon's).
+      - name: Keep the Apple Silicon update manifest
+        working-directory: packages/desktop
+        run: mv dist/latest-mac.yml dist/latest-mac-arm64.yml
+
       # The pipeline used to treat "skipped signing" as a warning with exit 0, so a green build proved
       # nothing. These assertions are the proof: an unsigned arm64 app cannot execute on Apple Silicon,
       # and stapler validate is the only check that proves notarization actually stapled.
@@ -250,6 +257,10 @@ jobs:
           OPENCODE_CHANNEL: prod
           # See the Apple Silicon step: auto-discovery stays enabled so the imported certificate is used.
           HYPERCODE_VERSION: ${{ inputs.version }}
+
+      - name: Keep the Intel update manifest
+        working-directory: packages/desktop
+        run: mv dist/latest-mac.yml dist/latest-mac-x64.yml
 
       - name: Assert macOS Intel is signed and notarized
         if: env.APPLE_ID_SECRET != ''
