@@ -746,9 +746,7 @@ export function ChatScreen({
           agent.addMessage({
             id: `assistant-${turnId}`,
             role: "assistant",
-            content: `${answer}\n\n_${result.cancelled ? "Stopped" : "Answered"} on this iPhone.${
-              result.cancelled ? "" : " This reply stays on your device."
-            }_`,
+            content: `${answer}\n\n_${result.cancelled ? "Stopped" : "Generated"} on this iPhone with Apple Intelligence._`,
           });
         })
         .finally(() => {
@@ -1360,7 +1358,7 @@ export function ChatScreen({
             {localSelected ? (
               <Text style={[s.small, { paddingHorizontal: 12, lineHeight: 14 }]}>
                 {attachments.length ? "Remove attachments or switch to Cloud. " : ""}
-                Replies stay on this iPhone. Tools, files, and long tasks need Cloud.
+                Replies are generated on this iPhone. Tools, files, and long tasks need Cloud.
               </Text>
             ) : null}
           </View>
