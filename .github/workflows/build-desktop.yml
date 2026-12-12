@@ -499,7 +499,6 @@ jobs:
             dist/hypercode-desktop-mac-arm64.dmg \
             dist/hypercode-desktop-mac-x64.dmg \
             dist/latest.yml \
-            dist/latest.yml \
             dist/latest-mac.yml \
             dist/hypercode-desktop-win-x64.exe.blockmap \
             dist/plugin-manifest.json \
