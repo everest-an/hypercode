@@ -1,9 +1,9 @@
-## What's new in 0.1.32
+## What's new in 0.1.33
 
-- **Validated agent orchestration plugin.** The installer ships oh-my-openagent 5.1.34, the version tested against this engine, and can now update it independently.
-- **Independent plugin updates.** The orchestration plugin updates from a published manifest, verifies its SHA-256, swaps atomically, and can restore the bundled version from Settings.
-- **Clearer work modes.** The composer's agent picker labels the two supported modes: **OpenCode Build** for direct work and **Sisyphus Ultraworker** for plan-and-delegate work. Other native agents remain available.
-- Includes the 0.1.31 reliability work: sidecar watchdog, database maintenance, and faster startup.
+- **Regular tasks start fast again.** New sessions default to **OpenCode Build**, the direct executor. **Sisyphus Ultraworker** stays available for long plan-and-delegate work, but it is no longer the default.
+- **The native work modes are back in the picker.** OpenCode Build and OpenCode Plan are selectable again even when the orchestration plugin hides or replaces them, and the picker only lists agents that can actually own a session.
+- **The vault Graph view works.** It now sizes its canvas correctly, and shows an explicit loading, error, or empty-vault state instead of a blank page.
+- Keeps the 0.1.32 foundation: validated oh-my-openagent 5.1.34, independent plugin updates, sidecar watchdog, and database maintenance.
 
 ## Install
 
