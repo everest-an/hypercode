@@ -6,6 +6,8 @@ import { Global } from "@opencode/util/global"
 import { Location } from "../location.js"
 import { Instructions } from "./index.js"
 
+export const ExternalActions = `Physical actions affect the real world and cannot be undone. Never send a document to a printer, send email, purchase, book, or submit anything unless the user explicitly asks for that specific action. Before printing a document, finish every edit, show the final document, confirm the number of copies, and print once. Never reprint automatically after a revision, a retry, or a validation step.`
+
 export interface Interface {
   readonly load: () => Effect.Effect<Instructions.List>
 }
@@ -49,6 +51,15 @@ const layer = Layer.effect(
                   ["Here is some useful information about the environment you are running in:", environment].join("\n"),
                 changed: (_previous, environment) =>
                   ["The environment you are running in is now:", environment].join("\n"),
+              },
+            }),
+            Instructions.make({
+              key: Instructions.Key.make("core/external-actions"),
+              codec: Schema.toCodecJson(Schema.String),
+              read: Effect.succeed(ExternalActions),
+              render: {
+                initial: (text) => text,
+                changed: () => undefined,
               },
             }),
           ]),
