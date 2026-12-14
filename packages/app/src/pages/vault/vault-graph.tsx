@@ -197,17 +197,17 @@ export function VaultGraph(props: {
     <div class="relative flex-1 min-h-[320px]">
       <div ref={container} class="absolute inset-0" />
       <Show when={loading()}>
-        <div class="absolute inset-0 flex items-center justify-center text-13-regular text-text-weak">
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center text-13-regular text-text-weak">
           Building graph…
         </div>
       </Show>
       <Show when={!loading() && error()}>
-        <div class="absolute inset-0 flex items-center justify-center p-6 text-center text-13-regular text-text-weak">
+        <div class="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-13-regular text-text-weak">
           Could not build the graph: {error()}
         </div>
       </Show>
       <Show when={!loading() && !error() && count() === 0}>
-        <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
+        <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
           <span class="text-13-medium text-text-strong">No notes in this vault yet</span>
           <span class="max-w-[360px] text-13-regular text-text-weak">
             Add a Markdown note, or initialize the vault from the Preview tab. The graph only shows .md notes
