@@ -20,9 +20,9 @@ import { pathKey } from "@/utils/path-key"
 // The two supported work modes. "build" is OpenCode's direct executor; "sisyphus" is the orchestration
 // agent bundled with oh-my-openagent that plans, delegates, and reviews. Other native agents keep their names.
 const AGENT_LABELS: Record<string, string> = {
-  build: "OpenCode Build",
-  "OpenCode-Builder": "OpenCode Build",
-  plan: "OpenCode Plan",
+  build: "Build",
+  "OpenCode-Builder": "Build",
+  plan: "Plan",
   sisyphus: "Sisyphus Ultraworker",
   // oh-my-openagent registers its agents under their display names.
   "Sisyphus - ultraworker": "Sisyphus Ultraworker",
