@@ -72,8 +72,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-export async function ensureWorkModes(input?: { file?: string; log?: Log }) {
-  const file = input?.file ?? path.join(os.homedir(), ".omo", "omo.jsonc")
+// oh-my-openagent looks for `omo.jsonc` first and only falls back to `omo.json`. Writing a new
+// `omo.jsonc` next to an existing `omo.json` would shadow the user's real configuration, so follow the
+// same precedence and edit whichever file the plugin is actually going to read.
+export function workModesFile(input?: { file?: string; dir?: string }) {
+  if (input?.file) return input.file
+  const dir = input?.dir ?? path.join(os.homedir(), ".omo")
+  const jsonc = path.join(dir, "omo.jsonc")
+  if (existsSync(jsonc)) return jsonc
+  const json = path.join(dir, "omo.json")
+  if (existsSync(json)) return json
+  return jsonc
+}
+
+export async function ensureWorkModes(input?: { file?: string; dir?: string; log?: Log }) {
+  const file = workModesFile(input)
   const log = input?.log
   if (!existsSync(file)) {
     const config = { "[opencode]": { sisyphus_agent: { ...DEFAULTS } } }
