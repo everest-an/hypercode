@@ -10,6 +10,7 @@ import {
 import { WorkerError } from "./errors.ts";
 import { validatePublicUrl } from "./network.ts";
 import { startEgressProxy } from "./proxy.ts";
+import { navigationTimeoutMs } from "./timeouts.ts";
 
 export interface Session {
   id: string;
@@ -114,7 +115,10 @@ export async function createBrowserManager(options: {
     const target = await validatePublicUrl(url);
     const { page } = active(id);
     try {
-      await page.goto(target.url.href, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      await page.goto(target.url.href, {
+        waitUntil: "domcontentloaded",
+        timeout: navigationTimeoutMs,
+      });
       // SPAs such as ChatGPT finish rendering after domcontentloaded. Do not make
       // every navigation wait for networkidle, but give the page a short chance.
       await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
@@ -180,9 +184,9 @@ export async function createBrowserManager(options: {
     await mkdir(tempDirectory, { recursive: true, mode: 0o700 });
     let context: BrowserContext;
     const headless = process.env.WORKER_HEADLESS !== "false";
-    try {
+    const launch = async (useHeadless: boolean) => {
       const { chromium } = await import("playwright");
-      context = await chromium.launchPersistentContext(profileDir, {
+      return chromium.launchPersistentContext(profileDir, {
         // Chromium does not need the worker API credential in its environment.
         env: {
           HOME: process.env.HOME ?? "/tmp",
@@ -192,7 +196,7 @@ export async function createBrowserManager(options: {
           // mode does need the X display started by the entrypoint.
           ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
         },
-        headless,
+        headless: useHeadless,
         viewport: { width: 1280, height: 800 },
         locale: "en-US",
         timezoneId: "Asia/Shanghai",
@@ -210,9 +214,22 @@ export async function createBrowserManager(options: {
           "--disable-dev-shm-usage",
           "--disable-blink-features=AutomationControlled",
           "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-          ...(headless ? [] : ["--window-size=1440,900"]),
+          ...(useHeadless ? [] : ["--window-size=1440,900"]),
         ],
       });
+    };
+    try {
+      try {
+        context = await launch(headless);
+      } catch (cause) {
+        // A stale tenant can set WORKER_HEADLESS=false while its entrypoint or
+        // Xvfb is unavailable. Headless Chromium is still fully capable of
+        // screenshots and page reads, so fall back instead of failing every
+        // browse request with "Missing X server".
+        const message = cause instanceof Error ? cause.message : String(cause);
+        if (headless || !/x server|display|platform failed to initialize/i.test(message)) throw cause;
+        context = await launch(true);
+      }
     } catch (cause) {
       if (!previous) await rm(directory(id), { recursive: true, force: true });
       await rm(tempDirectory, { recursive: true, force: true });
@@ -249,7 +266,7 @@ export async function createBrowserManager(options: {
       });
       for (const old of context.pages()) await old.close();
       const page = await context.newPage();
-      page.setDefaultTimeout(10_000);
+      page.setDefaultTimeout(navigationTimeoutMs);
       await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
       const instance: Running = { context, page, touched: Date.now(), pending: new Set() };
       running.set(id, instance);

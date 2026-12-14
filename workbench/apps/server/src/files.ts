@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { Artifact } from "../../../packages/domain/src/index.ts";
 import { fillPdf, inspectPdf } from "../../../packages/integrations/src/pdf.ts";
@@ -155,6 +155,14 @@ export class Files {
   }
   async list(owner: string) {
     return (await this.db.list<Artifact>(owner, "files")).map((file) => this.signed(owner, file));
+  }
+  /** Remove every stored file belonging to an owner before the account row is deleted. */
+  async removeOwner(owner: string) {
+    const artifacts = await this.db.list<Artifact>(owner, "files");
+    for (const file of artifacts) {
+      await rm(this.pathFor(file), { force: true }).catch(() => {});
+      await this.db.remove(owner, "files", file.id).catch(() => {});
+    }
   }
   async get(owner: string, id: string) {
     const file = await this.db.get<Artifact>(owner, "files", id);

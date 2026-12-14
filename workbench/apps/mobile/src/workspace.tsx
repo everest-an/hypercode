@@ -36,6 +36,9 @@ export interface WorkspaceContextValue {
   ask: (prompt: string) => void;
   /** The computer this phone is paired with. */
   serverUrl: string;
+  /** Account email and provisioning origin, when the workspace was created in-app. */
+  email?: string;
+  provisionUrl?: string;
   /** Forget this computer and return to the pairing screen. */
   disconnect: () => void;
 }

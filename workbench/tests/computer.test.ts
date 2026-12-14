@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
-import { ComputerService, type DockerResult } from "../apps/server/src/computer.ts";
+import {
+  COMPUTER_COMMAND_TIMEOUT_MS,
+  COMPUTER_COMMAND_TIMEOUT_SECONDS,
+  ComputerService,
+  type DockerResult,
+} from "../apps/server/src/computer.ts";
 import { createStore, type Store } from "../apps/server/src/db.ts";
 import { config, fixture, ok, sandbox } from "./helpers/computer.ts";
 
@@ -37,8 +42,11 @@ test("commands execute solely as Docker argv and persist failed exit/output rece
   assert.ok(call);
   assert.equal(call.args.at(-1), command);
   assert.ok(call.args.includes("/usr/bin/timeout"));
+  assert.ok(call.args.includes(`${COMPUTER_COMMAND_TIMEOUT_SECONDS}s`));
   assert.ok(call.args.includes("/bin/bash"));
-  assert.ok(f.calls.every((c) => c.timeoutMs > 0 && c.timeoutMs <= 35000));
+  assert.ok(
+    f.calls.every((c) => c.timeoutMs > 0 && c.timeoutMs <= COMPUTER_COMMAND_TIMEOUT_MS + 5000),
+  );
   assert.equal((await service.snapshot("other-owner")).commands.length, 0);
 });
 

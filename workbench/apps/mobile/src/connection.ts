@@ -7,6 +7,10 @@ export interface SavedConnection {
   token: string;
   /** Long-lived workspace key, kept only so an expired session can be renewed without asking again. */
   accessKey?: string;
+  /** Account email, used by account deletion. */
+  email?: string;
+  /** Provisioning origin, used by account deletion. */
+  provisionUrl?: string;
 }
 
 const FILE = "hypercode-connection.json";
@@ -69,5 +73,10 @@ function decode(raw: string): SavedConnection | undefined {
     token,
     accessKey:
       "accessKey" in value && typeof value.accessKey === "string" ? value.accessKey : undefined,
+    email: "email" in value && typeof value.email === "string" ? value.email : undefined,
+    provisionUrl:
+      "provisionUrl" in value && typeof value.provisionUrl === "string"
+        ? value.provisionUrl
+        : undefined,
   };
 }

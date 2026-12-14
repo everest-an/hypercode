@@ -7,6 +7,7 @@ allowBuilds:
   '@scarf/scarf': false
   '@google/genai': false
   protobufjs: false
+  react-native-nitro-modules: true
 minimumReleaseAgeExclude:
   - '@tanstack/ai-anthropic@0.18.13'
   - '@tanstack/ai-gemini@0.32.1'
@@ -15,3 +16,5 @@ minimumReleaseAgeExclude:
   - '@tanstack/openai-base@0.10.16'
 patchedDependencies:
   '@copilotkit/react-native@1.70.1': patches/@copilotkit__react-native@1.70.1.patch
+onlyBuiltDependencies:
+  - react-native-nitro-modules

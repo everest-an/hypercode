@@ -150,6 +150,25 @@ test("finance artifacts compute cents exactly and reject ambiguous CSV", () => {
   );
 });
 
+test("the default task lease leaves room for long model and tool calls", async () => {
+  const db = await createStore();
+  try {
+    const now = Date.parse("2026-01-01T00:00:00.000Z");
+    await db.put("owner", "tasks", task());
+    let observed: string | null = null;
+    await new TaskWorker(
+      db,
+      async () => {
+        observed = (await db.get<AgentTask>("owner", "tasks", "task1"))?.leaseUntil ?? null;
+        return { status: "succeeded" };
+      },
+      { now: () => now },
+    ).tick();
+    assert.equal(observed, new Date(now + 120_000).toISOString());
+  } finally {
+    await db.close();
+  }
+});
 test("pending reviews do not starve queued work", async () => {
   const db = await createStore();
   try {

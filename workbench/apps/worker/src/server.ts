@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
 import { createBrowserManager, validateSessionId } from "./browser.ts";
 import { WorkerError } from "./errors.ts";
+import { requestTimeoutMs } from "./timeouts.ts";
 
 async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   if (!request.headers["content-type"]?.startsWith("application/json"))
@@ -113,8 +114,8 @@ export async function createWorkerServer(options: {
       else response.end();
     }
   });
-  server.requestTimeout = 30_000;
-  server.headersTimeout = 10_000;
+  server.requestTimeout = requestTimeoutMs;
+  server.headersTimeout = 30_000;
   server.keepAliveTimeout = 5_000;
   server.maxRequestsPerSocket = 100;
   return {

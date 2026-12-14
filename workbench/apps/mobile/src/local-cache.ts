@@ -1,6 +1,7 @@
 import * as FileSystem from "expo-file-system/legacy";
 import { Platform } from "react-native";
 import type { Workspace } from "../../../packages/domain/src";
+import type { AgentWorkspace } from "../../../packages/domain/src/agent";
 import type { QueuedMessage } from "./conversation-queue";
 import { readWebCache, writeWebCache } from "./web-storage";
 
@@ -16,6 +17,7 @@ interface CacheFile {
   version: 1;
   savedAt: string;
   workspace?: Workspace;
+  agentWorkspace?: AgentWorkspace;
   conversations: Record<string, unknown[]>;
   outboxes: Record<string, QueuedMessage[]>;
 }
@@ -67,6 +69,9 @@ async function read(url: string): Promise<CacheFile> {
       version: 1,
       savedAt: typeof parsed.savedAt === "string" ? parsed.savedAt : new Date(0).toISOString(),
       ...(parsed.workspace ? { workspace: parsed.workspace as Workspace } : {}),
+      ...(parsed.agentWorkspace
+        ? { agentWorkspace: parsed.agentWorkspace as AgentWorkspace }
+        : {}),
       conversations:
         parsed.conversations && typeof parsed.conversations === "object"
           ? (parsed.conversations as Record<string, unknown[]>)
@@ -111,6 +116,16 @@ export async function loadLocalWorkspace(url: string): Promise<Workspace | undef
 export async function saveLocalWorkspace(url: string, workspace: Workspace) {
   const value = await read(url);
   value.workspace = workspace;
+  return write(url, value);
+}
+
+export async function loadLocalAgentWorkspace(url: string): Promise<AgentWorkspace | undefined> {
+  return (await read(url)).agentWorkspace;
+}
+
+export async function saveLocalAgentWorkspace(url: string, agentWorkspace: AgentWorkspace) {
+  const value = await read(url);
+  value.agentWorkspace = agentWorkspace;
   return write(url, value);
 }
 

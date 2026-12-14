@@ -1,6 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
+import * as Sharing from "expo-sharing";
 import {
   ArrowDownToLine,
   ArrowUpRight,
@@ -43,6 +44,7 @@ import type {
 } from "../../../packages/domain/src";
 import { localDateTime, zonedInstant } from "./date-time";
 import { waitForGoogleHandback } from "./google-return";
+import { buyPro, finishPurchase, loadProProduct, restorePro, syncPurchase } from "./iap";
 import { MailboxSheet } from "./mailbox-sheet";
 import {
   Button,
@@ -52,6 +54,7 @@ import {
   dateLabel,
   Empty,
   ErrorNotice,
+  Field,
   IconButton,
   LinkRow,
   Mascot,
@@ -1262,9 +1265,14 @@ function AccountCard() {
     periodEnd: string;
     exceeded: boolean;
     upgradeUrl: string;
+    billingPortalUrl: string;
   } | null>(null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
+  const [proPrice, setProPrice] = useState("");
+  const [iapBusy, setIapBusy] = useState(false);
+  const [iapError, setIapError] = useState("");
+  const [iapNotice, setIapNotice] = useState("");
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -1276,17 +1284,67 @@ function AccountCard() {
       setRefreshing(false);
     }
   }, [api]);
+  const loadProduct = useCallback(async () => {
+    if (Platform.OS !== "ios") return;
+    try {
+      const product = await loadProProduct();
+      setProPrice(product?.displayPrice ?? "");
+      if (!product) setIapError("Subscription is not available yet. Tap to retry.");
+    } catch (e) {
+      setIapError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+  const subscribe = async () => {
+    setIapBusy(true);
+    setIapError("");
+    setIapNotice("");
+    try {
+      const { purchase, signedTransaction } = await buyPro();
+      await syncPurchase(api, signedTransaction);
+      await finishPurchase(purchase);
+      setIapNotice("Subscription active. Thank you!");
+      await load();
+    } catch (e) {
+      setIapError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIapBusy(false);
+    }
+  };
+  const restore = async () => {
+    setIapBusy(true);
+    setIapError("");
+    setIapNotice("");
+    try {
+      const count = await restorePro(api);
+      await load();
+      setIapNotice(count ? "Subscription restored." : "No active subscription found.");
+    } catch (e) {
+      setIapError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIapBusy(false);
+    }
+  };
   useEffect(() => {
     void load();
   }, [load]);
   useEffect(() => {
-    // Stripe opens outside the app. Refresh the plan as soon as the person
-    // returns instead of leaving a stale "Free plan" card on screen.
+    void loadProduct();
+  }, [loadProduct]);
+  useEffect(() => {
+    // Refresh the plan when the person returns, and sync any renewal or restore
+    // that StoreKit delivered while the app was in the background.
     const listener = AppState.addEventListener("change", (state) => {
-      if (state === "active") void load();
+      if (state !== "active") return;
+      if (Platform.OS === "ios") {
+        void restorePro(api)
+          .catch(() => {})
+          .finally(() => void load());
+      } else {
+        void load();
+      }
     });
     return () => listener.remove();
-  }, [load]);
+  }, [api, load]);
   const pct =
     account && account.limits.requests > 0
       ? Math.min(100, Math.round((account.used.requests / account.limits.requests) * 100))
@@ -1315,24 +1373,161 @@ function AccountCard() {
               {Math.round(account.used.tokens / 1000)}k / {Math.round(account.limits.tokens / 1000)}k tokens
               {" · "}resets {new Date(account.periodEnd).toLocaleDateString()}
             </Text>
-            {account.upgradeUrl ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setError("");
-                  void Linking.openURL(account.upgradeUrl).catch((e) =>
-                    setError(
-                      e instanceof Error
-                        ? `Could not open the upgrade page: ${e.message}`
-                        : "Could not open the upgrade page.",
-                    ),
-                  );
-                }}
-                style={{ backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 12, alignItems: "center" }}
-              >
-                <Text style={{ color: colors.text, fontWeight: "700" }}>Upgrade / top up</Text>
-              </Pressable>
+            {Platform.OS === "ios" ? (
+              account.plan === "paid" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() =>
+                    void Linking.openURL("https://apps.apple.com/account/subscriptions")
+                  }
+                  style={{ alignItems: "center", paddingVertical: 8 }}
+                >
+                  <Text style={[s.small, { color: colors.blueDark }]}>Manage subscription</Text>
+                </Pressable>
+              ) : (
+                <View style={{ gap: 10 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Subscribe to HyperCode Pro"
+                    disabled={iapBusy || !proPrice}
+                    onPress={() => void subscribe()}
+                    style={{
+                      backgroundColor: colors.blue,
+                      borderRadius: 14,
+                      paddingVertical: 12,
+                      alignItems: "center",
+                      opacity: iapBusy || !proPrice ? 0.6 : 1,
+                    }}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>
+                      {iapBusy
+                        ? "Opening the App Store…"
+                        : proPrice
+                          ? `Subscribe · ${proPrice}/month`
+                          : "Subscription unavailable"}
+                    </Text>
+                  </Pressable>
+                  {!proPrice ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Retry loading the subscription"
+                      onPress={() => void loadProduct()}
+                      style={{ alignItems: "center", paddingVertical: 4 }}
+                    >
+                      <Text style={[s.small, { color: colors.blueDark }]}>Tap to retry</Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Restore purchases"
+                    disabled={iapBusy}
+                    onPress={() => void restore()}
+                    style={{ alignItems: "center", paddingVertical: 4 }}
+                  >
+                    <Text style={[s.small, { color: colors.blueDark }]}>Restore purchases</Text>
+                  </Pressable>
+                  <Text style={[s.small, { color: colors.muted }]}>
+                    Payment will be charged to your Apple ID account at confirmation. The
+                    subscription renews automatically unless canceled at least 24 hours before
+                    the end of the current period. Manage or cancel in App Store account
+                    settings.
+                  </Text>
+                </View>
+              )
+            ) : account.upgradeUrl || (account.plan === "paid" && account.billingPortalUrl) ? (
+              <View style={{ gap: 10 }}>
+                {account.plan === "paid" && account.billingPortalUrl ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Manage subscription"
+                    onPress={() => {
+                      setError("");
+                      void Linking.openURL(account.billingPortalUrl as string).catch((e) =>
+                        setError(
+                          e instanceof Error
+                            ? `Could not open billing: ${e.message}`
+                            : "Could not open billing.",
+                        ),
+                      );
+                    }}
+                    style={{
+                      backgroundColor: colors.card,
+                      borderWidth: 1,
+                      borderColor: colors.line,
+                      borderRadius: 14,
+                      paddingVertical: 12,
+                      alignItems: "center",
+                    }}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>
+                      Manage subscription
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {account.upgradeUrl ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => {
+                      setError("");
+                      void Linking.openURL(account.upgradeUrl).catch((e) =>
+                        setError(
+                          e instanceof Error
+                            ? `Could not open the upgrade page: ${e.message}`
+                            : "Could not open the upgrade page.",
+                        ),
+                      );
+                    }}
+                    style={{ backgroundColor: colors.blue, borderRadius: 14, paddingVertical: 12, alignItems: "center" }}
+                  >
+                    <Text style={{ color: colors.text, fontWeight: "700" }}>Upgrade / top up</Text>
+                  </Pressable>
+                ) : null}
+              </View>
             ) : null}
+            {iapNotice ? (
+              <Text style={[s.small, { color: colors.blueDark, textAlign: "center" }]}>
+                {iapNotice}
+              </Text>
+            ) : null}
+            {iapError ? (
+              <Text style={[s.small, { color: colors.danger, textAlign: "center" }]}>
+                {iapError}
+              </Text>
+            ) : null}
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                justifyContent: "center",
+                gap: 14,
+                paddingTop: 4,
+              }}
+            >
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Terms of Use (EULA)"
+                onPress={() =>
+                  void Linking.openURL(
+                    "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/",
+                  ).catch((e) =>
+                    setError(e instanceof Error ? e.message : "Could not open Terms of Use."),
+                  )
+                }
+              >
+                <Text style={[s.small, { color: colors.blueDark }]}>Terms of Use (EULA)</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="link"
+                accessibilityLabel="Privacy Policy"
+                onPress={() =>
+                  void Linking.openURL("https://awareliquid.ai/hypercode-privacy").catch((e) =>
+                    setError(e instanceof Error ? e.message : "Could not open Privacy Policy."),
+                  )
+                }
+              >
+                <Text style={[s.small, { color: colors.blueDark }]}>Privacy Policy</Text>
+              </Pressable>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Refresh plan and usage"
@@ -1349,6 +1544,225 @@ function AccountCard() {
           <Text style={s.muted}>{error || "Loading account..."}</Text>
         )}
         {account && error ? <Text style={[s.small, { color: colors.danger }]}>{error}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+function DeleteAccountCard() {
+  const { api, email, provisionUrl, serverUrl, disconnect } = useWorkspace();
+  const [open, setOpen] = useState(false);
+  const [accountEmail, setAccountEmail] = useState(email ?? "");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState("");
+
+  // Older saved sessions predate `provisionUrl`; a shared workspace URL still
+  // tells us which provisioning origin issued it.
+  const origin =
+    provisionUrl ??
+    (() => {
+      try {
+        const parsed = new URL(serverUrl);
+        return parsed.pathname.replace(/\/+$/, "") === "/shared" ? parsed.origin : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+
+  const remove = async () => {
+    if (!origin) return;
+    const address = accountEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      setError("Enter the email address for this account.");
+      return;
+    }
+    if (!password) {
+      setError("Enter your password.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`${origin}/provision/delete`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: address, password }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) throw new Error(data.error || "Could not delete the account.");
+      setPassword("");
+      setOpen(false);
+      disconnect();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportData = async () => {
+    setExporting(true);
+    setError("");
+    try {
+      const data = await api.request<Record<string, unknown>>("/api/account/export");
+      const text = JSON.stringify(data, null, 2);
+      if (Platform.OS === "web") {
+        const href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        const link = document.createElement("a");
+        link.href = href;
+        link.download = `hypercode-export-${Date.now()}.json`;
+        link.click();
+        URL.revokeObjectURL(href);
+        return;
+      }
+      const target = `${FileSystem.cacheDirectory}hypercode-export-${Date.now()}.json`;
+      await FileSystem.writeAsStringAsync(target, text);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(target, {
+          mimeType: "application/json",
+          dialogTitle: "Export HyperCode data",
+        });
+      } else {
+        setError(`Export saved to ${target}`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={[s.small, { marginLeft: 12 }]}>Account</Text>
+      <View style={{ paddingHorizontal: 16, borderRadius: 23, backgroundColor: colors.card }}>
+        <View style={[s.row, { minHeight: 61, gap: 12 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.text}>{email || "Cloud workspace"}</Text>
+            <Text style={s.small}>Signed in on this phone</Text>
+          </View>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Sign out"
+          onPress={() => {
+            setOpen(false);
+            disconnect();
+          }}
+          style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+        >
+          <Text style={[s.text, { flex: 1 }]}>Sign out</Text>
+          <ChevronRight size={18} color="#A4A7AA" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Export my data"
+          disabled={exporting}
+          onPress={() => void exportData()}
+          style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+        >
+          <Text style={[s.text, { flex: 1 }]}>
+            {exporting ? "Preparing export..." : "Export my data"}
+          </Text>
+          <ChevronRight size={18} color="#A4A7AA" />
+        </Pressable>
+        {origin && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Delete account"
+            onPress={() => {
+              setError("");
+              setOpen(true);
+            }}
+            style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+          >
+            <Text style={{ color: colors.danger, fontWeight: "600", flex: 1 }}>Delete account</Text>
+            <ChevronRight size={18} color="#A4A7AA" />
+          </Pressable>
+        )}
+      </View>
+      {error ? (
+        <Text style={[s.small, { color: colors.danger, marginHorizontal: 12 }]}>{error}</Text>
+      ) : null}
+      {open && (
+        <Sheet
+          title="Delete account"
+          subtitle="This permanently removes your workspace, chats, files and mailbox."
+          onClose={() => {
+            if (busy) return;
+            setOpen(false);
+            setPassword("");
+            setError("");
+          }}
+        >
+          <ErrorNotice error={error} />
+          <Text style={s.muted}>This cannot be undone. Enter your password to confirm.</Text>
+          <Text style={s.small}>
+            If you have a paid plan, cancel it in the App Store or your billing provider first.
+            Deleting the account does not automatically cancel the subscription.
+          </Text>
+          {!email && (
+            <Field
+              label="Account email"
+              value={accountEmail}
+              onChangeText={setAccountEmail}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              placeholder="you@example.com"
+            />
+          )}
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            textContentType="password"
+            placeholder="Your password"
+          />
+          <Button danger busy={busy} onPress={() => void remove()}>
+            Delete forever
+          </Button>
+        </Sheet>
+      )}
+    </View>
+  );
+}
+
+function LegalLinks() {
+  const links = [
+    { label: "Privacy Policy", url: "https://awareliquid.ai/hypercode-privacy" },
+    { label: "Terms of Use", url: "https://awareliquid.ai/hypercode-terms" },
+    { label: "Help & support", url: "mailto:support@awareliquid.ai" },
+  ];
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={[s.small, { marginLeft: 12 }]}>Legal</Text>
+      <View style={{ paddingHorizontal: 16, borderRadius: 23, backgroundColor: colors.card }}>
+        {links.map((link, index) => (
+          <Pressable
+            key={link.label}
+            accessibilityRole="link"
+            accessibilityLabel={link.label}
+            onPress={() => void Linking.openURL(link.url)}
+            style={[
+              s.row,
+              {
+                minHeight: 54,
+                borderBottomWidth: index < links.length - 1 ? 1 : 0,
+                borderBottomColor: colors.line,
+              },
+            ]}
+          >
+            <Text style={[s.text, { flex: 1 }]}>{link.label}</Text>
+            <ArrowUpRight size={18} color="#A4A7AA" />
+          </Pressable>
+        ))}
       </View>
     </View>
   );
@@ -1450,6 +1864,8 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   return (
     <View style={{ gap: 22 }}>
       <AccountCard />
+      <DeleteAccountCard />
+      <LegalLinks />
       {[true, false].map((isConnected) => {
         const group = rows.filter((row) => row.connected === isConnected);
         if (!group.length) return null;

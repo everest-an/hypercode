@@ -116,7 +116,9 @@ export class TaskWorker {
   private async run(owner: string, previous: AgentTask) {
     if (this.stopping) return;
     const leaseId = randomUUID(),
-      leaseMs = this.options.leaseMs ?? 60000;
+      leaseMs =
+        this.options.leaseMs ??
+        Math.max(30_000, Number(process.env.TASK_LEASE_MS ?? 120_000) || 120_000);
     const expected: Record<string, unknown> = {
       status: previous.status,
       leaseId: previous.leaseId ?? null,

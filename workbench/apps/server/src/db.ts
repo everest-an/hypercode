@@ -75,6 +75,58 @@ export class Store {
     );
     return result.rows.map((row) => row.data as { owner: string; value: T });
   }
+  /**
+   * Everything a person can reasonably receive as their own data. Session IDs,
+   * OAuth verifiers, provider credentials and inbox cursors are deliberately
+   * excluded: they are live secrets, not user content, and exporting them would
+   * hand an attacker the account.
+   */
+  async exportOwner(owner: string) {
+    const excluded = new Set([
+      "sessions",
+      "credentials",
+      "oauth",
+      "emailit-state",
+      "push_tokens",
+    ]);
+    const recordsResult = (await this.db.query(
+      "SELECT kind,data FROM records WHERE owner=$1 ORDER BY kind,updated_at,id",
+      [owner],
+    )) as unknown as { rows: { kind: string; data: Record<string, unknown> }[] };
+    const records: Record<string, Record<string, unknown>[]> = {};
+    for (const row of recordsResult.rows) {
+      if (excluded.has(row.kind)) continue;
+      (records[row.kind] ??= []).push(row.data);
+    }
+    const accountResult = (await this.db.query(
+      "SELECT email,plan,created_at,expires_at,iap_product_id,iap_environment FROM accounts WHERE owner=$1",
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    const quotaResult = (await this.db.query(
+      "SELECT plan,monthly_requests,monthly_tokens,period_start,expires_at FROM quotas WHERE owner=$1",
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    const usageResult = (await this.db.query(
+      `SELECT count(*)::int AS requests,
+              coalesce(sum(prompt_tokens+completion_tokens),0)::bigint AS tokens
+       FROM model_calls WHERE owner=$1 AND created_at>=date_trunc('month',now())`,
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    const billingResult = (await this.db.query(
+      "SELECT kind,payload,created_at FROM billing_events WHERE owner=$1 ORDER BY created_at",
+      [owner],
+    )) as unknown as { rows: Record<string, unknown>[] };
+    return {
+      format: "hypercode-export/v1",
+      exportedAt: new Date().toISOString(),
+      owner,
+      account: accountResult.rows[0] ?? null,
+      quota: quotaResult.rows[0] ?? null,
+      usage: usageResult.rows[0] ?? { requests: 0, tokens: 0 },
+      billingEvents: billingResult.rows,
+      records,
+    };
+  }
   async claim<T>(owner: string, id: string, status: string, now: string): Promise<T | null> {
     const result = await this.db.query(
       `UPDATE records AS action SET data=jsonb_set(data,'{status}',$4::jsonb),updated_at=now()
@@ -146,6 +198,37 @@ export class Store {
     );
     const row = result.rows[0] as unknown as { owner: string; email: string } | undefined;
     return row ? { owner: row.owner, email: row.email } : null;
+  }
+
+  /** Erase every row this owner owns. Used by in-app account deletion. */
+  async deleteOwner(owner: string): Promise<void> {
+    await this.deleteSessionsForOwner(owner);
+    await this.db.query("DELETE FROM records WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM model_calls WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM quotas WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM billing_events WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM accounts WHERE owner=$1", [owner]);
+  }
+
+  /** Revoke every bearer session belonging to an owner (used after a password reset). */
+  async deleteSessionsForOwner(owner: string): Promise<void> {
+    await this.db.query(
+      "DELETE FROM records WHERE owner='system' AND kind='sessions' AND data->>'owner'=$1",
+      [owner],
+    );
+  }
+
+  /** Rotate an account's long-lived workspace key without touching plan or expiry. */
+  async rotateAccessKey(
+    email: string,
+    owner: string,
+    accessKeyHash: string,
+  ): Promise<boolean> {
+    const result = await this.db.query(
+      "UPDATE accounts SET access_key_hash=$3, disabled_at=NULL WHERE email=$1 AND owner=$2 RETURNING owner",
+      [email, owner, accessKeyHash],
+    );
+    return result.rows.length === 1;
   }
 
   async upsertAccount(input: {
@@ -258,6 +341,38 @@ export class Store {
     );
   }
 
+  /** Apply an App Store subscription entitlement to both the account and quota rows. */
+  async setIapEntitlement(
+    owner: string,
+    input: {
+      productId: string;
+      expiresAt: string;
+      originalTransactionId: string;
+      environment: string;
+      monthlyRequests: number;
+      monthlyTokens: number;
+    },
+  ): Promise<void> {
+    await this.db.query(
+      "UPDATE accounts SET plan='paid', expires_at=$2, iap_original_transaction_id=$3, iap_product_id=$4, iap_environment=$5 WHERE owner=$1",
+      [
+        owner,
+        input.expiresAt,
+        input.originalTransactionId,
+        input.productId,
+        input.environment,
+      ],
+    );
+    await this.setQuota(
+      owner,
+      "paid",
+      input.monthlyRequests,
+      input.monthlyTokens,
+      new Date(input.expiresAt),
+    );
+    await this.recordBillingEvent(owner, "appstore.subscription", input);
+  }
+
   /** 记录计费事件（支付回调审计） */
   async recordBillingEvent(owner: string, kind: string, payload: unknown): Promise<void> {
     await this.db.query(
@@ -341,5 +456,10 @@ export async function createStore(
   await database.query(
     "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS expires_at timestamptz",
   );
+  await database.query(
+    "ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_original_transaction_id text",
+  );
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_product_id text");
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_environment text");
   return new Store(database);
 }
