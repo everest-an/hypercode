@@ -24,6 +24,8 @@ const AGENT_LABELS: Record<string, string> = {
   "OpenCode-Builder": "OpenCode Build",
   plan: "OpenCode Plan",
   sisyphus: "Sisyphus Ultraworker",
+  // oh-my-openagent registers its agents under their display names.
+  "Sisyphus - ultraworker": "Sisyphus Ultraworker",
 }
 
 function agentLabel(name: string) {

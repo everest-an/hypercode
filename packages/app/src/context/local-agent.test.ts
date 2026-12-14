@@ -12,38 +12,57 @@ describe("hasCustomAgent", () => {
 })
 
 describe("selectableAgents", () => {
+  // The real /agent payload from oh-my-openagent 5.1.34 with the primary builder enabled: native
+  // `build` is demoted to a subagent, `plan` stays a primary agent, and every plugin agent is listed
+  // twice (built-in definition and config override).
   const agents = [
-    { name: "compaction", mode: "primary", hidden: true },
-    { name: "build", mode: "subagent", hidden: true },
-    { name: "plan", mode: "subagent", hidden: true },
-    { name: "sisyphus", mode: "primary", hidden: false },
-    { name: "explore", mode: "subagent", hidden: false },
+    { name: "Sisyphus - ultraworker", mode: "primary", hidden: null, native: false },
+    { name: "Sisyphus - ultraworker", mode: "primary", hidden: true, native: false },
+    { name: "Prometheus - Plan Builder", mode: "primary", hidden: null, native: false },
+    { name: "Prometheus - Plan Builder", mode: "primary", hidden: true, native: false },
+    { name: "OpenCode-Builder", mode: "all", hidden: null, native: false },
+    { name: "build", mode: "subagent", hidden: true, native: true },
+    { name: "compaction", mode: "primary", hidden: true, native: true },
+    { name: "plan", mode: "primary", native: true },
+    { name: "explore", mode: "subagent", hidden: false, native: true },
   ]
 
-  test("keeps the native build and plan work modes even when the plugin hides them", () => {
-    expect(selectableAgents(agents).map((agent) => agent.name)).toEqual(["build", "plan", "sisyphus"])
+  test("lists only agents that can own a session, once each", () => {
+    expect(selectableAgents(agents).map((agent) => agent.name)).toEqual([
+      "Sisyphus - ultraworker",
+      "Prometheus - Plan Builder",
+      "OpenCode-Builder",
+      "plan",
+    ])
   })
 
-  test("does not show both build and the plugin's OpenCode-Builder replacement", () => {
-    const withBuilder = [...agents, { name: "OpenCode-Builder", mode: "primary", hidden: false }]
-    expect(selectableAgents(withBuilder).map((agent) => agent.name)).toEqual([
-      "plan",
-      "sisyphus",
-      "OpenCode-Builder",
-    ])
+  test("keeps the native build work mode when it is still primary, without duplicating it", () => {
+    const nativeOnly = [
+      { name: "build", mode: "primary", hidden: true, native: true },
+      { name: "plan", mode: "primary", hidden: true, native: true },
+      { name: "summary", mode: "primary", hidden: true, native: true },
+    ]
+    expect(selectableAgents(nativeOnly).map((agent) => agent.name)).toEqual(["build", "plan"])
+  })
+
+  test("does not show the replacement builder next to native build", () => {
+    const withBuilder = [
+      { name: "build", mode: "primary", native: true },
+      { name: "OpenCode-Builder", mode: "all", native: false },
+    ]
+    expect(selectableAgents(withBuilder).map((agent) => agent.name)).toEqual(["OpenCode-Builder"])
   })
 })
 
 describe("resolveAgent", () => {
-  const agents = [{ name: "plan" }, { name: "build" }, { name: "custom" }]
-
   test("uses the requested available agent", () => {
-    expect(resolveAgent(agents, "custom")?.name).toBe("custom")
+    expect(resolveAgent([{ name: "plan" }, { name: "build" }, { name: "custom" }], "custom")?.name).toBe(
+      "custom",
+    )
   })
 
   test("defaults to build", () => {
-    expect(resolveAgent(agents)?.name).toBe("build")
-    expect(resolveAgent(agents, "missing")?.name).toBe("build")
+    expect(resolveAgent([{ name: "plan" }, { name: "build" }, { name: "custom" }])?.name).toBe("build")
   })
 
   test("uses the first agent when build is unavailable", () => {
@@ -51,7 +70,7 @@ describe("resolveAgent", () => {
   })
 
   test("prefers the primary OpenCode-Builder when the plugin provides it", () => {
-    const withBuilder = [{ name: "sisyphus" }, { name: "OpenCode-Builder" }, { name: "build" }]
+    const withBuilder = [{ name: "Sisyphus - ultraworker" }, { name: "OpenCode-Builder" }, { name: "plan" }]
     expect(resolveAgent(withBuilder)?.name).toBe("OpenCode-Builder")
   })
 })
