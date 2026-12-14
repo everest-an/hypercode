@@ -119,7 +119,14 @@ export function VaultPage(props: ParentProps<{ vaultRoot: string }>) {
               </Show>
             }
           >
-            <VaultGraph vaultRoot={props.vaultRoot} config={config} selected={selected} onSelect={selectNote} />
+            <Show
+              when={initialized() === false}
+              fallback={
+                <VaultGraph vaultRoot={props.vaultRoot} config={config} selected={selected} onSelect={selectNote} />
+              }
+            >
+              <VaultEmptyState vaultRoot={props.vaultRoot} file={file} />
+            </Show>
           </Show>
         </main>
       </div>

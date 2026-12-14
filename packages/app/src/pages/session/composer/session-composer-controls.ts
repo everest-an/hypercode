@@ -21,6 +21,8 @@ import { pathKey } from "@/utils/path-key"
 // agent bundled with oh-my-openagent that plans, delegates, and reviews. Other native agents keep their names.
 const AGENT_LABELS: Record<string, string> = {
   build: "OpenCode Build",
+  "OpenCode-Builder": "OpenCode Build",
+  plan: "OpenCode Plan",
   sisyphus: "Sisyphus Ultraworker",
 }
 

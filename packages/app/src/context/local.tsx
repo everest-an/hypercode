@@ -8,7 +8,7 @@ import { useSettings } from "@/context/settings"
 import { useProviders } from "@/hooks/use-providers"
 import { resolveDefaultModel } from "@/hooks/provider-catalog"
 import { Persist, persisted } from "@/utils/persist"
-import { hasCustomAgent, resolveAgent } from "./local-agent"
+import { hasCustomAgent, resolveAgent, selectableAgents } from "./local-agent"
 import { cycleModelVariant, getConfiguredAgentVariant, resolveModelVariant } from "./model-variant"
 import { useSDK } from "./sdk"
 import { useSync } from "./sync"
@@ -68,9 +68,20 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
     const settings = useSettings()
 
     const id = createMemo(() => params.id || undefined)
-    const list = createMemo(() => sync().data.agent.filter((item) => item.mode !== "subagent" && !item.hidden))
-    const agentsVisible = createMemo(() => settings.visibility.customAgents() || hasCustomAgent(list()))
+    const list = createMemo(() => selectableAgents(sync().data.agent))
+    const agentsVisible = createMemo(
+      () =>
+        settings.visibility.customAgents() ||
+        hasCustomAgent(list()) ||
+        list().some((item) => item.name === "build" || item.name === "OpenCode-Builder" || item.name === "plan"),
+    )
     const connected = createMemo(() => new Set(providers.connected().map((item) => item.id)))
+    // New sessions default to the direct builder, not to the orchestration agent. Sisyphus is still
+    // selectable for long tasks, and a session that already saved an agent keeps that choice.
+    const preferredAgent = (items: ReturnType<typeof list>) =>
+      items.find((item) => item.name === "OpenCode-Builder")?.name ??
+      items.find((item) => item.name === "build")?.name ??
+      items[0]?.name
 
     const [saved, setSaved, , savedReady] = persisted(
       {
@@ -93,7 +104,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         variant?: string | null
       }
     }>({
-      current: list()[0]?.name,
+      current: preferredAgent(list()),
       draft: undefined,
       last: undefined,
     })
@@ -122,7 +133,7 @@ export const { use: useLocal, provider: LocalProvider } = createSimpleContext({
         return
       }
       if (items.some((item) => item.name === store.current)) return
-      setStore("current", items[0]?.name)
+      setStore("current", preferredAgent(items))
     })
 
     const scope = createMemo<State | undefined>(() => {

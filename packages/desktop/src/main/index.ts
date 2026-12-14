@@ -14,6 +14,7 @@ import contextMenu from "electron-context-menu"
 import type { ServerReadyData } from "../preload/types"
 import { checkAppExists, resolveAppPath } from "./apps"
 import { resolveBundledPluginSource, seedBundledPlugin } from "./bundled-plugin"
+import { ensureWorkModes } from "./work-modes"
 import { installBundledSkills } from "./bundled-skills"
 import { maintainDatabase } from "./maintenance"
 import { cacheDir, configDir } from "./engine-paths"
@@ -455,6 +456,15 @@ const main = Effect.gen(function* () {
     Effect.catch((error) =>
       Effect.sync(() => {
         logger.warn("failed to seed bundled plugin", error)
+      }),
+    ),
+  )
+  // OMA's own config defaults Sisyphus as the primary agent. Add the primary builder/plan modes once,
+  // without replacing the user's model choices, so the session picker can offer both work modes.
+  yield* Effect.promise(() => ensureWorkModes({ log: logger })).pipe(
+    Effect.catch((error) =>
+      Effect.sync(() => {
+        logger.warn("failed to ensure OpenCode work modes", error)
       }),
     ),
   )

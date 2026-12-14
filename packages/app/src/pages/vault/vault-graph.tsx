@@ -23,6 +23,7 @@ export function VaultGraph(props: {
   let disposed = false
   const [loading, setLoading] = createSignal(true)
   const [count, setCount] = createSignal(0)
+  const [error, setError] = createSignal("")
 
   const listMarkdownFiles = async (dir: string, depth = 0): Promise<string[]> => {
     if (depth > 12) return []
@@ -80,30 +81,37 @@ export function VaultGraph(props: {
   const cache = new Map<string, string>()
 
   const rebuild = async (changed?: string) => {
-    // The incremental path needs a warm cache and a single known file. Everything else — first paint, a
-    // delete, a rename — falls through to the full scan, which is also what (re)populates the cache.
-    if (changed && cache.size > 0) {
-      const data = await sdk()
-        .client.file.read({ path: changed })
-        .then((x: any) => x.data)
-        .catch(() => undefined)
-      if (disposed) return
-      if (data?.type === "text" && typeof data.content === "string") {
-        cache.set(changed, data.content)
-        render([...cache].map(([path, content]) => ({ path, content })))
-        return
+    try {
+      // The incremental path needs a warm cache and a single known file. Everything else — first paint, a
+      // delete, a rename — falls through to the full scan, which is also what (re)populates the cache.
+      if (changed && cache.size > 0) {
+        const data = await sdk()
+          .client.file.read({ path: changed })
+          .then((x: any) => x.data)
+          .catch(() => undefined)
+        if (disposed) return
+        if (data?.type === "text" && typeof data.content === "string") {
+          cache.set(changed, data.content)
+          render([...cache].map(([path, content]) => ({ path, content })))
+          return
+        }
+        // Unreadable usually means deleted or renamed; a full scan is the cheapest way to stay correct.
       }
-      // Unreadable usually means deleted or renamed; a full scan is the cheapest way to stay correct.
-    }
 
-    setLoading(true)
-    const paths = await listMarkdownFiles("")
-    const files = await readAll(paths)
-    if (disposed) return
-    cache.clear()
-    for (const entry of files) cache.set(entry.path, entry.content)
-    render(files)
-    setLoading(false)
+      setLoading(true)
+      setError("")
+      const paths = await listMarkdownFiles("")
+      const files = await readAll(paths)
+      if (disposed) return
+      cache.clear()
+      for (const entry of files) cache.set(entry.path, entry.content)
+      render(files)
+      setLoading(false)
+    } catch (e) {
+      if (disposed) return
+      setError(e instanceof Error ? e.message : String(e))
+      setLoading(false)
+    }
   }
 
   const render = (files: { path: string; content: string }[]) => {
@@ -131,12 +139,26 @@ export function VaultGraph(props: {
   }
 
   onMount(() => {
-    graph = new ForceGraph(container)
+    try {
+      graph = new ForceGraph(container)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+      setLoading(false)
+      return
+    }
     graph.backgroundColor("rgba(0,0,0,0)")
-    const resize = () => graph?.width(container.clientWidth).height(container.clientHeight)
+    const resize = () => {
+      if (!graph) return
+      // The graph is mounted while a view switch settles, so the container can still be 0x0 on the first
+      // frame. Fall back to the parent's box and let the ResizeObserver correct it afterwards.
+      const width = container.clientWidth || container.parentElement?.clientWidth || 0
+      const height = container.clientHeight || container.parentElement?.clientHeight || 0
+      if (width > 0 && height > 0) graph.width(width).height(height)
+    }
     const observer = new ResizeObserver(resize)
     observer.observe(container)
     resize()
+    requestAnimationFrame(resize)
     void rebuild()
 
     // Debounced auto-rebuild on markdown changes (agent writes, CLI writes).
@@ -172,11 +194,25 @@ export function VaultGraph(props: {
   })
 
   return (
-    <div class="relative size-full min-h-0">
-      <div ref={container} class="size-full" />
+    <div class="relative flex-1 min-h-[320px]">
+      <div ref={container} class="absolute inset-0" />
       <Show when={loading()}>
         <div class="absolute inset-0 flex items-center justify-center text-13-regular text-text-weak">
           Building graph…
+        </div>
+      </Show>
+      <Show when={!loading() && error()}>
+        <div class="absolute inset-0 flex items-center justify-center p-6 text-center text-13-regular text-text-weak">
+          Could not build the graph: {error()}
+        </div>
+      </Show>
+      <Show when={!loading() && !error() && count() === 0}>
+        <div class="absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
+          <span class="text-13-medium text-text-strong">No notes in this vault yet</span>
+          <span class="max-w-[360px] text-13-regular text-text-weak">
+            Add a Markdown note, or initialize the vault from the Preview tab. The graph only shows .md notes
+            and their wiki links.
+          </span>
         </div>
       </Show>
       <div class="absolute bottom-2 right-3 text-[11px] text-text-weak">{count()} notes</div>
