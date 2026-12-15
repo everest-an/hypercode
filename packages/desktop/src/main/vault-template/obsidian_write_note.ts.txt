@@ -36,7 +36,11 @@ It enforces the vault's permission model:
 - Output is plain Markdown on disk, fully compatible with Obsidian.
 
 Write atomic, evergreen notes. Prefer linking to related notes with [[wiki links]] so the vault
-forms a connected graph. Include a short opening paragraph stating what the note is about.`,
+forms a connected graph. Include a short opening paragraph stating what the note is about.
+
+When the note comes from an external source (a link, PDF or file), pass source and date so the
+note's YAML frontmatter records where it came from. Answers saved back into the vault can use
+source "vault-task".`,
   args: {
     title: tool.schema.string().describe("Note title. Used as the filename (title.md) and should match the H1"),
     content: tool.schema
@@ -52,6 +56,18 @@ forms a connected graph. Include a short opening paragraph stating what the note
       .boolean()
       .default(false)
       .describe("Set true to replace an existing note with the same title. Defaults to false (refuse to clobber)"),
+    source: tool.schema
+      .string()
+      .optional()
+      .describe("Optional origin of the note: a URL, a file path, or a short label such as vault-task"),
+    date: tool.schema
+      .string()
+      .optional()
+      .describe("Optional YYYY-MM-DD date recorded in the note's frontmatter; defaults to today"),
+    tags: tool.schema
+      .array(tool.schema.string())
+      .optional()
+      .describe("Optional tags recorded in the note's frontmatter"),
   },
   async execute(args, ctx) {
     const title = sanitizeTitle(args.title)
@@ -63,7 +79,14 @@ forms a connected graph. Include a short opening paragraph stating what the note
       return `A note named "${title}" already exists at ${relative(ctx.directory, target)}. Pass overwrite: true to replace it, or choose a different title.`
     }
 
-    const body = `# ${title}\n\n${args.content.trim()}\n`
+    const now = new Date()
+    const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+    const meta = ["---", `date: ${args.date?.trim() || stamp}`]
+    if (args.source?.trim()) meta.push(`source: ${JSON.stringify(args.source.trim())}`)
+    const tags = args.tags?.map((tag) => tag.trim()).filter(Boolean) ?? []
+    if (tags.length > 0) meta.push(`tags: [${tags.map((tag) => JSON.stringify(tag)).join(", ")}]`)
+    meta.push("---")
+    const body = `${args.source || args.tags?.length || args.date ? `${meta.join("\n")}\n\n` : ""}# ${title}\n\n${args.content.trim()}\n`
     mkdirSync(dirname(target), { recursive: true })
     writeFileSync(target, body, "utf8")
 

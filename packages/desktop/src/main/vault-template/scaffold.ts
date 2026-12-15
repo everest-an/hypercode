@@ -9,12 +9,14 @@ import vaultGuard from "./vault-guard.ts.txt?raw"
 import todoColonization from "./todo-colonization.md.txt?raw"
 import welcome from "./welcome.md.txt?raw"
 import plansReadme from "./plans-readme.md.txt?raw"
+import agentsGuide from "./agents.md.txt?raw"
 
 export const VAULT_TEMPLATE_FILES: ReadonlyArray<{ path: string; content: string }> = [
   { path: ".opencode/opencode.jsonc", content: opencodeJsonc },
   { path: ".opencode/vault.json", content: vaultJson },
   { path: ".opencode/tool/obsidian_write_note.ts", content: obsidianWriteNote },
   { path: ".opencode/plugin/vault-guard.ts", content: vaultGuard },
+  { path: "AGENTS.md", content: agentsGuide },
   { path: "TODO-Colonization.md", content: todoColonization },
   { path: "melting-asphalt/Welcome.md", content: welcome },
   { path: "sisyphus/plans/README.md", content: plansReadme },

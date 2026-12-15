@@ -27,6 +27,17 @@ export type VaultInitResult =
   | { ok: true; created: string[]; skipped: string[] }
   | { ok: false; error: string }
 
+export type VaultSaveNoteInput = {
+  root: string
+  title: string
+  content: string
+  source?: string
+  tags?: string[]
+  date?: string
+}
+
+export type VaultSaveNoteResult = { ok: true; path: string } | { ok: false; error: string }
+
 export type FatalRendererErrorLog = {
   error: string
   url: string
@@ -57,6 +68,12 @@ type PlatformBase = {
    * absent on web, where the vault page falls back to a read-only empty state.
    */
   vaultInit?(root: string): Promise<VaultInitResult>
+
+  /**
+   * Write an answer or source note into the vault's AI-writable directory with
+   * date/source frontmatter. Never clobbers an existing note. Desktop only.
+   */
+  vaultSaveNote?(input: VaultSaveNoteInput): Promise<VaultSaveNoteResult>
 
   /** Restart the app  */
   restart(): Promise<void>

@@ -233,6 +233,9 @@ const createPlatform = (windowState: DesktopWindowState): Platform => {
     async vaultInit(root: string) {
       return window.api.vaultInit(root)
     },
+    async vaultSaveNote(input) {
+      return window.api.vaultSaveNote(input)
+    },
 
     storage,
     draftStore: createDraftStore({

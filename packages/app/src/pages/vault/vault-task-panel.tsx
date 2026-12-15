@@ -6,6 +6,7 @@ import { ScrollView } from "@opencode-ai/ui/scroll-view"
 import { ButtonV2 } from "@opencode-ai/ui/v2/button-v2"
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@opencode-ai/ui/v2/dialog-v2"
 import { useDialog } from "@opencode-ai/ui/context/dialog"
+import { usePlatform } from "@/context/platform"
 import { useSDK } from "@/context/sdk"
 import { normalizeSessionInfo } from "@/utils/session"
 import { showToast } from "@/utils/toast"
@@ -56,12 +57,15 @@ export function VaultTaskPanel(props: {
 }) {
   const sdk = useSDK()
   const dialog = useDialog()
+  const platform = usePlatform()
   const navigate = useNavigate()
 
   const [expanded, setExpanded] = createSignal(false)
   const [input, setInput] = createSignal("")
   const [status, setStatus] = createSignal<PanelStatus>("idle")
   const [sessionID, setSessionID] = createSignal<string>()
+  const [submitted, setSubmitted] = createSignal("")
+  const [saving, setSaving] = createSignal(false)
   const [lines, setLines] = createSignal<LogLine[]>([])
   /** Agent the live session actually runs as — undefined once we fell back to the server default. */
   const [activeAgent, setActiveAgent] = createSignal<string | undefined>(props.agent)
@@ -130,6 +134,7 @@ export function VaultTaskPanel(props: {
       setExpanded(true)
       setStatus("starting")
       setActiveAgent(props.agent)
+      setSubmitted(task)
       setLines([{ id: "start", kind: "info", label: `▶ ${props.agent}: ${task}` }])
     })
     blockedShownFor = ""
@@ -170,6 +175,50 @@ export function VaultTaskPanel(props: {
     }
   }
 
+  const answer = createMemo(() =>
+    lines()
+      .filter((line) => line.kind === "text")
+      .map((line) => line.label.trim())
+      .filter(Boolean)
+      .join("\n\n"),
+  )
+
+  const saveAnswer = async () => {
+    const content = answer()
+    if (!content || saving()) return
+    if (!platform.vaultSaveNote) {
+      showToast({ variant: "error", title: "Save not available", description: "Open this vault in the desktop app." })
+      return
+    }
+    setSaving(true)
+    try {
+      const title = submitted() || (props.selected() ?? "").replace(/\.md$/i, "") || "Vault answer"
+      const result = await platform.vaultSaveNote({
+        root: props.vaultRoot,
+        title,
+        content,
+        source: "vault-task",
+        tags: ["vault-task"],
+      })
+      if (!result.ok) {
+        showToast({ variant: "error", title: "Could not save note", description: result.error })
+        return
+      }
+      showToast({ variant: "success", title: "Saved to vault", description: result.path })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const ingestSource = () => {
+    const source = input().trim()
+    if (!source) return
+    setInput("")
+    void run(
+      `Create one vault note from this source: ${source}\n\nRead or fetch the source if needed. Write the note with the obsidian_write_note tool into folder "sources" (never Edit/Write). Put a short summary and the key facts in the body, add [[wiki links]] to related notes you find in melting-asphalt/, and record where it came from. Pass source: ${JSON.stringify(source)} and today's date to the tool when it supports them; otherwise start the body with "Source: ${source}" and a date line.`,
+    )
+  }
+
   const enhanceCurrent = () => {
     const note = props.selected()
     if (!note) {
@@ -207,7 +256,7 @@ export function VaultTaskPanel(props: {
         <span class="text-[11px] text-text-weak">{statusLabel()}</span>
         <input
           class="min-w-0 flex-1 rounded border border-border-weak-base bg-background-weak-base px-2 py-1 text-13-regular text-text-base outline-none placeholder:text-text-weak"
-          placeholder={`Ask ${props.agent} to work on this vault…`}
+          placeholder={`Ask ${props.agent} to work on this vault, or paste a link/file to ingest…`}
           value={input()}
           onInput={(event) => setInput(event.currentTarget.value)}
           onKeyDown={(event) => {
@@ -217,9 +266,17 @@ export function VaultTaskPanel(props: {
             }
           }}
         />
+        <ButtonV2 size="small" variant="ghost" disabled={status() !== "idle" || !input().trim()} onClick={ingestSource}>
+          Ingest
+        </ButtonV2>
         <ButtonV2 size="small" variant="ghost" disabled={status() !== "idle"} onClick={enhanceCurrent}>
           Enhance current note
         </ButtonV2>
+        <Show when={status() === "idle" && answer() && platform.vaultSaveNote}>
+          <ButtonV2 size="small" variant="ghost" disabled={saving()} onClick={() => void saveAnswer()}>
+            {saving() ? "Saving…" : "Save answer as note"}
+          </ButtonV2>
+        </Show>
         <Show when={sessionID()}>
           <ButtonV2 size="small" variant="ghost" onClick={openFullSession}>
             Full session view

@@ -162,6 +162,14 @@ export type ElectronAPI = {
   vaultInit: (
     root: string,
   ) => Promise<{ ok: true; created: string[]; skipped: string[] } | { ok: false; error: string }>
+  vaultSaveNote: (input: {
+    root: string
+    title: string
+    content: string
+    source?: string
+    tags?: string[]
+    date?: string
+  }) => Promise<{ ok: true; path: string } | { ok: false; error: string }>
   readClipboardImage: () => Promise<{ buffer: ArrayBuffer; width: number; height: number } | null>
   getWindowFocused: () => Promise<boolean>
   getWindowFullscreen: () => Promise<boolean>

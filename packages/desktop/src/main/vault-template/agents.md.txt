@@ -1,0 +1,23 @@
+# Vault agent guide
+
+This directory is a HyperCode vault: plain Markdown notes that are also an Obsidian vault.
+Agents share it with the human, so follow these conventions.
+
+## Reading first
+
+- For questions about this vault or the project it tracks, read `TODO-Colonization.md` and search
+  `melting-asphalt/` (grep/find and follow `[[wiki links]]`) before answering. Reuse what is already
+  written instead of asking the human to explain it again.
+
+## Writing
+
+- Never edit `TODO-Colonization.md` or `sisyphus/plans/**`; they are protected for the human.
+- Write AI notes only with the `obsidian_write_note` tool, which writes inside `melting-asphalt/`.
+  Do not use Edit/Write for vault notes.
+- When a note comes from a link, PDF, voice note or file, record where it came from: pass `source`
+  (URL or path) and today's `date` to `obsidian_write_note`, or start the body with `Source:` and a
+  date line. Organize imported material in the `sources` folder.
+- When a task produces a reusable answer or decision, save it back as a note (source `vault-task`)
+  so the next session starts from it.
+- Keep each note about one idea, write a short opening summary, and connect it with `[[wiki links]]`
+  to related notes so the graph stays useful.

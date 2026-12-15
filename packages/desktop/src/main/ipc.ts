@@ -35,6 +35,7 @@ import type { SetupProgress } from "./setup-progress"
 import { createDesktopDraftStore } from "./draft-store"
 import { nativeT } from "./native-translations"
 import { scaffoldVault } from "./vault-template/scaffold"
+import { saveVaultNote, type SaveVaultNoteInput } from "./vault-note"
 
 const pickerFilters = (ext?: string[]) => {
   if (!ext || ext.length === 0) return undefined
@@ -306,6 +307,10 @@ export function registerIpcHandlers(deps: Deps) {
     } catch (error) {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) }
     }
+  })
+
+  ipcMain.handle("vault-save-note", (_event: IpcMainInvokeEvent, input: SaveVaultNoteInput) => {
+    return saveVaultNote(input)
   })
 
   ipcMain.handle("read-clipboard-image", () => {
