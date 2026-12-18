@@ -3,6 +3,9 @@ name: build-mas
 run-name: "build-mas ${{ inputs.version || 'snapshot' }}"
 
 on:
+  push:
+    branches:
+      - mas/fix-1.0
   workflow_dispatch:
     inputs:
       version:
@@ -83,7 +86,7 @@ jobs:
           CSC_INSTALLER_LINK: ${{ secrets.MAS_INSTALLER_P12_BASE64 }}
           CSC_INSTALLER_KEY_PASSWORD: ${{ secrets.MAS_CERT_PASSWORD }}
           OPENCODE_CHANNEL: prod
-          HYPERCODE_VERSION: ${{ inputs.version }}
+          HYPERCODE_VERSION: ${{ inputs.version || '0.1.35' }}
         run: bun run package:mas -- --publish never
 
       # Every nested helper must carry the same distribution Team ID and inherit the parent sandbox.
@@ -127,7 +130,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload to App Store Connect
-        if: inputs.upload == true
+        if: inputs.upload == true || github.event_name == 'push'
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
