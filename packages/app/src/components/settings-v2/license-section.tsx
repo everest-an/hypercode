@@ -118,9 +118,11 @@ export const SettingsLicenseV2: Component = () => {
         <SettingsListV2>
           <SettingsRowV2 title={licenseTitle()} description={licenseDetail()}>
             <div class="flex flex-wrap items-center justify-end gap-2">
-              <ButtonV2 size="small" variant="neutral" onClick={() => platform.openExternal(LICENSE_PURCHASE_URL)}>
-                {language.t("settings.license.manage")}
-              </ButtonV2>
+              <Show when={!platform.mas}>
+                <ButtonV2 size="small" variant="neutral" onClick={() => platform.openExternal(LICENSE_PURCHASE_URL)}>
+                  {language.t("settings.license.manage")}
+                </ButtonV2>
+              </Show>
               <Show when={licenseStatus()?.hasKey}>
                 <ButtonV2 size="small" variant="ghost-muted" onClick={() => void clearLicense()}>
                   {language.t("settings.license.remove")}
@@ -178,25 +180,11 @@ export const SettingsLicenseV2: Component = () => {
                   {gatewayBusy() ? language.t("settings.gateway.connecting") : language.t("settings.gateway.connect")}
                 </ButtonV2>
 
-                <ButtonV2 size="small" variant="neutral" onClick={() => platform.openExternal(LICENSE_PURCHASE_URL)}>
-                  {language.t("settings.gateway.topUp")}
-                </ButtonV2>
-
-                  {/* App Store builds may not link out to a checkout (3.1.1); this row only signs in. */}
-  <Show when={!platform.mas}>
-  <ButtonV2
-                    size="small"
-                    variant="neutral"
-                    disabled={topUpState() === "waiting"}
-                    onClick={() => startTopUp()}
-                  >
-                    {topUpState() === "waiting"
-                      ? language.t("settings.gateway.topUpWaiting")
-                      : topUpState() === "done"
-                        ? language.t("settings.gateway.topUpDone")
-                        : language.t("settings.gateway.topUp")}
+                <Show when={!platform.mas}>
+                  <ButtonV2 size="small" variant="neutral" onClick={() => platform.openExternal(LICENSE_PURCHASE_URL)}>
+                    {language.t("settings.gateway.topUp")}
                   </ButtonV2>
-  </Show>
+                </Show>
 
               </div>
             </SettingsRowV2>

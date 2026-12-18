@@ -157,11 +157,11 @@ const getBase = (appId: string): Configuration => ({
     // Uses its own entitlements (sandbox + network + user-selected files) — the dmg
     // entitlements allow disable-library-validation etc. which MAS rejects.
     entitlements: "resources/entitlements.mas.plist",
-    entitlementsInherit: "resources/entitlements.mas.plist",
+    entitlementsInherit: "resources/entitlements.mas.inherit.plist",
+    provisioningProfile: process.env.MAS_PROVISIONING_PROFILE,
     hardenedRuntime: false,
+    target: ["mas"],
     category: "public.app-category.developer-tools",
-    // MAS requires "production" provisioning profile via Xcode/Transporter; electron-builder
-    // only needs the cert + entitlements here.
   },
   protocols: {
     name: "HyperCode",
