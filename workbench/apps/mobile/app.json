@@ -11,7 +11,7 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "ai.awareliquid.hypercode",
-      "buildNumber": "38",
+      "buildNumber": "39",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
         "NSLocalNetworkUsageDescription": "HyperCode connects to your computer on the same network to open your workspace.",
@@ -45,7 +45,9 @@
         {
           "microphonePermission": "Allow HyperCode to use the microphone for voice input.",
           "speechRecognitionPermission": "Allow HyperCode to turn your speech into text.",
-          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
         }
       ],
       [

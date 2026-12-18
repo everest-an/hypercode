@@ -1271,6 +1271,7 @@ function AccountCard() {
   const [refreshing, setRefreshing] = useState(false);
   const [proPrice, setProPrice] = useState("");
   const [iapBusy, setIapBusy] = useState(false);
+  const [iapChecking, setIapChecking] = useState(Platform.OS === "ios");
   const [iapError, setIapError] = useState("");
   const [iapNotice, setIapNotice] = useState("");
   const load = useCallback(async () => {
@@ -1286,12 +1287,17 @@ function AccountCard() {
   }, [api]);
   const loadProduct = useCallback(async () => {
     if (Platform.OS !== "ios") return;
+    setIapChecking(true);
+    setIapError("");
     try {
       const product = await loadProProduct();
       setProPrice(product?.displayPrice ?? "");
-      if (!product) setIapError("Subscription is not available yet. Tap to retry.");
+      if (!product) setIapError("Couldn’t load the subscription from the App Store. Tap to retry.");
     } catch (e) {
+      setProPrice("");
       setIapError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setIapChecking(false);
     }
   }, []);
   const subscribe = async () => {
@@ -1336,6 +1342,7 @@ function AccountCard() {
     const listener = AppState.addEventListener("change", (state) => {
       if (state !== "active") return;
       if (Platform.OS === "ios") {
+        if (!proPrice) void loadProduct();
         void restorePro(api)
           .catch(() => {})
           .finally(() => void load());
@@ -1344,7 +1351,7 @@ function AccountCard() {
       }
     });
     return () => listener.remove();
-  }, [api, load]);
+  }, [api, load, loadProduct, proPrice]);
   const pct =
     account && account.limits.requests > 0
       ? Math.min(100, Math.round((account.used.requests / account.limits.requests) * 100))
@@ -1389,25 +1396,27 @@ function AccountCard() {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Subscribe to HyperCode Pro"
-                    disabled={iapBusy || !proPrice}
+                    disabled={iapBusy || iapChecking || !proPrice}
                     onPress={() => void subscribe()}
                     style={{
                       backgroundColor: colors.blue,
                       borderRadius: 14,
                       paddingVertical: 12,
                       alignItems: "center",
-                      opacity: iapBusy || !proPrice ? 0.6 : 1,
+                      opacity: iapBusy || iapChecking || !proPrice ? 0.6 : 1,
                     }}
                   >
                     <Text style={{ color: colors.text, fontWeight: "700" }}>
                       {iapBusy
                         ? "Opening the App Store…"
-                        : proPrice
-                          ? `Subscribe · ${proPrice}/month`
-                          : "Subscription unavailable"}
+                        : iapChecking
+                          ? "Checking App Store…"
+                          : proPrice
+                            ? `Subscribe · ${proPrice}/month`
+                            : "Subscription unavailable"}
                     </Text>
                   </Pressable>
-                  {!proPrice ? (
+                  {!proPrice && !iapChecking ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Retry loading the subscription"

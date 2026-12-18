@@ -26,14 +26,26 @@ export async function loadProProduct(): Promise<
   { displayPrice?: string } | undefined
 > {
   if (Platform.OS !== "ios") return undefined;
-  await initIap();
-  const products = await fetchProducts({ skus: [IAP_PRODUCT_ID], type: "subs" });
-  const list = (products ?? []) as Array<{
-    productId?: string;
-    id?: string;
-    displayPrice?: string;
-  }>;
-  return list.find((item) => (item.productId ?? item.id) === IAP_PRODUCT_ID);
+  try {
+    await initIap();
+    const read = async () => {
+      const products = await fetchProducts({ skus: [IAP_PRODUCT_ID], type: "subs" });
+      const list = (products ?? []) as Array<{
+        productId?: string;
+        id?: string;
+        displayPrice?: string;
+      }>;
+      return list.find((item) => (item.productId ?? item.id) === IAP_PRODUCT_ID);
+    };
+    // StoreKit occasionally answers the first query before the App Store
+    // connection is ready (especially right after launch); retry once before
+    // telling the user the subscription is unavailable.
+    return (await read()) ?? (await new Promise((r) => setTimeout(r, 800)).then(read));
+  } catch (error) {
+    // A failed connection must not stay cached as if StoreKit were ready.
+    initialized = false;
+    throw error;
+  }
 }
 
 /** react-native-iap exposes the StoreKit 2 signed transaction as purchaseToken on iOS. */
