@@ -1,9 +1,8 @@
-## What's new in 0.1.34
+## What's new in 0.1.35
 
-- **Save answers back to the vault.** When a vault task finishes, **Save answer as note** writes the answer into `melting-asphalt/` with a date and `source: vault-task` frontmatter, so the next session starts from it instead of from zero.
-- **Ingest links and files.** Paste a URL or local file path in the vault task bar and press **Ingest**: the agent turns it into a source note under `melting-asphalt/sources/`, with the origin and date recorded and `[[wiki links]]` to related notes.
-- **Vault-aware agents.** New vaults ship an `AGENTS.md` guide telling agents to read `TODO-Colonization.md` and search existing notes before answering, and the `obsidian_write_note` tool now records `source`, `date` and `tags` in YAML frontmatter.
-- Includes the 0.1.33 fixes: **Build** is the default mode, all primary modes are listed (Build, Plan, Sisyphus Ultraworker, Prometheus, Atlas, office), labels no longer carry the OpenCode prefix, and the vault Graph view renders correctly with clear empty/error states.
+- **No more failed plugin dependency installs on every launch.** Packaged builds stamped a private engine version (`0.0.0-prod-…`) that does not exist on npm, so the engine tried to install `@opencode-ai/plugin` from the public registry on every startup and logged warnings each time. Official builds now skip that install, keeping `~/.config/hypercode` clean and startup logs quiet.
+- Keeps the 0.1.34 vault work: save task answers as notes, ingest links/files into `melting-asphalt/sources/`, and vault-aware `AGENTS.md`.
+- Keeps the 0.1.33 fixes: **Build** is the default work mode, all primary modes are listed (Build, Plan, Sisyphus Ultraworker, Prometheus, Atlas, office), labels no longer carry the OpenCode prefix, and the vault Graph view renders with clear empty/error states.
 
 ## Install
 
