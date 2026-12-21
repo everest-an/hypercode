@@ -1,6 +1,11 @@
 name: build-desktop-v2
 
 on:
+  push:
+    branches:
+      - desktop/hypercode-v2
+    paths:
+      - ".github/workflows/build-desktop-v2.yml"
   workflow_dispatch:
     inputs:
       version:
@@ -50,7 +55,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.0' }}
           OPENCODE_TARGET: darwin-arm64
           NODE_OPTIONS: "--max-old-space-size=4096"
         run: bun run build
@@ -59,7 +64,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.0' }}
           OPENCODE_TARGET: darwin-arm64
           CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
@@ -87,7 +92,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.0' }}
           OPENCODE_TARGET: darwin-x64
           NODE_OPTIONS: "--max-old-space-size=4096"
         run: bun run build
@@ -96,7 +101,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.0' }}
           OPENCODE_TARGET: darwin-x64
           CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
