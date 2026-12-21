@@ -1,0 +1,141 @@
+name: build-desktop-v2
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version"
+        required: true
+        default: "0.2.0"
+
+permissions:
+  contents: read
+
+jobs:
+  build-mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build CLI (arm64)
+        working-directory: packages/cli
+        env:
+          OPENCODE_CHANNEL: prod
+          OPENCODE_TARGET: darwin-arm64
+        run: bun run build --single --skip-install
+
+      - name: Build CLI (x64)
+        working-directory: packages/cli
+        env:
+          OPENCODE_CHANNEL: prod
+          OPENCODE_TARGET: darwin-x64
+        run: |
+          bun run build --single --skip-install
+          rm -rf dist/cli-darwin-x64-baseline
+          cp -R dist/cli-darwin-x64 dist/cli-darwin-x64-baseline
+          node -e 'const fs=require("fs");const p="dist/cli-darwin-x64-baseline/package.json";const j=JSON.parse(fs.readFileSync(p,"utf8"));j.name="@opencode/cli-darwin-x64-baseline";fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")'
+
+      - name: Build desktop (arm64)
+        working-directory: packages/desktop
+        env:
+          OPENCODE_CHANNEL: prod
+          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_TARGET: darwin-arm64
+          NODE_OPTIONS: "--max-old-space-size=4096"
+        run: bun run build
+
+      - name: Package macOS arm64
+        working-directory: packages/desktop
+        env:
+          OPENCODE_CHANNEL: prod
+          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_TARGET: darwin-arm64
+          CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bunx electron-builder --mac dmg zip --arm64 --publish never --config electron-builder.config.ts
+
+      - name: Assert arm64 signed
+        working-directory: packages/desktop
+        run: |
+          set -e
+          APP=$(find dist -maxdepth 2 -name "*.app" -path "*mac-arm64*" | head -n 1)
+          echo "APP=$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl --assess --type execute --verbose "$APP" || true
+          xcrun stapler validate "$APP"
+          ls -l dist/hypercode-desktop-mac-arm64.*
+
+      - name: Clean dist for x64
+        working-directory: packages/desktop
+        run: rm -rf dist
+
+      - name: Build desktop (x64)
+        working-directory: packages/desktop
+        env:
+          OPENCODE_CHANNEL: prod
+          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_TARGET: darwin-x64
+          NODE_OPTIONS: "--max-old-space-size=4096"
+        run: bun run build
+
+      - name: Package macOS x64
+        working-directory: packages/desktop
+        env:
+          OPENCODE_CHANNEL: prod
+          OPENCODE_VERSION: ${{ inputs.version }}
+          OPENCODE_TARGET: darwin-x64
+          CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: bunx electron-builder --mac dmg zip --x64 --publish never --config electron-builder.config.ts
+
+      - name: Assert x64 signed
+        working-directory: packages/desktop
+        run: |
+          set -e
+          APP=$(find dist -maxdepth 2 -name "*.app" -path "*mac*" | grep -v arm64 | head -n 1)
+          echo "APP=$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl --assess --type execute --verbose "$APP" || true
+          xcrun stapler validate "$APP"
+          ls -l dist/hypercode-desktop-mac-x64.*
+
+      - name: Publish macOS assets to GitHub release
+        working-directory: packages/desktop
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          set -e
+          gh release upload v0.2.0-win \
+            dist/hypercode-desktop-mac-arm64.dmg \
+            dist/hypercode-desktop-mac-arm64.zip \
+            dist/hypercode-desktop-mac-x64.dmg \
+            dist/hypercode-desktop-mac-x64.zip \
+            --repo AwareLiquid/HyperCode --clobber
+        continue-on-error: true
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hypercode-desktop-macos-0.2.0
+          path: |
+            packages/desktop/dist/hypercode-desktop-mac-*.dmg
+            packages/desktop/dist/hypercode-desktop-mac-*.zip
+            packages/desktop/dist/latest-mac.yml
+          if-no-files-found: warn
