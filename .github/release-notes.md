@@ -1,8 +1,8 @@
-## What's new in 0.1.35
+## What's new in 0.1.36
 
-- **No more failed plugin dependency installs on every launch.** Packaged builds stamped a private engine version (`0.0.0-prod-…`) that does not exist on npm, so the engine tried to install `@opencode-ai/plugin` from the public registry on every startup and logged warnings each time. Official builds now skip that install, keeping `~/.config/hypercode` clean and startup logs quiet.
-- Keeps the 0.1.34 vault work: save task answers as notes, ingest links/files into `melting-asphalt/sources/`, and vault-aware `AGENTS.md`.
-- Keeps the 0.1.33 fixes: **Build** is the default work mode, all primary modes are listed (Build, Plan, Sisyphus Ultraworker, Prometheus, Atlas, office), labels no longer carry the OpenCode prefix, and the vault Graph view renders with clear empty/error states.
+- **Settings buttons no longer wrap vertically.** The license **Activate** button (and other settings buttons) could shrink until its Chinese label stacked one character per line on narrow rows; buttons now keep their label on one line and never shrink.
+- **License section moved up in Settings.** The License / HyperCode Pro / Connect panel now sits right after the General section, so trial status, activation and credit connection are visible without scrolling past appearance, sounds and updates.
+- Includes everything from 0.1.35 (quiet startup with no failed plugin dependency install) and 0.1.34 (vault notes / ingest).
 
 ## Install
 

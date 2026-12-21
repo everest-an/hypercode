@@ -145,6 +145,7 @@ export const SettingsLicenseV2: Component = () => {
                   disabled={licenseBusy()}
                 />
                 <ButtonV2
+                  class="shrink-0 whitespace-nowrap"
                   size="normal"
                   variant="contrast"
                   data-action="settings-license-activate"
@@ -169,6 +170,7 @@ export const SettingsLicenseV2: Component = () => {
             >
               <div class="flex w-full items-center justify-end gap-2 sm:w-auto">
                 <ButtonV2
+                  class="shrink-0 whitespace-nowrap"
                   size="normal"
                   variant="contrast"
                   data-action="settings-gateway-connect"

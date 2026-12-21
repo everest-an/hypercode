@@ -574,6 +574,8 @@ export const SettingsGeneralV2: Component<{
 
         <GeneralSection />
 
+        <SettingsLicenseV2 />
+
         <AppearanceSection controller={appearance} />
 
         <NotificationsSection />
@@ -583,8 +585,6 @@ export const SettingsGeneralV2: Component<{
         <Show when={desktop()}>
           <UpdatesSection />
         </Show>
-
-        <SettingsLicenseV2 />
 
         <DisplaySection />
 

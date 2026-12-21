@@ -7,9 +7,11 @@
 [data-component="button-v2"] {
   position: relative;
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   gap: 6px;
+  white-space: nowrap;
   border-radius: 6px;
   font-style: normal;
   font-weight: 530;
