@@ -21,3 +21,7 @@
   - 两者共用同一套纯 Node 光栅化器;`--verify` 校验 IHDR 尺寸、不透明比例、ICO 逐帧像素与"墨水覆盖率"(防全空白)
 - [ ] 官网 hypercode.html 使用
 - [ ] 安装器图标使用(Windows .ico / macOS .icns)
+
+## 品牌影片源工程
+
+- `brand-film-2026-12/`：HyperCode × Awareness 品牌影片（主片 60s / 预告 15s）源工程归档，含 `HyperCode_Source.zip`、解压后的 `HyperCode_Source/`（OTIO 时间线、1080p 分镜、48kHz 分轨音频、SRT、渲染脚本与 `SOURCES.md`）及 15 秒预告片原件 `HyperCode_Teaser_1280x720.mp4`。检查记录与 SHA-256 见该目录 `README.md`。

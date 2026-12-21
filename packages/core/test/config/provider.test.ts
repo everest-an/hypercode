@@ -416,7 +416,11 @@ describe("ConfigProviderPlugin.Plugin", () => {
 
       yield* addPlugin(entries)
 
-      expect((yield* models.available()).map((model) => model.id)).toEqual([Model.ID.make("chat")])
+      expect(
+        (yield* models.available())
+          .filter((model) => model.providerID === Provider.ID.make("custom"))
+          .map((model) => model.id),
+      ).toEqual([Model.ID.make("chat")])
       expect((yield* models.available(["image"])).map((model) => model.id)).toEqual([Model.ID.make("painter")])
       expect(yield* models.get(Provider.ID.make("custom"), Model.ID.make("painter"))).toBeUndefined()
     }),
@@ -451,7 +455,7 @@ describe("ConfigProviderPlugin.Plugin", () => {
 
       yield* addPlugin(entries)
 
-      expect(yield* models.available()).toEqual([])
+      expect((yield* models.available()).filter((model) => model.providerID === providerID)).toEqual([])
       expect((yield* models.available(["image"])).map((model) => model.id)).toEqual([retypedID])
       expect((yield* models.available(["decision"])).map((model) => [model.id, model.name])).toEqual([[keptID, "Kept"]])
     }),

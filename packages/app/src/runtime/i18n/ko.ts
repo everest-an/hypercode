@@ -489,7 +489,7 @@ export const dict = {
 
   "command.logs.export": "로그 내보내기",
 
-  "desktop.menu.app": "OpenCode",
+  "desktop.menu.app": "HyperCode",
   "desktop.menu.file": "파일",
   "desktop.menu.edit": "편집",
   "desktop.menu.view": "보기",

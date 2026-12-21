@@ -21,6 +21,7 @@ import { SettingsRow } from "@/settings/row"
 import { createShellOptions } from "./behavior"
 import { createOptimisticSetting, type ShellSettingsController } from "./controllers"
 import { InterfaceModeSetting } from "./interface-mode"
+import { HypercodeLicenseSettings } from "./hypercode-license"
 import "@/settings/settings.css"
 
 const AutoApprovePermissionsSetting: Component = () => {
@@ -254,6 +255,7 @@ export const SettingsGeneral: Component = () => {
       <h3 class="settings-section-title">{language.t("settings.general.section.general")}</h3>
       <SettingsList>
         <InterfaceModeSetting />
+        <HypercodeLicenseSettings />
         <SettingsRow
           title={language.t("settings.general.row.sharedSidePanel.title")}
           description={language.t("settings.general.row.sharedSidePanel.description")}

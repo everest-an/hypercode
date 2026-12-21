@@ -147,7 +147,7 @@ function globalConfigFile() {
   return candidates[0]
 }
 
-// HyperCode 的出厂默认:DeepSeek 供应商 + 一个真实存在的默认模型。
+// HyperCode 的出厂默认:Trust3 网关的 DeepSeek / Claude 供应商 + 一个真实存在的默认模型。
 //
 // 注意:这里绝不能写 apiKey(哪怕是空串)。provider.ts 只在 apiKey === undefined 时才会把 auth store
 // 里用户粘贴的 key 注入进来,写成 "" 会永久遮蔽它,导致界面里粘贴 key 永远不生效。
@@ -155,7 +155,7 @@ const DEFAULT_GLOBAL_CONFIG = {
   provider: {
     hypercode: {
       npm: "@ai-sdk/openai-compatible",
-      name: "HyperCode",
+      name: "Trust3 DeepSeek",
       options: {
         baseURL: "https://api.trust3.pro/v1",
       },
@@ -163,6 +163,63 @@ const DEFAULT_GLOBAL_CONFIG = {
         "deepseek-v4-pro": { name: "DeepSeek V4 Pro" },
         "deepseek-flash": { name: "DeepSeek V4.1 Flash" },
         "deepseek-v4-flash": { name: "DeepSeek V4.1 Flash (legacy id)" },
+      },
+    },
+    "trust3-claude": {
+      npm: "@ai-sdk/openai-compatible",
+      name: "Trust3 Claude",
+      options: {
+        baseURL: "https://api.trust3.pro/v1",
+      },
+      models: {
+        "claude-sonnet-5": {
+          name: "Claude Sonnet 5 (Trust3)",
+          tool_call: true,
+          attachment: true,
+          reasoning: true,
+          temperature: true,
+          limit: { context: 200000, output: 64000 },
+        },
+        "claude-opus-5": {
+          name: "Claude Opus 5 (Trust3)",
+          tool_call: true,
+          attachment: true,
+          reasoning: true,
+          temperature: true,
+          limit: { context: 200000, output: 64000 },
+        },
+        "claude-sonnet-5-5": {
+          name: "Claude Sonnet 5.5 (Trust3)",
+          tool_call: true,
+          attachment: true,
+          reasoning: true,
+          temperature: true,
+          limit: { context: 1000000, output: 128000 },
+        },
+        "claude-opus-5-5": {
+          name: "Claude Opus 5.5 (Trust3)",
+          tool_call: true,
+          attachment: true,
+          reasoning: true,
+          temperature: true,
+          limit: { context: 1000000, output: 128000 },
+        },
+        "claude-fable-5": {
+          name: "Claude Fable 5 (Trust3)",
+          tool_call: true,
+          attachment: true,
+          reasoning: true,
+          temperature: true,
+          limit: { context: 1000000, output: 128000 },
+        },
+        "claude-fable-5-1": {
+          name: "Claude Fable 5.1 (Trust3)",
+          tool_call: true,
+          attachment: true,
+          reasoning: true,
+          temperature: true,
+          limit: { context: 1000000, output: 128000 },
+        },
       },
     },
   },
@@ -317,11 +374,15 @@ const layer = Layer.effect(
       // an arbitrary entry off that list. Users saw it select an intent-classification model and answer every
       // message with a 400.
       //
-      // So treat "no provider and no model" as unconfigured regardless of which file exists. This is in
-      // memory only: rewriting a file the user or another component authored risks losing their comments and
-      // their intent, and the defaults are equally effective merged at load. It also repairs installs that
-      // are already in this state, which a create-if-missing check never can.
-      if (!result.provider && !result.model) result = mergeConfig(result, DEFAULT_GLOBAL_CONFIG as Info)
+      // Built-in providers (the Trust3 gateway channels) must exist even when the user or another component
+      // already wrote a config file. Add only the providers the user has not defined, merge defaults first so
+      // the user's model / provider / options always win, and never rewrite a file we did not author.
+      const defaults = DEFAULT_GLOBAL_CONFIG as Info
+      const missingProviders: NonNullable<Info["provider"]> = {}
+      for (const [id, provider] of Object.entries(defaults.provider ?? {})) {
+        if (!result.provider?.[id]) missingProviders[id] = provider
+      }
+      result = mergeConfig({ ...defaults, provider: missingProviders }, result)
 
       return result
     })

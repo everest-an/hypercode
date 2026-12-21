@@ -141,12 +141,75 @@ export const Plugin = define({
   }),
 })
 
+// HyperCode ships the Trust3 gateway as a built-in provider. The integration connection supplies the key, so these
+// definitions never carry apiKey. A user config for the same provider ID replaces the built-in definition entirely,
+// and the built-ins sit before user entries so user providers keep their order and precedence.
+const BUILTIN_PROVIDERS: ReadonlyArray<readonly [string, ConfigProvider.Info]> = [
+  [
+    "trust3",
+    new ConfigProvider.Info({
+      name: "Trust3 自动识别",
+      package: "@opencode/ai/providers/openai-compatible",
+      settings: { baseURL: "https://api.trust3.pro/v1" },
+    }),
+  ],
+  [
+    "hypercode",
+    new ConfigProvider.Info({
+      name: "Trust3 DeepSeek",
+      package: "@opencode/ai/providers/openai-compatible",
+      settings: { baseURL: "https://api.trust3.pro/v1" },
+      models: {
+        "deepseek-v4-pro": { name: "DeepSeek V4 Pro" },
+        "deepseek-flash": { name: "DeepSeek V4.1 Flash" },
+        "deepseek-v4-flash": { name: "DeepSeek V4.1 Flash (legacy id)" },
+      },
+    }),
+  ],
+  [
+    "trust3-claude",
+    new ConfigProvider.Info({
+      name: "Trust3 Claude",
+      package: "@opencode/ai/providers/openai-compatible",
+      settings: { baseURL: "https://api.trust3.pro/v1" },
+      models: {
+        "claude-sonnet-5": {
+          name: "Claude Sonnet 5 (Trust3)",
+          limit: { context: 200000, output: 64000 },
+        },
+        "claude-opus-5": {
+          name: "Claude Opus 5 (Trust3)",
+          limit: { context: 200000, output: 64000 },
+        },
+        "claude-sonnet-5-5": {
+          name: "Claude Sonnet 5.5 (Trust3)",
+          limit: { context: 1000000, output: 128000 },
+        },
+        "claude-opus-5-5": {
+          name: "Claude Opus 5.5 (Trust3)",
+          limit: { context: 1000000, output: 128000 },
+        },
+        "claude-fable-5": {
+          name: "Claude Fable 5 (Trust3)",
+          limit: { context: 1000000, output: 128000 },
+        },
+        "claude-fable-5-1": {
+          name: "Claude Fable 5.1 (Trust3)",
+          limit: { context: 1000000, output: 128000 },
+        },
+      },
+    }),
+  ],
+]
+
 // Integration documents are left out: their providers authenticate with the integration's connection, so they add no
 // integration or method, and the integration's own plugin applies them earlier in the provider chain (`integrate`).
 function configuredProviders(entries: readonly Entry[]) {
-  return entries
+  const configured = entries
     .filter((entry): entry is Document => entry.type === "document" && !(entry instanceof ConfigIntegration.Document))
     .flatMap((file) => Object.entries(file.info.providers ?? {}))
+  const ids = new Set(configured.map(([id]) => id))
+  return [...BUILTIN_PROVIDERS.filter(([id]) => !ids.has(id)), ...configured]
 }
 
 /**

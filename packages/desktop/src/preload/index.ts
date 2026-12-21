@@ -29,4 +29,13 @@ contextBridge.exposeInMainWorld("electron", {
   storageSnapshot: snapshot.then((snapshot) => snapshot.storage),
   plugins: snapshot.then((snapshot) => snapshot.plugins),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  license: {
+    getStatus: () => ipcRenderer.invoke("hypercode-license-status"),
+    activate: (key: string) => ipcRenderer.invoke("hypercode-license-activate", key),
+    clear: () => ipcRenderer.invoke("hypercode-license-clear"),
+  },
+  gateway: {
+    connect: () => ipcRenderer.invoke("hypercode-gateway-connect"),
+  },
+  openExternal: (url: string) => ipcRenderer.invoke("hypercode-open-external", url),
 })

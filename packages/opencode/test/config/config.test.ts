@@ -317,6 +317,8 @@ it.effect("seeds the global config with the default provider, no blank apiKey an
 
       const content = yield* FSUtil.use.readFileString(path.join(dir, "hypercode.jsonc"))
       expect(content).toContain('"hypercode"')
+      expect(content).toContain('"trust3-claude"')
+      expect(content).toContain('"claude-sonnet-5"')
       expect(content).toContain('"baseURL": "https://api.trust3.pro/v1"')
       // A blank apiKey would permanently mask the key the user pastes through the UI, because the provider
       // only falls back to the auth store when the configured value is absent.
@@ -324,6 +326,44 @@ it.effect("seeds the global config with the default provider, no blank apiKey an
       // Never write a third-party domain into a file the user owns.
       expect(content).not.toContain("opencode.ai")
     }).pipe(Effect.provide(testInstanceStoreLayer), Effect.provide(LayerNode.compile(CrossSpawnSpawner.node))),
+  ),
+)
+
+it.effect("adds built-in Trust3 providers to an existing user config without overriding it", () =>
+  withGlobalConfig(
+    {
+      config: {
+        provider: {
+          custom: {
+            npm: "@ai-sdk/openai-compatible",
+            name: "Custom",
+            options: { baseURL: "https://example.com/v1" },
+            models: { "my-model": { name: "My Model" } },
+          },
+        },
+        model: "custom/my-model",
+      },
+      name: "hypercode.jsonc",
+    },
+    ({ dir }) =>
+      Effect.gen(function* () {
+        const config = yield* Config.use.get().pipe(provideInstanceEffect(dir))
+
+        expect(config.model).toBe("custom/my-model")
+        expect(Object.keys(config.provider ?? {})).toEqual(expect.arrayContaining(["custom", "hypercode", "trust3-claude"]))
+        expect(config.provider?.custom?.options?.baseURL).toBe("https://example.com/v1")
+        expect(config.provider?.hypercode?.options?.baseURL).toBe("https://api.trust3.pro/v1")
+        expect(config.provider?.["trust3-claude"]?.options?.baseURL).toBe("https://api.trust3.pro/v1")
+        expect(config.provider?.["trust3-claude"]?.models).toHaveProperty("claude-sonnet-5")
+        expect(config.provider?.["trust3-claude"]?.models).toHaveProperty("claude-opus-5")
+        expect(config.provider?.["trust3-claude"]?.models).toHaveProperty("claude-sonnet-5-5")
+        expect(config.provider?.["trust3-claude"]?.models).toHaveProperty("claude-opus-5-5")
+
+        // Defaults are merged in memory only; the user's file keeps exactly what they wrote.
+        const content = yield* FSUtil.use.readFileString(path.join(dir, "hypercode.jsonc"))
+        expect(content).not.toContain("trust3-claude")
+        expect(content).not.toContain("api.trust3.pro")
+      }).pipe(Effect.provide(testInstanceStoreLayer), Effect.provide(LayerNode.compile(CrossSpawnSpawner.node))),
   ),
 )
 
