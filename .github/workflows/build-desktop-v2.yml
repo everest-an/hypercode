@@ -46,9 +46,9 @@ jobs:
           OPENCODE_CHANNEL: prod
           OPENCODE_TARGET: darwin-x64
         run: |
-          bun run build --single
+          bun run build --single --outdir=dist-x64
           rm -rf dist/cli-darwin-x64-baseline
-          cp -R dist/cli-darwin-x64 dist/cli-darwin-x64-baseline
+          cp -R dist-x64/cli-darwin-x64 dist/cli-darwin-x64-baseline
           node -e 'const fs=require("fs");const p="dist/cli-darwin-x64-baseline/package.json";const j=JSON.parse(fs.readFileSync(p,"utf8"));j.name="@opencode/cli-darwin-x64-baseline";fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")'
 
       - name: Build desktop (arm64)
