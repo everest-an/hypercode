@@ -1,3 +1,4 @@
+import { fetch as streamingFetch } from "expo/fetch";
 import {
   ChevronDown,
   ChevronUp,
@@ -5,6 +6,8 @@ import {
   Delete,
   ExternalLink,
   Globe2,
+  Hand,
+  MousePointerClick,
   RefreshCw,
 } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -42,6 +45,9 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const [frame, setFrame] = useState<string>();
+  const [streamLive, setStreamLive] = useState(false);
+  const [mode, setMode] = useState<"watch" | "control">("watch");
   const loadedOnce = useRef(false);
   const gestureStart = useRef({ x: 0, y: 0 });
 
@@ -50,13 +56,79 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
     setUrl(browser.url);
   }, [browser.id, browser.updatedAt, browser.url]);
 
+  // Live Chromium screencast. Falls back to the signed screenshot preview below
+  // when the worker or a proxy cannot keep the SSE stream open.
   useEffect(() => {
-    const timer = setInterval(() => setTick((value) => value + 1), 2500);
+    if (session.status !== "active") return;
+    let alive = true;
+    const controller = new AbortController();
+    const connect = async (attempt: number) => {
+      if (!alive) return;
+      try {
+        const response = await streamingFetch(api.url(`/api/browsers/${session.id}/stream`), {
+          headers: {
+            Authorization: `Bearer ${api.token}`,
+            Accept: "text/event-stream",
+          },
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.body) throw new Error(`Stream unavailable (${response.status})`);
+        setStreamLive(true);
+        setError("");
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (alive) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary >= 0) {
+            const chunk = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            let event = "message";
+            let payload = "";
+            for (const raw of chunk.split("\r\n").join("\n").split("\n")) {
+              if (raw.startsWith("event:")) event = raw.slice(6).trim();
+              else if (raw.startsWith("data:")) payload += (payload ? "\n" : "") + raw.slice(5).trim();
+            }
+            if (event === "frame" && payload) {
+              setFrame(`data:image/jpeg;base64,${payload}`);
+              setLoading(false);
+              loadedOnce.current = true;
+            } else if (event === "error" && payload) {
+              try {
+                const parsed = JSON.parse(payload) as { message?: string };
+                if (parsed.message) setError(parsed.message);
+              } catch {}
+            }
+            boundary = buffer.indexOf("\n\n");
+          }
+        }
+        throw new Error("Stream ended");
+      } catch {
+        if (!alive) return;
+        setStreamLive(false);
+        const delay = Math.min(8000, 1000 * Math.pow(1.6, Math.min(attempt, 5)));
+        const timer = setTimeout(() => void connect(attempt + 1), delay);
+        // Keep the timer reachable for abort cleanup.
+        controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+      }
+    };
+    void connect(0);
+    return () => {
+      alive = false;
+      controller.abort();
+    };
+  }, [api, session.id, session.status]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setTick((value) => value + 1), 3000);
     return () => clearInterval(timer);
   }, []);
 
   async function act(body: unknown) {
-    if (busy) return;
+    if (busy || mode !== "control") return;
     setBusy(true);
     setError("");
     try {
@@ -119,9 +191,9 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
   const responder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: () => true,
+        onStartShouldSetPanResponder: () => mode === "control",
         onMoveShouldSetPanResponder: (_, gesture) =>
-          Math.abs(gesture.dy) > 8 || Math.abs(gesture.dx) > 8,
+          mode === "control" && (Math.abs(gesture.dy) > 8 || Math.abs(gesture.dx) > 8),
         onPanResponderGrant: (event) => {
           gestureStart.current = {
             x: event.nativeEvent.locationX,
@@ -140,7 +212,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
             });
         },
       }),
-    [session.id, size.width, size.height, busy],
+    [session.id, size.width, size.height, busy, mode],
   );
 
   return (
@@ -181,10 +253,42 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
 
       <ErrorNotice error={error} />
 
+      <View style={[s.row, { gap: 8, justifyContent: "space-between", flexWrap: "wrap" }]}>
+        <View style={[s.row, { gap: 6 }]}>
+          <View
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: streamLive ? "#54D18F" : colors.muted,
+            }}
+          />
+          <Text style={s.small}>
+            {mode === "control"
+              ? "You're in control · Hand back when finished"
+              : streamLive
+                ? "Watching live · Take control to interact"
+                : "Reconnecting live view…"}
+          </Text>
+        </View>
+        <Button
+          small
+          primary={mode === "watch"}
+          icon={mode === "watch" ? MousePointerClick : Hand}
+          onPress={() => setMode((value) => (value === "watch" ? "control" : "watch"))}
+        >
+          {mode === "watch" ? "Take control" : "Hand back"}
+        </Button>
+      </View>
+
       <View
         accessible
         accessibilityRole="imagebutton"
-        accessibilityLabel="Remote browser page. Tap to click, swipe to scroll."
+        accessibilityLabel={
+          mode === "control"
+            ? "Remote browser page. Tap to click, swipe to scroll."
+            : "Remote browser live view. Take control to interact."
+        }
         onLayout={(event) =>
           setSize({
             width: event.nativeEvent.layout.width,
@@ -203,10 +307,14 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
         }}
       >
         <Image
-          source={{
-            uri: `${api.url(`/api/browsers/${session.id}/preview`)}?t=${tick}`,
-            headers: { Authorization: `Bearer ${api.token}` },
-          }}
+          source={
+            streamLive && frame
+              ? { uri: frame }
+              : {
+                  uri: `${api.url(`/api/browsers/${session.id}/preview`)}?t=${tick}`,
+                  headers: { Authorization: `Bearer ${api.token}` },
+                }
+          }
           resizeMode="contain"
           onLoadStart={() => {
             if (!loadedOnce.current) setLoading(true);
@@ -235,15 +343,17 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
         )}
       </View>
       <Text style={[s.small, { textAlign: "center" }]}>
-        Tap the page to click. Use the field below to type into the selected field.
+        {mode === "control"
+          ? "Tap the page to click. Use the field below to type into the selected field."
+          : "Live view only. Tap “Take control” to click, type or scroll."}
       </Text>
 
       <View style={[s.row, { gap: 7, flexWrap: "wrap", justifyContent: "center" }]}>
-        <Control icon={CornerDownLeft} label="Enter" onPress={() => void act({ type: "key", key: "Enter" })} />
-        <Control icon={CornerDownLeft} label="Tab" onPress={() => void act({ type: "key", key: "Tab" })} />
-        <Control icon={Delete} label="Delete" onPress={() => void act({ type: "key", key: "Backspace" })} />
-        <Control icon={ChevronUp} label="Up" onPress={() => void act({ type: "scroll", deltaY: -600 })} />
-        <Control icon={ChevronDown} label="Down" onPress={() => void act({ type: "scroll", deltaY: 600 })} />
+        <Control icon={CornerDownLeft} label="Enter" disabled={mode !== "control"} onPress={() => void act({ type: "key", key: "Enter" })} />
+        <Control icon={CornerDownLeft} label="Tab" disabled={mode !== "control"} onPress={() => void act({ type: "key", key: "Tab" })} />
+        <Control icon={Delete} label="Delete" disabled={mode !== "control"} onPress={() => void act({ type: "key", key: "Backspace" })} />
+        <Control icon={ChevronUp} label="Up" disabled={mode !== "control"} onPress={() => void act({ type: "scroll", deltaY: -600 })} />
+        <Control icon={ChevronDown} label="Down" disabled={mode !== "control"} onPress={() => void act({ type: "scroll", deltaY: 600 })} />
         <Control
           icon={RefreshCw}
           label="Refresh"
@@ -269,6 +379,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
           onSubmitEditing={sendText}
           placeholder="Type into the selected field"
           placeholderTextColor={colors.muted}
+          editable={mode === "control"}
           style={[
             s.input,
             {
@@ -279,7 +390,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
             },
           ]}
         />
-        <Button small primary disabled={!text.trim() || busy} onPress={sendText}>
+        <Button small primary disabled={!text.trim() || busy || mode !== "control"} onPress={sendText}>
           Send
         </Button>
       </View>
@@ -291,15 +402,19 @@ function Control({
   icon: Icon,
   label,
   onPress,
+  disabled,
 }: {
   icon: typeof ChevronUp;
   label: string;
   onPress: () => void;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => ({
         flexDirection: "row",
@@ -311,6 +426,7 @@ function Control({
         borderWidth: 1,
         borderColor: colors.line,
         backgroundColor: pressed ? colors.line : "#16181C",
+        opacity: disabled ? 0.45 : 1,
       })}
     >
       <Icon size={14} color={colors.muted} />

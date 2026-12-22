@@ -69,7 +69,7 @@ export async function createWorkerServer(options: {
         return;
       }
       const match =
-        /^\/sessions\/([^/]+)\/(navigate|close|screenshot|read|input|downloads)(?:\/([^/]+))?$/.exec(
+        /^\/sessions\/([^/]+)\/(navigate|close|screenshot|read|input|downloads|stream)(?:\/([^/]+))?$/.exec(
           pathname,
         );
       if (!match) throw new WorkerError("NOT_FOUND", "Worker endpoint not found.", 404);
@@ -88,6 +88,46 @@ export async function createWorkerServer(options: {
         const bytes = await browser.screenshot(id);
         response.writeHead(200, { "content-type": "image/png", "content-length": bytes.length });
         response.end(bytes);
+      } else if (action === "stream" && !downloadId && request.method === "GET") {
+        const controller = new AbortController();
+        response.writeHead(200, {
+          "content-type": "text/event-stream; charset=utf-8",
+          "cache-control": "no-cache, no-transform",
+          connection: "keep-alive",
+          "x-accel-buffering": "no",
+        });
+        let stop = () => Promise.resolve();
+        const close = () => {
+          controller.abort();
+          void stop();
+        };
+        request.on("close", close);
+        response.on("close", close);
+        try {
+          stop = await browser.stream(
+            id,
+            (frame) => {
+              if (!response.destroyed && !response.writableEnded) {
+                response.write(`event: frame\ndata: ${frame}\n\n`);
+              }
+            },
+            controller.signal,
+          );
+        } catch (error) {
+          close();
+          const safe =
+            error instanceof WorkerError
+              ? error
+              : new WorkerError(
+                  "STREAM_FAILED",
+                  "The live browser stream could not start.",
+                  500,
+                );
+          if (!response.destroyed && !response.writableEnded) {
+            response.write(`event: error\ndata: ${JSON.stringify({ code: safe.code, message: safe.message })}\n\n`);
+            response.end();
+          }
+        }
       } else if (action === "downloads" && request.method === "GET") {
         if (!downloadId) json(200, await browser.downloads(id));
         else {

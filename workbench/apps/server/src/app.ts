@@ -787,6 +787,17 @@ export async function createApp(
     c.header("Content-Type", "image/png");
     return c.body(await response.arrayBuffer());
   });
+  app.get("/api/browsers/:id/stream", async (c) => {
+    const response = await browser.stream(c.get("owner"), c.req.param("id"), c.req.raw.signal);
+    return new Response(response.body, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+      },
+    });
+  });
   app.get("/api/browsers/:id/console", async (c) => {
     await browser.get(c.get("owner"), c.req.param("id"));
     c.header(
