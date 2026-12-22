@@ -74,6 +74,7 @@ const nav: { id: Section; label: string; icon: LucideIcon }[] = [
 ];
 const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
   activity: { title: "Home", subtitle: "Your cloud agents, at a glance." },
+  chat: { title: "Chat", subtitle: "Talk to your cloud agent." },
   ideas: { title: "Ideas", subtitle: "Useful next steps, grounded in your world." },
   goals: {
     title: "Goals",
@@ -701,7 +702,9 @@ function WorkspaceShell({
                     Back to Apps
                   </Button>
                 )}
-                <Text style={[s.title, { fontSize: 25, marginBottom: 22 }]}>{title?.title}</Text>
+                {!isWide && (
+                  <Text style={[s.title, { fontSize: 25, marginBottom: 22 }]}>{title?.title}</Text>
+                )}
                 <ErrorNotice error={error} />
                 <Screen />
               </ScrollView>

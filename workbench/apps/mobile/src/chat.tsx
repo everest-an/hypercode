@@ -1095,6 +1095,20 @@ export function ChatScreen({
   const skillMatch = !localSelected
     ? /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(textBeforeCursor)
     : null;
+  function updateDraftText(value: string) {
+    const delta = value.length - draft.length;
+    setCursor((current) => {
+      if (!current) return current;
+      // Keep the caret attached to the end on normal typing/paste, and shift
+      // mid-text edits by the length delta. Some web inputs don't emit a
+      // selection event for programmatic fills.
+      if (current.end >= draft.length && current.start >= draft.length)
+        return { start: value.length, end: value.length };
+      const at = Math.max(0, Math.min(value.length, current.end + delta));
+      return { start: at, end: at };
+    });
+    setDraft(value);
+  }
   function insertAtTrigger(marker: "@" | "/", insert: string) {
     const at = textBeforeCursor.lastIndexOf(marker);
     if (at < 0) return;
@@ -1863,7 +1877,7 @@ export function ChatScreen({
             <TextInput
               accessibilityLabel="Message HyperCode"
               value={draft}
-              onChangeText={setDraft}
+              onChangeText={updateDraftText}
               onContentSizeChange={(event) =>
                 setInputHeight(Math.max(44, Math.min(140, event.nativeEvent.contentSize.height)))
               }
