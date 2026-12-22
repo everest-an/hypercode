@@ -11,6 +11,7 @@ import { BackgroundService } from "./service/background-service"
 import { DesktopCli } from "./service/desktop-cli"
 import { marks } from "./lifecycle/marks"
 import { registerHypercodeIpc } from "./hypercode/ipc"
+import { installBundledSkills } from "./bundled-skills"
 
 // Everything above has been loaded and evaluated by now; the layers start below.
 marks.bundle = Date.now()
@@ -21,6 +22,15 @@ const runIpc = Effect.fn("Desktop.runIpc")(function* () {
   const plugins = yield* Plugins.Service
   marks.layers = Date.now()
   yield* Effect.logInfo("layers ready", { marks })
+  // Runs before the embedded server starts so the skill library is on disk by the time the engine scans for
+  // it. Failures are logged, never fatal: a missing skill library degrades the product, a failed launch ends
+  // it. Only the "hypercode-" namespaces are replaced, so this cannot clobber skills the user wrote.
+  yield* Effect.promise(() =>
+    installBundledSkills({
+      log: (message: string, extra?: unknown) => console.log("[hypercode]", message, extra ?? ""),
+      warn: (message: string, extra?: unknown) => console.warn("[hypercode]", message, extra ?? ""),
+    }),
+  ).pipe(Effect.catch((error) => Effect.logWarning("failed to install bundled skills", { error })))
   const ipc = yield* Ipc.registerIpcHandlers
   // Main GUI plugins start with the window: servers they restore feed the first paint's server
   // list, and menu items they contribute are present at startup. Their heavy modules load lazily on

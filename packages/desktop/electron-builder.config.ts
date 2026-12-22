@@ -112,6 +112,12 @@ const getBase = (appId: string): Configuration => {
         to: "",
         filter: ["opencode-cli", "opencode-cli.exe", "opencode-cli.version"],
       },
+      // Ship the baked skill library with the desktop app. The bake scripts are part of the CLI install flow,
+      // which desktop users never run, so without this the built-in domain skills would not exist for them.
+      {
+        from: path.join(packageDir, "..", "..", "bake", "skills"),
+        to: "skills/",
+      },
     ],
     // Electron stores cookies in plain text by default. The browser pane keeps sign-ins, so encrypt them with the OS
     // key store (Keychain, DPAPI, libsecret or kwallet). This is one-way: turning it off again loses every cookie.
