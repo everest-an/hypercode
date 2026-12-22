@@ -46,6 +46,7 @@ describe("SkillPlugin.Plugin", () => {
       ).pipe(Effect.provide(config()), Effect.provide(Flag.testLayer()), Effect.provide(localEnvironment))
       const skills = yield* skill.list()
       const report = skills.find((item) => item.id === "report")
+      const cleanup = skills.find((item) => item.id === "safe-cleanup")
 
       expect(skills).toContainEqual(
         expect.objectContaining({
@@ -65,6 +66,17 @@ describe("SkillPlugin.Plugin", () => {
       )
       expect(report?.content).toContain("- opencode version: 1.2.3")
       expect(report?.content).toContain("- install/channel: beta")
+      expect(skills).toContainEqual(
+        expect.objectContaining({
+          id: "safe-cleanup",
+          name: "Safe Cleanup",
+          path: "skill://safe-cleanup/SKILL.md",
+          description: expect.stringContaining("require two explicit user confirmations before executing"),
+        }),
+      )
+      expect(cleanup?.content).toContain("阶段一：检查并征求第一次确认")
+      expect(cleanup?.content).toContain("阶段二：执行前第二次确认")
+      expect(cleanup?.content).toContain("确认执行")
     }),
   )
 
