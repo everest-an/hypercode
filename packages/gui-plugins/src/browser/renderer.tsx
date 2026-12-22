@@ -32,6 +32,7 @@ import {
 import { PageIcon } from "./page-icon"
 import { savedTab, tabIcon, tabTitle } from "./saved-tabs"
 import { artifactLink, artifactWebURL } from "./artifact-link"
+import { clickOpensInApp } from "./link"
 import { attachable } from "./prompt-gate"
 import { remotePath, workspacePrefix } from "./remote-address"
 import { viewportToolbarAvailable } from "./viewport-toolbar-machine"
@@ -63,10 +64,15 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     }
   })
 
-  // Artifacts have a relative API link, not a workspace path. An external provider's ordinary web URL falls through.
+  // Artifacts have a relative API link, not a workspace path. An external provider's ordinary web URL falls through, as
+  // does a Shift click, which goes to the system browser.
   ctx.add(LinkHandler, {
     priority: 6,
-    match: (link) => link.origin === undefined && !!link.session && !!artifactLink(link.href, link.session.server.url),
+    match: (link) =>
+      link.origin === undefined &&
+      !link.alternate &&
+      !!link.session &&
+      !!artifactLink(link.href, link.session.server.url),
     open(link) {
       const session = link.session
       const url = session && artifactLink(link.href, session.server.url)
@@ -431,10 +437,11 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     const view = sessions.current()
     const value = model()
 
-    // Only once the desktop's pane answers.
-    if (!view || !value?.available(view) || !value.attached(view)) return undefined
+    // Only once the desktop's pane answers, and still while another window holds the session's browser: opening it
+    // here takes it back.
+    if (!view || !value?.available(view) || !value.openable(view)) return undefined
 
-    // A launcher of the side panel's new tab view, between Review and Terminal.
+    // A launcher of the side panel's + menu and empty state, between Review and Terminal.
     return {
       menu: "session.panel",
       id: "open",
@@ -456,14 +463,15 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     },
   })
 
-  // A web link the user clicked in a session opens beside it, in the profile where they are signed in. While the pane
-  // cannot open it, or the user turned this off, the link goes on to the system browser.
+  // A web link the user clicked in a session opens beside it, in the profile where they are signed in. Shift picks the
+  // other place than the setting does. While the pane cannot open it, or the click picked the system browser, the link
+  // goes on to the system browser.
   ctx.add(LinkHandler, {
     priority: 5,
     match: (link) =>
       link.origin === undefined &&
       /^https?:\/\//i.test(link.href) &&
-      ctx.stores.preferences.value.links &&
+      clickOpensInApp(ctx.stores.preferences.value.links, link.alternate) &&
       !!link.session &&
       !!model()?.available(link.session),
     open(link) {
@@ -481,14 +489,18 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     },
     get entries() {
       return [
-        { id: "settings-browser-links", title: ctx.t("settings.links.title"), keywords: "links open system browser" },
-        { id: "settings-browser-agent-pages", title: ctx.t("settings.agentPages.title"), keywords: "agent preview automatic browser pane" },
+        { id: "settings-browser-links", title: ctx.t("settings.links.title"), keywords: "links open system default browser opencode's browser web shift click" },
+        {
+          id: "settings-browser-agent-pages",
+          title: ctx.t("settings.agentPages.title"),
+          keywords: "open the browser when the agent shows a page agent preview automatic browser pane tab file",
+        },
         {
           id: "settings-browser-remote",
           title: ctx.t("settings.remote.title"),
           keywords: "remote server sign in cookies share",
         },
-        { id: "settings-browser-cookies", title: ctx.t("settings.cookies.title"), keywords: "cookies sign out history clear" },
+        { id: "settings-browser-cookies", title: ctx.t("settings.cookies.title"), keywords: "cookies sign out browsing data history clear" },
         {
           id: "settings-browser-import",
           title: ctx.t("settings.import.title"),
@@ -522,7 +534,11 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
     const text = () => {
       const tab = page()
 
-      return !tab?.url || tab.url === "about:blank" ? ctx.t("tab.new") : tabTitle(tab, saved()) || tab.url
+      // A tab a link opened keeps this label until its page names itself, so it is relabelled once: never with
+      // Chromium's name for a document that has not named itself, which is its address.
+      const unnamed = !tab?.url || tab.url === "about:blank" || model()?.unnamed({ key: session }, id)
+
+      return unnamed ? ctx.t("tab.new") : tabTitle(tab, saved()) || tab.url
     }
 
     const icon = () => {
