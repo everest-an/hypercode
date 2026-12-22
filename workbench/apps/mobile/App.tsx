@@ -45,6 +45,7 @@ import {
   SessionExpiredError,
 } from "./src/api";
 import { ChatScreen, WorkspaceTools } from "./src/chat";
+import { ComposerSettingsProvider } from "./src/composer-context";
 import { ComputerEntry } from "./src/computer";
 import { ComputerDraftProvider } from "./src/computer-drafts";
 import { ConnectScreen } from "./src/connect";
@@ -403,6 +404,7 @@ function WorkspaceApp({
         disconnect: onDisconnect,
       }}
     >
+      <ComposerSettingsProvider>
       <AgentWorkspaceProvider>
         <ComputerDraftProvider key={connection.token}>
           <ThreadsProvider>
@@ -417,6 +419,7 @@ function WorkspaceApp({
           </ThreadsProvider>
         </ComputerDraftProvider>
       </AgentWorkspaceProvider>
+      </ComposerSettingsProvider>
     </WorkspaceContext.Provider>
   );
 }

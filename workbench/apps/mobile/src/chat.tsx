@@ -11,15 +11,26 @@ import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import {
-  Camera,
-  FileText,
-  Image as ImageIcon,
-  Mic,
-  RotateCcw,
-  Square,
-  X,
   ArrowDown,
   ArrowUp,
+  AtSign,
+  BookOpen,
+  Camera,
+  Check,
+  ChevronDown,
+  Cpu,
+  FileText,
+  Globe2,
+  Image as ImageIcon,
+  ListChecks,
+  type LucideIcon,
+  Mic,
+  RotateCcw,
+  Shield,
+  Slash,
+  Sparkles,
+  Square,
+  X,
 } from "lucide-react-native";
 import {
   ExpoSpeechRecognitionModule,
@@ -45,6 +56,7 @@ import { useAgentWorkspace } from "./agent-workspace";
 import { AssistantResponse } from "./assistant-response";
 import { BackgroundUpdates } from "./background-updates";
 import { BrowserRunContext, BrowserToolCard } from "./browser-tool-card";
+import { useComposerSettings } from "./composer-context";
 import { BrowserThreadCard } from "./computer";
 import { ConversationQueue, type QueuedMessage } from "./conversation-queue";
 import { repairToolHistory, runConversationTurn } from "./conversation-run";
@@ -303,6 +315,106 @@ function ModeChip({
     </Pressable>
   );
 }
+type ComposerSuggestion = {
+  key: string;
+  icon: LucideIcon;
+  label: string;
+  detail: string;
+  onPress: () => void;
+};
+
+function ComposerChip({
+  icon: Icon,
+  label,
+  active,
+  disabled,
+  onPress,
+}: {
+  icon: LucideIcon;
+  label: string;
+  active?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!active, disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: active ? colors.blueDark : colors.line,
+        backgroundColor: active ? colors.sky : "transparent",
+        opacity: disabled ? 0.5 : pressed ? 0.75 : 1,
+      })}
+    >
+      <Icon size={12} color={active ? colors.blueDark : colors.muted} />
+      <Text
+        numberOfLines={1}
+        style={{
+          maxWidth: 132,
+          fontSize: 11,
+          fontWeight: "600",
+          color: active ? colors.text : colors.muted,
+        }}
+      >
+        {label}
+      </Text>
+      <ChevronDown size={11} color={colors.muted} />
+    </Pressable>
+  );
+}
+
+function ComposerOptionRow({
+  title,
+  detail,
+  selected,
+  disabled,
+  onPress,
+}: {
+  title: string;
+  detail?: string;
+  selected: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityState={{ selected, disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        borderRadius: 12,
+        backgroundColor: selected ? colors.sky : pressed ? colors.line : "transparent",
+        opacity: disabled ? 0.55 : 1,
+      })}
+    >
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={[s.text, { fontSize: 13, fontWeight: selected ? "600" : "400" }]}>
+          {title}
+        </Text>
+        {!!detail && <Text style={s.small}>{detail}</Text>}
+      </View>
+      {selected && <Check size={15} color={colors.blueDark} />}
+    </Pressable>
+  );
+}
+
 export function ChatScreen({
   prompt,
   quote,
@@ -317,6 +429,11 @@ export function ChatScreen({
   const { api, workspace: w, refresh, navigate, serverUrl } = useWorkspace();
   const { data: agentWorkspace, refresh: refreshAgent } = useAgentWorkspace();
   const { enabled: richThreads, mainId, claimPrompt } = useMuseThread();
+  const {
+    options: composerChoices,
+    settings: composer,
+    update: updateComposer,
+  } = useComposerSettings();
   const selection = thread || { id: "local", existing: false };
   const threadId = richThreads ? selection.id : "local-main";
   const agentId = `hypercode-${threadId}`;
@@ -334,6 +451,10 @@ export function ChatScreen({
   const [attachments, setAttachments] = useState<Artifact[]>([]);
   const [attaching, setAttaching] = useState(false);
   const [composerError, setComposerError] = useState("");
+  const [composerPanel, setComposerPanel] = useState<"model" | "thinking" | "permission" | null>(
+    null,
+  );
+  const [cursor, setCursor] = useState<{ start: number; end: number }>();
   const [listening, setListening] = useState(false);
   const [localMode, setLocalMode] = useState(false);
   const [localAvailability, setLocalAvailability] = useState<LocalAiAvailability>();
@@ -834,6 +955,7 @@ export function ChatScreen({
     handledQuote.current = quote.id;
     setDraft((current) => (current.trim() ? `${current.trim()}\n\n${quote.text}` : quote.text));
     setInputHeight(44);
+    setCursor(undefined);
     setFocused(true);
   }, [active, quote]);
   useEffect(() => {
@@ -911,6 +1033,8 @@ export function ChatScreen({
       setShowResults(false);
       setDraft("");
       setInputHeight(44);
+      setCursor(undefined);
+      setComposerPanel(null);
       setAttachments([]);
       setPicking(false);
       setComposerError("");
@@ -934,6 +1058,8 @@ export function ChatScreen({
     );
     setDraft("");
     setInputHeight(44);
+    setCursor(undefined);
+    setComposerPanel(null);
     setAttachments([]);
     setPicking(false);
     setComposerError("");
@@ -961,6 +1087,106 @@ export function ChatScreen({
   const visible = messages.filter((m) => m.role === "user" || m.role === "assistant");
   const replying = busy || agent.isRunning || localBusy;
   const composerReady = localSelected || (loaded && isReady);
+  const cursorEnd = cursor ? Math.min(cursor.end, draft.length) : draft.length;
+  const textBeforeCursor = draft.slice(0, cursorEnd);
+  const mentionMatch =
+    !localSelected && focused ? /(?:^|\s)@([^\s@]*)$/.exec(textBeforeCursor) : null;
+  const skillMatch =
+    !localSelected && focused ? /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(textBeforeCursor) : null;
+  function insertAtTrigger(marker: "@" | "/", insert: string) {
+    const at = textBeforeCursor.lastIndexOf(marker);
+    if (at < 0) return;
+    const next = `${draft.slice(0, at)}${insert}${draft.slice(cursorEnd)}`;
+    setDraft(next);
+    setInputHeight(44);
+    const position = at + insert.length;
+    setCursor({ start: position, end: position });
+  }
+  const mentionItems: ComposerSuggestion[] = [];
+  if (mentionMatch) {
+    const query = mentionMatch[1].toLowerCase().replace(/^(file|task|browser|artifact|memory):/, "");
+    const matches = (value: string) => value.toLowerCase().includes(query);
+    for (const file of w.files.filter((file) => matches(file.name) || matches(file.source)).slice(0, 4))
+      mentionItems.push({
+        key: `file-${file.id}`,
+        icon: FileText,
+        label: `file:${file.name}`,
+        detail: "Attach this saved file",
+        onPress: () => {
+          setAttachments((current) =>
+            current.some((item) => item.id === file.id) ? current : [...current, file],
+          );
+          insertAtTrigger("@", `@file:${file.name} `);
+        },
+      });
+    for (const task of (agentWorkspace?.tasks ?? []).filter((task) => matches(task.title)).slice(0, 3))
+      mentionItems.push({
+        key: `task-${task.id}`,
+        icon: ListChecks,
+        label: `task:${task.title}`,
+        detail: `${task.status.replace("_", " ")} · cloud task`,
+        onPress: () => insertAtTrigger("@", `@task:${task.title} `),
+      });
+    for (const browser of w.browsers
+      .filter((browser) => matches(browser.title) || matches(browser.url))
+      .slice(0, 2))
+      mentionItems.push({
+        key: `browser-${browser.id}`,
+        icon: Globe2,
+        label: `browser:${browser.title || browser.url}`,
+        detail: browser.url,
+        onPress: () => insertAtTrigger("@", `@browser:${browser.title || browser.url} `),
+      });
+    for (const artifact of (agentWorkspace?.artifacts ?? [])
+      .filter((artifact) => matches(artifact.title))
+      .slice(0, 2))
+      mentionItems.push({
+        key: `artifact-${artifact.id}`,
+        icon: Sparkles,
+        label: `artifact:${artifact.title}`,
+        detail: artifact.kind,
+        onPress: () => insertAtTrigger("@", `@artifact:${artifact.title} `),
+      });
+    for (const memory of (agentWorkspace?.memories ?? [])
+      .filter((memory) => matches(memory.text))
+      .slice(0, 2))
+      mentionItems.push({
+        key: `memory-${memory.id}`,
+        icon: BookOpen,
+        label: `memory:${memory.text.slice(0, 60)}`,
+        detail: memory.source,
+        onPress: () => insertAtTrigger("@", `@memory:${memory.text.slice(0, 60)} `),
+      });
+    mentionItems.splice(8);
+  }
+  const skillItems: ComposerSuggestion[] = skillMatch
+    ? composerChoices.skills
+        .filter((skill) =>
+          `/${skill.id} ${skill.label} ${skill.description}`
+            .toLowerCase()
+            .includes(skillMatch[1].toLowerCase()),
+        )
+        .slice(0, 6)
+        .map((skill) => ({
+          key: `skill-${skill.id}`,
+          icon: Slash,
+          label: `/${skill.id} · ${skill.label}`,
+          detail: skill.description,
+          onPress: () => insertAtTrigger("/", skill.template),
+        }))
+    : [];
+  const suggestions = mentionMatch ? mentionItems : skillMatch ? skillItems : [];
+  const activeModel = composerChoices.models.find((model) => model.id === composer.model);
+  const modelName =
+    activeModel?.label ||
+    composer.model.split(/[/:]/).at(-1) ||
+    composerChoices.defaultModel.split(/[/:]/).at(-1) ||
+    "Default model";
+  const thinkingName =
+    composerChoices.thinking.find((option) => option.id === composer.thinking)?.label || "Balanced";
+  const permissionName =
+    composerChoices.permissions.find((option) => option.id === composer.permission)?.label ||
+    "Standard";
   return (
     <KeyboardAvoidingView
       style={{ flex: 1 }}
@@ -1375,6 +1601,172 @@ export function ChatScreen({
             ) : null}
           </View>
         ) : null}
+        {!localSelected && (
+          <View style={{ gap: 8, marginBottom: 8 }}>
+            <View style={[s.row, { gap: 6, paddingHorizontal: 6, flexWrap: "wrap" }]}>
+              <ComposerChip
+                icon={Cpu}
+                label={modelName}
+                active={composerPanel === "model"}
+                disabled={replying}
+                onPress={() => setComposerPanel((panel) => (panel === "model" ? null : "model"))}
+              />
+              <ComposerChip
+                icon={Sparkles}
+                label={thinkingName}
+                active={composerPanel === "thinking"}
+                disabled={replying}
+                onPress={() =>
+                  setComposerPanel((panel) => (panel === "thinking" ? null : "thinking"))
+                }
+              />
+              <ComposerChip
+                icon={Shield}
+                label={permissionName}
+                active={composerPanel === "permission"}
+                disabled={replying}
+                onPress={() =>
+                  setComposerPanel((panel) => (panel === "permission" ? null : "permission"))
+                }
+              />
+            </View>
+            {suggestions.length > 0 && (
+              <Card style={{ padding: 10, gap: 2 }}>
+                <View style={[s.row, { gap: 6, paddingHorizontal: 6, paddingBottom: 4 }]}>
+                  {mentionMatch ? (
+                    <AtSign size={12} color={colors.blueDark} />
+                  ) : (
+                    <Slash size={12} color={colors.blueDark} />
+                  )}
+                  <Text style={s.small}>
+                    {mentionMatch
+                      ? "Mention an asset · tap to insert"
+                      : "Skill · tap to insert a prompt template"}
+                  </Text>
+                </View>
+                <ScrollView style={{ maxHeight: 220 }} keyboardShouldPersistTaps="handled">
+                  {suggestions.map((item) => (
+                    <Pressable
+                      key={item.key}
+                      accessibilityRole="button"
+                      accessibilityLabel={item.label}
+                      onPress={item.onPress}
+                      style={({ pressed }) => ({
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 9,
+                        paddingHorizontal: 8,
+                        paddingVertical: 8,
+                        borderRadius: 10,
+                        backgroundColor: pressed ? colors.line : "transparent",
+                      })}
+                    >
+                      <item.icon size={15} color={colors.blueDark} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text numberOfLines={1} style={[s.text, { fontSize: 13 }]}>
+                          {item.label}
+                        </Text>
+                        <Text numberOfLines={1} style={s.small}>
+                          {item.detail}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </Card>
+            )}
+            {composerPanel === "model" && (
+              <Card style={{ padding: 12, gap: 3 }}>
+                <View style={[s.between, { paddingHorizontal: 6, paddingBottom: 4 }]}>
+                  <Text style={s.small}>Model</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close model options"
+                    hitSlop={10}
+                    onPress={() => setComposerPanel(null)}
+                  >
+                    <X size={14} color={colors.muted} />
+                  </Pressable>
+                </View>
+                {composerChoices.models.length ? (
+                  composerChoices.models.map((model) => (
+                    <ComposerOptionRow
+                      key={model.id}
+                      title={model.label}
+                      detail={model.id}
+                      selected={composer.model === model.id}
+                      disabled={replying}
+                      onPress={() => {
+                        updateComposer({ model: model.id });
+                        setComposerPanel(null);
+                      }}
+                    />
+                  ))
+                ) : (
+                  <Text style={[s.muted, { paddingHorizontal: 6, paddingVertical: 6 }]}>
+                    Configure MODEL or AGENT_MODEL_CHOICES on the workspace to offer models.
+                  </Text>
+                )}
+              </Card>
+            )}
+            {composerPanel === "thinking" && (
+              <Card style={{ padding: 12, gap: 3 }}>
+                <View style={[s.between, { paddingHorizontal: 6, paddingBottom: 4 }]}>
+                  <Text style={s.small}>Thinking level</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close thinking options"
+                    hitSlop={10}
+                    onPress={() => setComposerPanel(null)}
+                  >
+                    <X size={14} color={colors.muted} />
+                  </Pressable>
+                </View>
+                {composerChoices.thinking.map((option) => (
+                  <ComposerOptionRow
+                    key={option.id}
+                    title={option.label}
+                    detail={option.description}
+                    selected={composer.thinking === option.id}
+                    disabled={replying}
+                    onPress={() => {
+                      updateComposer({ thinking: option.id });
+                      setComposerPanel(null);
+                    }}
+                  />
+                ))}
+              </Card>
+            )}
+            {composerPanel === "permission" && (
+              <Card style={{ padding: 12, gap: 3 }}>
+                <View style={[s.between, { paddingHorizontal: 6, paddingBottom: 4 }]}>
+                  <Text style={s.small}>Permission</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close permission options"
+                    hitSlop={10}
+                    onPress={() => setComposerPanel(null)}
+                  >
+                    <X size={14} color={colors.muted} />
+                  </Pressable>
+                </View>
+                {composerChoices.permissions.map((option) => (
+                  <ComposerOptionRow
+                    key={option.id}
+                    title={option.label}
+                    detail={option.description}
+                    selected={composer.permission === option.id}
+                    disabled={replying}
+                    onPress={() => {
+                      updateComposer({ permission: option.id });
+                      setComposerPanel(null);
+                    }}
+                  />
+                ))}
+              </Card>
+            )}
+          </View>
+        )}
         <ErrorNotice error={composerError} />
         {listening && (
           <Text style={[s.small, { textAlign: "center", marginBottom: 6 }]}>
@@ -1486,6 +1878,7 @@ export function ChatScreen({
               }
               placeholderTextColor="#949B9F"
               selectionColor={colors.blueDark}
+              onSelectionChange={(event) => setCursor(event.nativeEvent.selection)}
               onFocus={() => setFocused(true)}
               onBlur={() => setFocused(false)}
               style={{
