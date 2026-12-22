@@ -40,6 +40,8 @@ export interface Config {
   sharedAccounts?: boolean;
   encryptionKey?: string;
   model?: string;
+  /** Optional extra model ids the composer may choose, in addition to model. */
+  modelChoices?: string[];
   agentBackend: "sample" | "model" | "agui";
   agentUrl?: string;
   agentToken?: string;
@@ -138,6 +140,10 @@ export function readConfig(): Config {
     sharedAccounts: process.env.SHARED_ACCOUNTS === "1",
     encryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
     model: process.env.MODEL,
+    modelChoices: (process.env.AGENT_MODEL_CHOICES ?? "")
+      .split(",")
+      .map((value) => value.trim())
+      .filter(Boolean),
     agentBackend: backend,
     agentUrl: process.env.AGENT_URL,
     agentToken: process.env.AGENT_TOKEN,

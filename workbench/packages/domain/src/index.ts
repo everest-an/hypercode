@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ComposerOptions } from "./composer.ts";
 
 export type WorkspaceMode = "sample" | "live";
 export type Section =
@@ -187,6 +188,8 @@ export interface Workspace {
     openbotConfigured: boolean;
     richThreads?: boolean;
   };
+  /** Composer choices and defaults offered by this workspace. */
+  composer?: ComposerOptions;
   /** False when this plan has no dedicated computer (free/shared sandbox). */
   computerEnabled?: boolean;
   /**

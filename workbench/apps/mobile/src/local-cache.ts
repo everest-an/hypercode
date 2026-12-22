@@ -2,6 +2,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import { Platform } from "react-native";
 import type { Workspace } from "../../../packages/domain/src";
 import type { AgentWorkspace } from "../../../packages/domain/src/agent";
+import type { ComposerSettings } from "../../../packages/domain/src/composer";
 import type { QueuedMessage } from "./conversation-queue";
 import { readWebCache, writeWebCache } from "./web-storage";
 
@@ -20,6 +21,7 @@ interface CacheFile {
   agentWorkspace?: AgentWorkspace;
   conversations: Record<string, unknown[]>;
   outboxes: Record<string, QueuedMessage[]>;
+  composer?: ComposerSettings;
 }
 
 const memory = new Map<string, CacheFile>();
@@ -80,6 +82,9 @@ async function read(url: string): Promise<CacheFile> {
         parsed.outboxes && typeof parsed.outboxes === "object"
           ? (parsed.outboxes as Record<string, QueuedMessage[]>)
           : {},
+      ...(parsed.composer && typeof parsed.composer === "object"
+        ? { composer: parsed.composer as ComposerSettings }
+        : {}),
     };
     memory.set(url, value);
     return value;
@@ -145,6 +150,16 @@ export async function saveLocalConversation(
     delete value.conversations[threads[0] ?? ""];
   }
   value.conversations[threadId] = messages.slice(-200);
+  return write(url, value);
+}
+
+export async function loadComposerSettings(url: string): Promise<ComposerSettings | undefined> {
+  return (await read(url)).composer;
+}
+
+export async function saveComposerSettings(url: string, composer: ComposerSettings) {
+  const value = await read(url);
+  value.composer = composer;
   return write(url, value);
 }
 

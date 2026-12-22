@@ -9,6 +9,7 @@ import type {
   ProposalInput,
   Workspace,
 } from "../../../packages/domain/src/index.ts";
+import { composerOptions } from "../../../packages/domain/src/composer.ts";
 import { GoogleApiError, GoogleClient } from "../../../packages/integrations/src/google.ts";
 import { createSamplePdf } from "../../../packages/integrations/src/pdf.ts";
 import type { ActionService } from "./actions.ts";
@@ -461,6 +462,7 @@ export class WorkspaceService {
         // 写死 true 会让 Apps 屏对着你说"HyperCode Intelligence"，那是状态造假
         richThreads: this.config.threadsMode !== "local",
       },
+      composer: composerOptions(this.config.model, this.config.modelChoices),
     };
   }
   async prepare(owner: string, input: ProposalInput, connectionId?: string) {
