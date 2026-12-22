@@ -77,7 +77,7 @@ export function modelSelection(input?: string, variant?: string) {
   if (selection === undefined) return undefined
   const selected = selection.variant ?? variant
   return {
-    providerID: providerID(selection.providerID),
+    providerID: selectionProviderID(selection.providerID),
     model: selection.model,
     ...(selected === undefined || selected.length === 0 || selected.includes("#") ? {} : { variant: selected }),
   }
@@ -192,6 +192,15 @@ export function providerID(input: string) {
   if (input === "azure-cognitive-services") return "azure"
   if (input === "google-vertex-anthropic") return "google-vertex"
   return input
+}
+
+// Legacy HyperCode configs split Trust3 across several provider IDs. Provider configs are merged into
+// "trust3" by the config provider plugin; keep saved model/agent selections pointing at the same provider.
+export function selectionProviderID(input: string) {
+  if (input === "hypercode" || input === "trust3-claude" || input === "trust3-gpt" || input === "trust3-deepseek") {
+    return "trust3"
+  }
+  return providerID(input)
 }
 
 function migrateModel(info: typeof ConfigProviderV1.Model.Type, npm: string | undefined) {
