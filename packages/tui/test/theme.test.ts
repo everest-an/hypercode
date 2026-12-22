@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+﻿import { expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import type { TerminalColors } from "@opentui/core"
@@ -6,7 +6,7 @@ import { allThemes, hasTheme, getOpenCodeClassicTheme, getOpenCodeTheme, parseTh
 import { discoverThemes } from "../src/theme/discovery"
 import { configDirectories } from "../src/util/config-directories"
 import { terminalMode } from "../src/theme/system"
-import opencodeSource from "../src/theme/assets/opencode.json" with { type: "json" }
+import opencodeSource from "../src/theme/assets/hypercode.json" with { type: "json" }
 import type { ThemeV1Json } from "@opencode/theme/tui/v1"
 import { tmpdir } from "./fixture/fixture"
 
@@ -148,3 +148,4 @@ test("theme directories include global config before project directories", async
     project: { source: "project" },
   })
 })
+

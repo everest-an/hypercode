@@ -3,5 +3,6 @@
   "extends": "@tsconfig/bun/tsconfig.json",
   "compilerOptions": {
     "types": ["bun"]
-  }
+  },
+  "exclude": ["node_modules", "workbench", "services"]
 }

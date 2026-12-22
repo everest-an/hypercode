@@ -256,7 +256,9 @@ function WordmarkLodger(props: {
             )}
           </For>
         </svg>
-        <Logo class="absolute inset-0 size-full" style={{ opacity: 0.16 }} />
+        <div class="absolute inset-0" style={{ opacity: 0.16 }}>
+          <Logo class="size-full" />
+        </div>
         <Logo class="wordmark-shimmer absolute inset-0 size-full" />
       </div>
       <svg
