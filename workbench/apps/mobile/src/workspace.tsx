@@ -34,6 +34,8 @@ export interface WorkspaceContextValue {
   close: () => void;
   notify: (message: string) => void;
   ask: (prompt: string) => void;
+  /** Appends a quoted excerpt to the Chat composer without sending it. */
+  quote: (text: string) => void;
   /** The computer this phone is paired with. */
   serverUrl: string;
   /** Account email and provisioning origin, when the workspace was created in-app. */

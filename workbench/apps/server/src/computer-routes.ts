@@ -20,6 +20,8 @@ export function computerRoutes(computer: ComputerService, files: Files) {
       }),
     ),
   );
+  app.get("/changes", async (c) => c.json(await computer.changes(c.get("owner"))));
+  app.post("/changes/accept", async (c) => c.json(await computer.acceptChanges(c.get("owner"))));
   app.get("/files", async (c) => c.json(await computer.list(c.get("owner"), c.req.query("path"))));
   app.post("/files/read", async (c) => {
     const { path } = computerPathSchema.parse(await c.req.json());
