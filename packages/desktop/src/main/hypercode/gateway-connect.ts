@@ -14,7 +14,7 @@ import { addRootObjectMember, hasRootObjectMember, parseJsonc } from "./jsonc-ed
 //   auth    — holds the key, written 0600 by the engine itself too (packages/opencode/src/auth/index.ts).
 // Keeping the secret out of the config matters: the config is a file users screenshot and share.
 
-export const GATEWAY_PROVIDER_ID = "deepseek"
+export const GATEWAY_PROVIDER_ID = "trust3"
 export const GATEWAY_BASE_URL = "https://api.trust3.pro/v1"
 /** Site origin: serves the human-facing pages, including the /device approval page. */
 export const GATEWAY_SITE = "https://www.trust3.pro"
@@ -32,6 +32,10 @@ export const GATEWAY_API_BASE = "https://api.trust3.pro"
 export const GATEWAY_MODELS: Record<string, string> = {
   "deepseek-v4-pro": "DeepSeek V4 Pro",
   "deepseek-flash": "DeepSeek V4.1 Flash",
+  "claude-sonnet-5-5": "Claude Sonnet 5.5",
+  "claude-opus-5-5": "Claude Opus 5.5",
+  "gemini-3.8-flash": "Gemini 3.8 Flash",
+  "gemini-4-argon": "Gemini 4 Argon",
 }
 
 // Same list and order as globalConfigFile() in packages/opencode/src/config/config.ts and bundled-plugin.ts.
@@ -241,7 +245,7 @@ export async function ensureGatewayProvider(input: { configDir: string; log: Log
     .join(", ")
   const block = `{
       "npm": "@ai-sdk/openai-compatible",
-      "name": "HyperCode",
+      "name": "Trust3",
       "options": { "baseURL": ${JSON.stringify(GATEWAY_BASE_URL)} },
       "models": { ${models} }
     }`

@@ -3,18 +3,20 @@
   "plugin": ["oh-my-openagent"],
   // 模型:HyperCode 通道(trust3 网关,全体子代理共享;key 自动写入,或按向导手动粘贴)
   "provider": {
-    "hypercode": {
+    "trust3": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "HyperCode",
+      "name": "Trust3",
       "options": {
         "baseURL": "https://api.trust3.pro/v1",
         "apiKey": "__HC_API_KEY__"
       },
       "models": {
         "deepseek-v4-pro": { "name": "DeepSeek V4 Pro" },
-        "deepseek-flash": { "name": "DeepSeek V4.1 Flash" }
+        "deepseek-flash": { "name": "DeepSeek V4.1 Flash" },
+        "claude-sonnet-5-5": { "name": "Claude Sonnet 5.5" },
+        "gemini-3.8-flash": { "name": "Gemini 3.8 Flash" }
       }
     }
   },
-  "model": "hypercode/deepseek-v4-pro"
+  "model": "trust3/deepseek-v4-pro"
 }
