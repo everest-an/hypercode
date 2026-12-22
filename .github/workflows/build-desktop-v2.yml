@@ -104,6 +104,12 @@ jobs:
           xcrun stapler validate "$APP"
           ls -l dist/hypercode-desktop-mac-arm64.*
 
+      - name: Save arm64 artifacts
+        working-directory: packages/desktop
+        run: |
+          mkdir -p dist-arm64
+          cp dist/hypercode-desktop-mac-arm64.dmg dist/hypercode-desktop-mac-arm64.zip dist-arm64/
+
       - name: Clean dist for x64
         working-directory: packages/desktop
         run: rm -rf dist
@@ -136,6 +142,21 @@ jobs:
           xcrun stapler validate "$APP"
           ls -l dist/hypercode-desktop-mac-x64.*
 
+      - name: Collect macOS artifacts and write latest-mac.yml
+        working-directory: packages/desktop
+        run: |
+          set -e
+          cp dist-arm64/hypercode-desktop-mac-arm64.dmg dist-arm64/hypercode-desktop-mac-arm64.zip dist/
+          node - <<'NODE'
+          const fs = require('fs'), crypto = require('crypto');
+          const files = ['hypercode-desktop-mac-arm64.zip','hypercode-desktop-mac-arm64.dmg','hypercode-desktop-mac-x64.zip','hypercode-desktop-mac-x64.dmg'];
+          const out = ['version: 0.2.0', 'files:'];
+          const sha = (f) => crypto.createHash('sha512').update(fs.readFileSync('dist/' + f)).digest('base64');
+          for (const f of files) out.push('  - url: ' + f, '    sha512: ' + sha(f), '    size: ' + fs.statSync('dist/' + f).size);
+          out.push('path: ' + files[0], 'sha512: ' + sha(files[0]), "releaseDate: '" + new Date().toISOString() + "'");
+          fs.writeFileSync('dist/latest-mac.yml', out.join('\n') + '\n');
+          NODE
+
       - name: Publish macOS assets to GitHub release
         working-directory: packages/desktop
         env:
@@ -147,14 +168,16 @@ jobs:
             dist/hypercode-desktop-mac-arm64.zip \
             dist/hypercode-desktop-mac-x64.dmg \
             dist/hypercode-desktop-mac-x64.zip \
+            dist/latest-mac.yml \
             --repo AwareLiquid/HyperCode --clobber
-        continue-on-error: true
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
           name: hypercode-desktop-macos-0.2.0
           path: |
+            packages/desktop/dist-arm64/hypercode-desktop-mac-*.dmg
+            packages/desktop/dist-arm64/hypercode-desktop-mac-*.zip
             packages/desktop/dist/hypercode-desktop-mac-*.dmg
             packages/desktop/dist/hypercode-desktop-mac-*.zip
             packages/desktop/dist/latest-mac.yml
