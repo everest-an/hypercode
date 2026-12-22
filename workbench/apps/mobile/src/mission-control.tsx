@@ -425,10 +425,18 @@ export function MissionControlScreen() {
               paddingHorizontal: 13,
               paddingVertical: 8,
               borderRadius: 20,
-              backgroundColor: filter === item ? colors.text : "#16181C",
+              borderWidth: 1,
+              borderColor: filter === item ? colors.blueDark : "transparent",
+              backgroundColor: filter === item ? colors.blue : "#16181C",
             }}
           >
-            <Text style={{ fontSize: 12, fontWeight: "600", color: filter === item ? "#FFF" : colors.text }}>
+            <Text
+              style={{
+                fontSize: 12,
+                fontWeight: "600",
+                color: filter === item ? colors.text : colors.muted,
+              }}
+            >
               {item}
               {counts[item] ? ` · ${counts[item]}` : ""}
             </Text>
