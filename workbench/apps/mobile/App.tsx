@@ -138,6 +138,10 @@ class AppErrorBoundary extends Component<
   }
 }
 
+function isLocalWebOrigin(url: string) {
+  return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(url);
+}
+
 export default function App() {
   const [connection, setConnection] = useState<SavedConnection>();
   const [lastUrl, setLastUrl] = useState<string>();
@@ -165,9 +169,9 @@ export default function App() {
         if (saved) {
           setConnection(saved);
           setLastUrl(saved.url);
-        } else if (Platform.OS === "web" && !paired) {
-          // The browser on the computer is already trusted. A phone does not get a
-          // workspace for free: it starts on the create/sign-in screen instead.
+        } else if (Platform.OS === "web" && !paired && isLocalWebOrigin(defaultApiUrl)) {
+          // The local browser is already trusted. A cloud web entry or a phone does not
+          // get a workspace for free: it starts on the create/sign-in screen instead.
           try {
             const session = await createSession(defaultApiUrl);
             const next = { url: defaultApiUrl, token: session.token };
