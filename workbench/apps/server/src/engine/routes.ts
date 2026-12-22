@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import type {
   AgentIdentity,
@@ -28,6 +29,43 @@ const goalPatchSchema = z.object({
 export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: string } }> {
   const app = new Hono<{ Variables: { owner: string } }>();
   app.get("/", async (c) => c.json(await service.snapshot(c.get("owner"))));
+  /**
+   * Server-sent events for the cloud task dashboard. A phone keeps one connection
+   * open and receives a fresh snapshot only when tasks, notifications or worker
+   * state actually change, instead of re-fetching the whole workspace every 8s.
+   */
+  app.get("/events", (c) => {
+    const owner = c.get("owner");
+    return streamSSE(c, async (stream) => {
+      let last = "";
+      const onAbort = () => {
+        // stream.aborted is checked in the loop; the callback is a hook for
+        // runtimes that require an explicit abort listener to release resources.
+      };
+      stream.onAbort(onAbort);
+      while (!stream.aborted) {
+        try {
+          const snapshot = await service.snapshot(owner);
+          // Heartbeat timestamps change on every worker tick without changing any
+          // UI-visible state, so compare without them and only send real changes.
+          const marker = JSON.stringify({
+            ...snapshot,
+            worker: { running: snapshot.worker.running },
+          });
+          if (marker !== last) {
+            last = marker;
+            await stream.writeSSE({ event: "snapshot", data: JSON.stringify(snapshot) });
+          }
+        } catch (error) {
+          await stream.writeSSE({
+            event: "error",
+            data: JSON.stringify({ error: error instanceof Error ? error.message : String(error) }),
+          });
+        }
+        await stream.sleep(1200);
+      }
+    });
+  });
   app.post("/tasks", async (c) =>
     c.json(await service.createTask(c.get("owner"), await c.req.json()), 201),
   );

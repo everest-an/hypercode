@@ -1,3 +1,4 @@
+import { fetch as streamingFetch } from "expo/fetch";
 import {
   createContext,
   type ReactNode,
@@ -30,23 +31,27 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
   const requestVersion = useRef(0);
   const lastCacheWrite = useRef(0);
+  const applySnapshot = useCallback(
+    (next: AgentWorkspace) => {
+      setData(next);
+      setError("");
+      if (Date.now() - lastCacheWrite.current > 30_000) {
+        lastCacheWrite.current = Date.now();
+        void saveLocalAgentWorkspace(serverUrl, next).catch(() => {});
+      }
+    },
+    [serverUrl],
+  );
   const refresh = useCallback(async () => {
     const version = ++requestVersion.current;
     try {
       const next = await api.request<AgentWorkspace>("/api/agent", undefined, "GET", 75_000);
-      if (version === requestVersion.current) {
-        setData(next);
-        setError("");
-        if (Date.now() - lastCacheWrite.current > 30_000) {
-          lastCacheWrite.current = Date.now();
-          void saveLocalAgentWorkspace(serverUrl, next).catch(() => {});
-        }
-      }
+      if (version === requestVersion.current) applySnapshot(next);
     } catch (e) {
       if (version === requestVersion.current) setError(e instanceof Error ? e.message : String(e));
       throw e;
     }
-  }, [api, serverUrl]);
+  }, [api, applySnapshot]);
   useEffect(() => {
     let alive = true;
     void loadLocalAgentWorkspace(serverUrl).then((cached) => {
@@ -58,6 +63,68 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
       alive = false;
     };
   }, [serverUrl]);
+  // Event stream: one persistent SSE connection delivers task/approval/notification
+  // changes as soon as the cloud worker writes them. The interval poll below stays
+  // as a slow safety net for networks or proxies that buffer event streams.
+  useEffect(() => {
+    let alive = true;
+    let controller: AbortController | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const connect = async (attempt: number) => {
+      if (!alive) return;
+      controller = new AbortController();
+      try {
+        const response = await streamingFetch(api.url("/api/agent/events"), {
+          headers: {
+            Authorization: `Bearer ${api.token}`,
+            Accept: "text/event-stream",
+          },
+          signal: controller.signal,
+        });
+        if (!response.ok || !response.body) throw new Error(`Stream unavailable (${response.status})`);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (alive) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          let boundary = buffer.indexOf("\n\n");
+          while (boundary >= 0) {
+            const chunk = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            let event = "message";
+            let payload = "";
+            for (const raw of chunk.split("\n")) {
+              const line = raw.replace(/\r$/, "");
+              if (line.startsWith("event:")) event = line.slice(6).trim();
+              else if (line.startsWith("data:")) payload += (payload ? "\n" : "") + line.slice(5).trim();
+            }
+            if (event === "snapshot" && payload) {
+              try {
+                const next = JSON.parse(payload) as AgentWorkspace;
+                if (alive) applySnapshot(next);
+              } catch {
+                // A malformed event is ignored; the next snapshot repairs state.
+              }
+            }
+            boundary = buffer.indexOf("\n\n");
+          }
+        }
+        if (alive) throw new Error("Stream ended");
+      } catch {
+        if (!alive) return;
+        const delay = Math.min(15_000, 1200 * Math.pow(1.6, Math.min(attempt, 6)));
+        retry = setTimeout(() => void connect(attempt + 1), delay);
+      }
+    };
+    void connect(0);
+    return () => {
+      alive = false;
+      controller?.abort();
+      if (retry) clearTimeout(retry);
+    };
+  }, [api, applySnapshot]);
   useEffect(() => {
     const visible = () =>
       AppState.currentState !== "background" &&
@@ -74,10 +141,9 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
         });
     };
     poll();
-    // Three seconds kept the phone decoding a full agent snapshot even while
-    // the person was reading chat. Eight seconds keeps task state fresh without
-    // making the UI feel like it is constantly reloading.
-    const timer = setInterval(poll, 8000);
+    // SSE handles real-time changes. This slow poll only reconciles after sleep,
+    // reconnects or a proxy that buffers the event stream.
+    const timer = setInterval(poll, 30000);
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") poll();
     });
