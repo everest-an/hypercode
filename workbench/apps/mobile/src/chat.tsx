@@ -1089,10 +1089,12 @@ export function ChatScreen({
   const composerReady = localSelected || (loaded && isReady);
   const cursorEnd = cursor ? Math.min(cursor.end, draft.length) : draft.length;
   const textBeforeCursor = draft.slice(0, cursorEnd);
-  const mentionMatch =
-    !localSelected && focused ? /(?:^|\s)@([^\s@]*)$/.exec(textBeforeCursor) : null;
-  const skillMatch =
-    !localSelected && focused ? /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(textBeforeCursor) : null;
+  const mentionMatch = !localSelected
+    ? /(?:^|\s)@([^\s@]*)$/.exec(textBeforeCursor)
+    : null;
+  const skillMatch = !localSelected
+    ? /(?:^|\s)\/([a-zA-Z0-9-]*)$/.exec(textBeforeCursor)
+    : null;
   function insertAtTrigger(marker: "@" | "/", insert: string) {
     const at = textBeforeCursor.lastIndexOf(marker);
     if (at < 0) return;

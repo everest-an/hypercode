@@ -127,9 +127,11 @@ function SidebarRow({
 export function TabletSidebar({
   pending,
   onOpenMenu,
+  onCloseMenu,
 }: {
   pending: number;
   onOpenMenu: () => void;
+  onCloseMenu: () => void;
 }) {
   const { workspace: w, section, navigate, open, close } = useWorkspace();
   const { data } = useAgentWorkspace();
@@ -161,8 +163,12 @@ export function TabletSidebar({
     : activeTasks.some((task) => task.status === "running")
       ? "Working on a cloud task"
       : "Here when you need me";
-  function go(next: "activity" | "chat" | "ideas" | "goals" | "apps" | "mail" | "calendar" | "browser" | "files") {
+  function dismiss() {
+    onCloseMenu();
     close();
+  }
+  function go(next: "activity" | "chat" | "ideas" | "goals" | "apps" | "mail" | "calendar" | "browser" | "files") {
+    dismiss();
     navigate(next);
   }
   return (
@@ -230,7 +236,7 @@ export function TabletSidebar({
                 accessibilityRole="button"
                 accessibilityLabel={`Open task: ${task.title}`}
                 onPress={() => {
-                  close();
+                  dismiss();
                   open({ type: "task", taskId: task.id });
                 }}
                 style={({ pressed }) => ({
@@ -274,7 +280,7 @@ export function TabletSidebar({
             accessibilityRole="button"
             accessibilityLabel="Start a new side chat"
             onPress={() => {
-              close();
+              dismiss();
               start();
             }}
             style={({ pressed }) => [s.row, { gap: 4, opacity: pressed ? 0.6 : 1 }]}
@@ -301,7 +307,7 @@ export function TabletSidebar({
                 label="Main chat"
                 detail="Ongoing conversation"
                 onPress={() => {
-                  close();
+                  dismiss();
                   select({ id: mainId, existing: true });
                 }}
               />
@@ -319,7 +325,7 @@ export function TabletSidebar({
                     label={`Side chat ${index + 1}`}
                     detail="Open in this app"
                     onPress={() => {
-                      close();
+                      dismiss();
                       select(item);
                     }}
                   />
@@ -338,7 +344,7 @@ export function TabletSidebar({
                     icon={MessageCircle}
                     label={thread.name || "Untitled conversation"}
                     onPress={() => {
-                      close();
+                      dismiss();
                       select({ id: thread.id, existing: true });
                     }}
                   />

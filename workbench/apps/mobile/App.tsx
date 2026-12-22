@@ -438,7 +438,7 @@ function WorkspaceShell({
   prompt?: { id: number; text: string };
   quote?: { id: number; text: string };
 }) {
-  const { workspace, section, navigate, open } = useWorkspace();
+  const { workspace, section, navigate, open, close } = useWorkspace();
   const { data } = useAgentWorkspace();
   const {
     selection,
@@ -547,7 +547,14 @@ function WorkspaceShell({
           }}
         >
           {isWide && (
-            <TabletSidebar pending={pending} onOpenMenu={() => setThreadsOpen(true)} />
+            <TabletSidebar
+              pending={pending}
+              onOpenMenu={() => {
+                close();
+                setThreadsOpen(true);
+              }}
+              onCloseMenu={() => setThreadsOpen(false)}
+            />
           )}
           <View style={{ flex: 1, minWidth: 0, position: "relative" }}>
           {isWide && (
@@ -802,10 +809,10 @@ function WorkspaceShell({
               }}
             >
               <InlineSheetContext.Provider value={true}>
-                {detail ? (
-                  <Details key={detailKey} detail={detail} />
-                ) : threadsOpen ? (
+                {threadsOpen ? (
                   <ThreadsSheet onClose={() => setThreadsOpen(false)} />
+                ) : detail ? (
+                  <Details key={detailKey} detail={detail} />
                 ) : null}
               </InlineSheetContext.Provider>
             </View>

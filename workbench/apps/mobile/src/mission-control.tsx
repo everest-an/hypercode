@@ -15,7 +15,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import type { AgentTask } from "../../../packages/domain/src/agent";
 import { statusLabel } from "./agent-ui";
 import { useAgentWorkspace } from "./agent-workspace";
-import { Button, Card, Chip, colors, Empty, ErrorNotice, SectionHeading, s } from "./ui";
+import { Button, Card, colors, Empty, ErrorNotice, SectionHeading, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
 type MissionFilter = "All" | "Needs you" | "Running" | "Finished";
@@ -337,7 +337,7 @@ function TaskMissionCard({
 
 export function MissionControlScreen() {
   const { data, error, refresh } = useAgentWorkspace();
-  const { open, navigate, notify } = useWorkspace();
+  const { navigate, notify } = useWorkspace();
   const [filter, setFilter] = useState<MissionFilter>("All");
   const [pinned, setPinned] = useState<string[]>([]);
   const [showAllFinished, setShowAllFinished] = useState(false);
@@ -387,7 +387,9 @@ export function MissionControlScreen() {
             flexWrap: "wrap",
             padding: 18,
             borderRadius: 22,
-            backgroundColor: "#E8F2F8",
+            backgroundColor: colors.sky,
+            borderWidth: 1,
+            borderColor: colors.line,
           },
         ]}
       >
@@ -399,11 +401,11 @@ export function MissionControlScreen() {
           <Text style={[s.heading, { fontSize: 19 }]}>
             {needs.length
               ? `${needs.length} task${needs.length === 1 ? "" : "s"} waiting for you`
-              : running.length
-                ? `${running.length} task${running.length === 1 ? "" : "s"} running`
+              : running.length + paused.length
+                ? `${running.length + paused.length} task${running.length + paused.length === 1 ? "" : "s"} running`
                 : "Everything is under control"}
           </Text>
-          <Text style={[s.small, { color: "#617680" }]}>
+          <Text style={s.small}>
             Your cloud agent keeps working while this app is closed.
           </Text>
         </View>
