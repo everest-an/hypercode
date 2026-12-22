@@ -60,7 +60,8 @@ import { loadLocalWorkspace, saveLocalWorkspace } from "./src/local-cache";
 import { type PairingTarget, parsePairingLink } from "./src/pairing";
 import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
 import { ThreadsProvider, ThreadsSheet, useMuseThread } from "./src/threads";
-import { Button, colors, ErrorNotice, IconButton, Mascot, s } from "./src/ui";
+import { Button, colors, ErrorNotice, IconButton, InlineSheetContext, Mascot, s } from "./src/ui";
+import { TabletSidebar } from "./src/tablet-sidebar";
 import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
 
 const nav: { id: Section; label: string; icon: LucideIcon }[] = [
@@ -449,6 +450,9 @@ function WorkspaceShell({
   const [threadsOpen, setThreadsOpen] = useState(false);
   const { width } = useWindowDimensions();
   const desktop = width >= 900;
+  // iPad landscape (and desktop windows) get a persistent sidebar plus a
+  // detail pane, like a native split-view app; compact phones keep the tabs.
+  const isWide = width >= 1024;
   const pending =
     (data?.notifications.filter((n) => !n.read).length || 0) +
     workspace.actions.filter((a) => a.status === "awaiting_review").length;
@@ -467,6 +471,24 @@ function WorkspaceShell({
       ? "Picking up your next task…"
       : "Here when you need me";
   const title = titles[section] || titles.apps;
+  const detailKey = detail
+    ? detail.type === "task"
+      ? detail.taskId
+      : detail.type === "file"
+        ? detail.file.id
+        : detail.type === "browser"
+          ? detail.browser.id
+          : detail.type === "review"
+            ? detail.action.id
+            : detail.type === "mail"
+              ? detail.mail.id
+              : detail.type === "email"
+                ? JSON.stringify(detail.draft)
+                : detail.type === "event"
+                  ? detail.event?.id || "event-new"
+                  : detail.type
+    : undefined;
+  const inlineOverlay = isWide && (detail || threadsOpen);
   const Screen =
     section === "mail"
       ? MailScreen
@@ -512,7 +534,68 @@ function WorkspaceShell({
     <>
       <WorkspaceTools />
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }} edges={["top", "bottom"]}>
-        <View style={{ flex: 1, width: "100%", maxWidth: 760, alignSelf: "center" }}>
+        <View
+          style={{
+            flex: 1,
+            width: "100%",
+            maxWidth: isWide ? undefined : 760,
+            alignSelf: "center",
+            flexDirection: isWide ? "row" : "column",
+          }}
+        >
+          {isWide && (
+            <TabletSidebar pending={pending} onOpenMenu={() => setThreadsOpen(true)} />
+          )}
+          <View style={{ flex: 1, minWidth: 0, position: "relative" }}>
+          {isWide && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 12,
+                paddingHorizontal: 28,
+                paddingTop: 20,
+                paddingBottom: 14,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.line,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[s.title, { fontSize: 24 }]}>{title?.title}</Text>
+                {!!title?.subtitle && <Text style={s.muted}>{title.subtitle}</Text>}
+              </View>
+              <View style={[s.row, { gap: 8 }]}>
+                {section === "chat" && richThreads && (
+                  <IconButton
+                    icon={SquarePen}
+                    label="Start a new side chat"
+                    onPress={startThread}
+                  />
+                )}
+                <IconButton
+                  icon={Bell}
+                  label={`Notifications, ${pending} unread or pending`}
+                  onPress={() => open({ type: "notifications" })}
+                />
+                {pending > 0 && (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      width: 6,
+                      height: 6,
+                      borderRadius: 4,
+                      position: "absolute",
+                      top: 7,
+                      right: 9,
+                      backgroundColor: colors.blueDark,
+                    }}
+                  />
+                )}
+              </View>
+            </View>
+          )}
+          {!isWide && (
           <View
             style={{
               height: desktop ? 132 : 108,
@@ -589,6 +672,7 @@ function WorkspaceShell({
               )}
             </View>
           </View>
+          )}
           <View style={{ flex: 1, minHeight: 0 }}>
             {section !== "chat" && (
               <ScrollView
@@ -652,6 +736,7 @@ function WorkspaceShell({
               )}
             </View>
           </View>
+          {!isWide && (
           <View
             style={{
               paddingHorizontal: 22,
@@ -701,6 +786,28 @@ function WorkspaceShell({
               })}
             </View>
           </View>
+          )}
+          {inlineOverlay && (
+            <View
+              style={{
+                position: "absolute",
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: 0,
+                backgroundColor: colors.canvas,
+              }}
+            >
+              <InlineSheetContext.Provider value={true}>
+                {detail ? (
+                  <Details key={detailKey} detail={detail} />
+                ) : threadsOpen ? (
+                  <ThreadsSheet onClose={() => setThreadsOpen(false)} />
+                ) : null}
+              </InlineSheetContext.Provider>
+            </View>
+          )}
+          </View>
         </View>
         {/* 详情弹层是 Modal（web 上是 portal），普通绝对定位再高的 zIndex 也在它下面；
             所以提示也走 Modal——条件挂载让它的 portal 后建，才压得住先开的弹层 */}
@@ -735,29 +842,8 @@ function WorkspaceShell({
               {toastNotice}
             </View>
           ))}
-        {threadsOpen && <ThreadsSheet onClose={() => setThreadsOpen(false)} />}
-        {detail && (
-          <Details
-            key={
-              detail.type === "task"
-                ? detail.taskId
-                : detail.type === "file"
-                  ? detail.file.id
-                  : detail.type === "browser"
-                    ? detail.browser.id
-                    : detail.type === "mail"
-                      ? detail.mail.id
-                      : detail.type === "review"
-                        ? detail.action.id
-                        : detail.type === "email"
-                          ? JSON.stringify(detail.draft)
-                          : detail.type === "event"
-                            ? detail.event?.id || "event-new"
-                            : detail.type
-            }
-            detail={detail}
-          />
-        )}
+        {!isWide && threadsOpen && <ThreadsSheet onClose={() => setThreadsOpen(false)} />}
+        {!isWide && detail && <Details key={detailKey} detail={detail} />}
       </SafeAreaView>
     </>
   );
