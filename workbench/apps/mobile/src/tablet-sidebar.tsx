@@ -1,0 +1,361 @@
+import { useThreads } from "@copilotkit/react-native/headless";
+import {
+  CalendarDays,
+  FileText,
+  Globe2,
+  Lightbulb,
+  type LucideIcon,
+  Mail as MailIcon,
+  Menu,
+  MessageCircle,
+  PanelsTopLeft,
+  Plus,
+  Shapes,
+  SquareCheck,
+} from "lucide-react-native";
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import type { AgentTask } from "../../../packages/domain/src/agent";
+import { useAgentWorkspace } from "./agent-workspace";
+import { useMuseThread } from "./threads";
+import { colors, ErrorNotice, IconButton, Mascot, s } from "./ui";
+import { useWorkspace } from "./workspace";
+
+type NavItem = { id: "activity" | "chat" | "ideas" | "goals" | "apps"; label: string; icon: LucideIcon };
+const primaryNav: NavItem[] = [
+  { id: "activity", label: "Home", icon: PanelsTopLeft },
+  { id: "chat", label: "Chat", icon: MessageCircle },
+  { id: "ideas", label: "Ideas", icon: Lightbulb },
+  { id: "goals", label: "Goals", icon: SquareCheck },
+  { id: "apps", label: "Apps", icon: Shapes },
+];
+const utilityNav: { id: "mail" | "calendar" | "browser" | "files"; label: string; icon: LucideIcon }[] = [
+  { id: "mail", label: "Mail", icon: MailIcon },
+  { id: "calendar", label: "Calendar", icon: CalendarDays },
+  { id: "browser", label: "Browser", icon: Globe2 },
+  { id: "files", label: "Files", icon: FileText },
+];
+const activeTaskStatus = new Set<AgentTask["status"]>([
+  "queued",
+  "running",
+  "waiting_approval",
+  "waiting_input",
+  "paused",
+]);
+
+function taskLabel(status: AgentTask["status"]) {
+  if (status === "waiting_approval") return "Needs approval";
+  if (status === "waiting_input") return "Needs input";
+  if (status === "paused") return "Paused";
+  if (status === "queued") return "Queued";
+  return "Running";
+}
+function taskColor(status: AgentTask["status"]) {
+  if (status === "waiting_approval" || status === "waiting_input") return colors.blueDark;
+  if (status === "running") return "#54D18F";
+  return colors.muted;
+}
+
+function SectionLabel({ children }: { children: string }) {
+  return <Text style={[s.label, { paddingHorizontal: 10, marginTop: 16, marginBottom: 4 }]}>{children}</Text>;
+}
+
+function SidebarRow({
+  active,
+  icon: Icon,
+  label,
+  detail,
+  badge,
+  onPress,
+}: {
+  active?: boolean;
+  icon: LucideIcon;
+  label: string;
+  detail?: string;
+  badge?: number;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: !!active }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        paddingHorizontal: 10,
+        paddingVertical: 9,
+        borderRadius: 12,
+        backgroundColor: active ? "#1D2025" : pressed ? colors.line : "transparent",
+      })}
+    >
+      <Icon size={17} strokeWidth={1.8} color={active ? colors.text : colors.muted} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          numberOfLines={1}
+          style={{ color: active ? colors.text : "#D7DBDF", fontSize: 13, fontWeight: active ? "600" : "400" }}
+        >
+          {label}
+        </Text>
+        {!!detail && (
+          <Text numberOfLines={1} style={s.small}>
+            {detail}
+          </Text>
+        )}
+      </View>
+      {!!badge && badge > 0 && (
+        <View
+          style={{
+            minWidth: 18,
+            height: 18,
+            borderRadius: 9,
+            paddingHorizontal: 5,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.blue,
+          }}
+        >
+          <Text style={{ color: colors.blueDark, fontSize: 10, fontWeight: "700" }}>{badge}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
+/** Persistent left column for iPad / landscape split view: navigation, tasks and conversations. */
+export function TabletSidebar({
+  pending,
+  onOpenMenu,
+}: {
+  pending: number;
+  onOpenMenu: () => void;
+}) {
+  const { workspace: w, section, navigate, open, close } = useWorkspace();
+  const { data } = useAgentWorkspace();
+  const {
+    selection,
+    visited,
+    mainId,
+    loading: threadsLoading,
+    error: threadsError,
+    retry: retryThreads,
+    select,
+    start,
+    enabled: richThreads,
+  } = useMuseThread();
+  const threads = useThreads({
+    agentId: "default",
+    enabled: richThreads,
+    includeArchived: false,
+    limit: 20,
+  });
+  const agentName = data?.identity.name || "HyperCode";
+  const activeTasks = (data?.tasks ?? []).filter((task) => activeTaskStatus.has(task.status)).slice(0, 5);
+  const utility = ["mail", "calendar", "browser", "files"].includes(section);
+  const waiting = (data?.tasks ?? []).filter(
+    (task) => task.status === "waiting_approval" || task.status === "waiting_input",
+  ).length;
+  const status = waiting
+    ? `${waiting} task${waiting === 1 ? "" : "s"} waiting for you`
+    : activeTasks.some((task) => task.status === "running")
+      ? "Working on a cloud task"
+      : "Here when you need me";
+  function go(next: "activity" | "chat" | "ideas" | "goals" | "apps" | "mail" | "calendar" | "browser" | "files") {
+    close();
+    navigate(next);
+  }
+  return (
+    <View
+      style={{
+        width: 292,
+        backgroundColor: colors.card,
+        borderRightWidth: 1,
+        borderRightColor: colors.line,
+      }}
+    >
+      <View style={[s.between, { paddingHorizontal: 14, paddingTop: 16, paddingBottom: 8, gap: 8 }]}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${agentName} activity`}
+          onPress={() => go("activity")}
+          style={({ pressed }) => [s.row, { flex: 1, gap: 10, opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Mascot size={36} variant={data?.identity.avatar} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.heading}>{agentName}</Text>
+            <Text numberOfLines={1} style={s.small}>
+              {status}
+            </Text>
+          </View>
+        </Pressable>
+        <IconButton icon={Menu} label="More workspace options" onPress={onOpenMenu} />
+      </View>
+      <ScrollView
+        style={{ flex: 1 }}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: 10, paddingBottom: 24 }}
+      >
+        <View style={{ gap: 2 }}>
+          {primaryNav.map((item) => (
+            <SidebarRow
+              key={item.id}
+              active={section === item.id || (item.id === "apps" && utility)}
+              icon={item.icon}
+              label={item.label}
+              badge={item.id === "activity" ? pending : undefined}
+              onPress={() => go(item.id)}
+            />
+          ))}
+        </View>
+        <SectionLabel>Workspace</SectionLabel>
+        <View style={{ gap: 2 }}>
+          {utilityNav.map((item) => (
+            <SidebarRow
+              key={item.id}
+              active={section === item.id}
+              icon={item.icon}
+              label={item.label}
+              onPress={() => go(item.id)}
+            />
+          ))}
+        </View>
+
+        <SectionLabel>Cloud tasks</SectionLabel>
+        {activeTasks.length ? (
+          <View style={{ gap: 2 }}>
+            {activeTasks.map((task) => (
+              <Pressable
+                key={task.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Open task: ${task.title}`}
+                onPress={() => {
+                  close();
+                  open({ type: "task", taskId: task.id });
+                }}
+                style={({ pressed }) => ({
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 9,
+                  paddingHorizontal: 10,
+                  paddingVertical: 8,
+                  borderRadius: 12,
+                  backgroundColor: pressed ? colors.line : "transparent",
+                })}
+              >
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 4,
+                    backgroundColor: taskColor(task.status),
+                  }}
+                />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={{ color: "#D7DBDF", fontSize: 13 }}>
+                    {task.title}
+                  </Text>
+                  <Text numberOfLines={1} style={s.small}>
+                    {taskLabel(task.status)}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <Text style={[s.small, { paddingHorizontal: 10, paddingVertical: 6 }]}>
+            No active cloud tasks.
+          </Text>
+        )}
+
+        <View style={[s.between, { paddingHorizontal: 10, marginTop: 16, marginBottom: 4 }]}>
+          <Text style={s.label}>Chats</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Start a new side chat"
+            onPress={() => {
+              close();
+              start();
+            }}
+            style={({ pressed }) => [s.row, { gap: 4, opacity: pressed ? 0.6 : 1 }]}
+          >
+            <Plus size={13} color={colors.blueDark} />
+            <Text style={{ color: colors.blueDark, fontSize: 11, fontWeight: "600" }}>New</Text>
+          </Pressable>
+        </View>
+        {richThreads ? (
+          threadsLoading ? (
+            <ActivityIndicator color={colors.blueDark} style={{ marginVertical: 12 }} />
+          ) : threadsError ? (
+            <View style={{ gap: 8, paddingHorizontal: 10 }}>
+              <ErrorNotice error={threadsError} />
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry chats" onPress={retryThreads}>
+                <Text style={{ color: colors.blueDark, fontSize: 12 }}>Retry chats</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={{ gap: 2 }}>
+              <SidebarRow
+                active={section === "chat" && selection.id === mainId}
+                icon={MessageCircle}
+                label="Main chat"
+                detail="Ongoing conversation"
+                onPress={() => {
+                  close();
+                  select({ id: mainId, existing: true });
+                }}
+              />
+              {visited
+                .filter(
+                  (item) =>
+                    item.id !== mainId &&
+                    !threads.threads.some((saved) => saved.id === item.id),
+                )
+                .map((item, index) => (
+                  <SidebarRow
+                    key={item.id}
+                    active={section === "chat" && selection.id === item.id}
+                    icon={MessageCircle}
+                    label={`Side chat ${index + 1}`}
+                    detail="Open in this app"
+                    onPress={() => {
+                      close();
+                      select(item);
+                    }}
+                  />
+                ))}
+              {threads.threads
+                .filter(
+                  (thread) =>
+                    thread.id !== mainId &&
+                    !thread.archived &&
+                    !visited.some((item) => item.id === thread.id),
+                )
+                .map((thread) => (
+                  <SidebarRow
+                    key={thread.id}
+                    active={section === "chat" && selection.id === thread.id}
+                    icon={MessageCircle}
+                    label={thread.name || "Untitled conversation"}
+                    onPress={() => {
+                      close();
+                      select({ id: thread.id, existing: true });
+                    }}
+                  />
+                ))}
+              {!!threads.error?.message && <ErrorNotice error={threads.error.message} />}
+            </View>
+          )
+        ) : (
+          <SidebarRow
+            active={section === "chat"}
+            icon={MessageCircle}
+            label="Main chat"
+            detail={w.mode === "sample" ? "Saved in this workspace" : "Your conversation"}
+            onPress={() => go("chat")}
+          />
+        )}
+      </ScrollView>
+    </View>
+  );
+}

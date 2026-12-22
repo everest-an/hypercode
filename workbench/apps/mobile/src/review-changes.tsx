@@ -83,9 +83,9 @@ const statusLabel: Record<ComputerChangeFile["status"], string> = {
   changed: "C",
 };
 const statusColor: Record<ComputerChangeFile["status"], string> = {
-  added: "#1E6B43",
+  added: "#7AD9A6",
   modified: colors.blueDark,
-  deleted: "#9B2C2C",
+  deleted: colors.danger,
   changed: colors.muted,
 };
 
@@ -250,8 +250,8 @@ export function ReviewChanges({ running, active }: { running: boolean; active: b
                 <Text style={s.small}>binary</Text>
               ) : (
                 <Text style={[s.small, { fontFamily: mono }]}>
-                  <Text style={{ color: "#1E6B43" }}>+{file.additions}</Text>{" "}
-                  <Text style={{ color: "#9B2C2C" }}>-{file.deletions}</Text>
+                  <Text style={{ color: "#7AD9A6" }}>+{file.additions}</Text>{" "}
+                  <Text style={{ color: colors.danger }}>-{file.deletions}</Text>
                 </Text>
               )}
             </Pressable>
@@ -270,7 +270,7 @@ export function ReviewChanges({ running, active }: { running: boolean; active: b
                         style={{
                           paddingHorizontal: 12,
                           paddingVertical: 5,
-                          backgroundColor: "#EEF3F8",
+                          backgroundColor: colors.sky,
                           color: colors.blueDark,
                           fontFamily: mono,
                           fontSize: 11,
@@ -282,15 +282,15 @@ export function ReviewChanges({ running, active }: { running: boolean; active: b
                     );
                   const background =
                     line.kind === "add"
-                      ? "#E8F5EC"
+                      ? colors.green
                       : line.kind === "del"
-                        ? "#FBEAEA"
+                        ? "#2A1512"
                         : "transparent";
                   const color =
                     line.kind === "add"
-                      ? "#175C39"
+                      ? "#A4E8C0"
                       : line.kind === "del"
-                        ? "#8A2626"
+                        ? "#F3B0AA"
                         : colors.text;
                   const number = line.kind === "del" ? line.oldLine : line.newLine;
                   const prefix = line.kind === "add" ? "+" : line.kind === "del" ? "-" : " ";
@@ -306,7 +306,7 @@ export function ReviewChanges({ running, active }: { running: boolean; active: b
                         gap: 8,
                         paddingHorizontal: 10,
                         paddingVertical: 3,
-                        backgroundColor: pressed ? "#DCEBF8" : background,
+                        backgroundColor: pressed ? "#1D2A33" : background,
                       })}
                     >
                       <Text
@@ -352,7 +352,7 @@ export function ReviewChanges({ running, active }: { running: boolean; active: b
                     accessibilityRole="button"
                     accessibilityLabel={`Show all lines for ${file.path}`}
                     onPress={() => setShowAll((current) => ({ ...current, [file.path]: true }))}
-                    style={{ padding: 12, backgroundColor: "#F7F8F9" }}
+                    style={{ padding: 12, backgroundColor: "#16181C" }}
                   >
                     <Text style={[s.small, { color: colors.blueDark, textAlign: "center" }]}>
                       Show all {lines.length} lines

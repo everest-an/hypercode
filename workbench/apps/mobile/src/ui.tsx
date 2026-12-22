@@ -1,5 +1,5 @@
 import { ArrowUpRight, Check, ChevronRight, type LucideIcon, X } from "lucide-react-native";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, useContext } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -243,6 +243,11 @@ export function ErrorNotice({ error }: { error?: string }) {
     </View>
   ) : null;
 }
+/**
+ * On iPad split view, detail sheets render inline in the right pane so the
+ * sidebar and list stay visible instead of covering the whole window.
+ */
+export const InlineSheetContext = createContext(false);
 export function Sheet({
   title,
   subtitle,
@@ -258,7 +263,43 @@ export function Sheet({
 }) {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const inline = useContext(InlineSheetContext);
   const compact = width < 600;
+  const header = (
+    <View
+      style={[
+        s.between,
+        {
+          padding: inline ? 20 : compact ? 20 : 24,
+          borderBottomWidth: 1,
+          borderBottomColor: colors.line,
+        },
+      ]}
+    >
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text style={s.title}>{title}</Text>
+        {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
+      </View>
+      <IconButton icon={X} label="Close details" onPress={onClose} />
+    </View>
+  );
+  const body = (
+    <ScrollView
+      style={inline ? { flex: 1 } : undefined}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentContainerStyle={{ padding: inline ? 20 : compact ? 20 : 24 }}
+    >
+      {children}
+    </ScrollView>
+  );
+  if (inline)
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.canvas }}>
+        {header}
+        {body}
+      </View>
+    );
   return (
     <Modal transparent animationType={compact ? "slide" : "fade"} visible onRequestClose={onClose}>
       <View style={[s.modalShade, compact && { padding: 0, justifyContent: "flex-end" }]}>
@@ -294,25 +335,8 @@ export function Sheet({
               }}
             />
           )}
-          <View
-            style={[
-              s.between,
-              { padding: compact ? 20 : 24, borderBottomWidth: 1, borderBottomColor: colors.line },
-            ]}
-          >
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={s.title}>{title}</Text>
-              {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
-            </View>
-            <IconButton icon={X} label="Close details" onPress={onClose} />
-          </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            keyboardDismissMode="on-drag"
-            contentContainerStyle={{ padding: compact ? 20 : 24 }}
-          >
-            {children}
-          </ScrollView>
+          {header}
+          {body}
         </View>
       </View>
     </Modal>
