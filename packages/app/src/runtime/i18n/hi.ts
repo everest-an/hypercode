@@ -48,9 +48,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "लॉग निर्यात करें",
   "desktop.recovery.action.keepWaiting": "प्रतीक्षा जारी रखें",
   "desktop.recovery.action.quit": "बाहर निकलें",
-  "desktop.recovery.loadFailed": "OpenCode लोड नहीं हो सका",
-  "desktop.recovery.terminated": "OpenCode विंडो अनपेक्षित रूप से बंद हो गई",
-  "desktop.recovery.unresponsive": "OpenCode प्रतिसाद नहीं दे रहा है",
+  "desktop.recovery.loadFailed": "HyperCode लोड नहीं हो सका",
+  "desktop.recovery.terminated": "HyperCode विंडो अनपेक्षित रूप से बंद हो गई",
+  "desktop.recovery.unresponsive": "HyperCode प्रतिसाद नहीं दे रहा है",
   "desktop.recovery.unresponsive.detail":
     "आप ऐप को पुनः लॉन्च कर सकते हैं, लॉग खोल सकते हैं या प्रतीक्षा जारी रख सकते हैं।",
   "desktop.recovery.loadFailed.detail": "विंडो: {{window}}\nURL: {{url}}\nत्रुटि: {{code}} {{description}}",
@@ -274,8 +274,8 @@ export const dict = {
   "error.page.action.checkUpdates": "अद्यतन के लिए जाँच",
   "error.page.action.updateTo": "{{version}} पर अपडेट करें",
   "error.page.circular": "[Circular]",
-  "error.page.report.prefix": "कृपया इस त्रुटि की रिपोर्ट OpenCode टीम को करें",
-  "error.page.report.discord": "Discord पर",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "संस्करण: {{version}}",
   "error.dev.rootNotFound":
     "मूल तत्व नहीं मिला. क्या आप इसे अपने index.html में जोड़ना भूल गए? या हो सकता है कि आईडी विशेषता गलत वर्तनी हो गई हो?",
@@ -294,9 +294,9 @@ export const dict = {
   "error.chain.responseBody": "प्रतिक्रिया निकाय:\n{{body}}",
   "error.chain.didYouMean": "क्या आपका मतलब था: {{suggestions}}",
   "error.chain.modelNotFound": "मॉडल नहीं मिला: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "अपने कॉन्फ़िगरेशन (opencode.json) प्रोवाइडर/मॉडल नामों की जाँच करें",
+  "error.chain.checkConfig": "अपने कॉन्फ़िगरेशन प्रोवाइडर/मॉडल नामों की जाँच करें",
   "error.chain.mcpFailed":
-    'MCP सर्वर "{{name}}" विफल रहा। ध्यान दें, OpenCode अभी तक MCP प्रमाणीकरण का समर्थन नहीं करता है।',
+    'MCP सर्वर "{{name}}" विफल रहा। ध्यान दें, HyperCode अभी तक MCP प्रमाणीकरण का समर्थन नहीं करता है।',
   "error.chain.providerAuthFailed": "प्रोवाइडर प्रमाणीकरण विफल ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     'प्रोवाइडर "{{provider}}" शुरू नहीं किया जा सका। क्रेडेंशियल और कॉन्फ़िगरेशन की जाँच करें।',

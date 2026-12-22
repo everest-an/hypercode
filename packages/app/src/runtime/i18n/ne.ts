@@ -51,9 +51,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "लग निर्यात गर्नुहोस्",
   "desktop.recovery.action.keepWaiting": "प्रतीक्षा गरिरहनुहोस्",
   "desktop.recovery.action.quit": "छोड्नुहोस्",
-  "desktop.recovery.loadFailed": "OpenCode लोड हुन सकेन",
-  "desktop.recovery.terminated": "OpenCode विन्डो अप्रत्याशित रूपमा समाप्त भयो",
-  "desktop.recovery.unresponsive": "OpenCode ले प्रतिक्रिया दिइरहेको छैन",
+  "desktop.recovery.loadFailed": "HyperCode लोड हुन सकेन",
+  "desktop.recovery.terminated": "HyperCode विन्डो अप्रत्याशित रूपमा समाप्त भयो",
+  "desktop.recovery.unresponsive": "HyperCode ले प्रतिक्रिया दिइरहेको छैन",
   "desktop.recovery.unresponsive.detail":
     "तपाईं एप पुन: लन्च गर्न सक्नुहुन्छ, लगहरू खोल्न सक्नुहुन्छ वा पर्खन सक्नुहुन्छ।",
   "desktop.recovery.loadFailed.detail": "विन्डो: {{window}}\nURL: {{url}}\nत्रुटि: {{code}} {{description}}",
@@ -270,8 +270,8 @@ export const dict = {
   "error.page.action.checkUpdates": "अपडेटहरूको लागि जाँच गर्नुहोस्",
   "error.page.action.updateTo": "{{version}} मा अद्यावधिक गर्नुहोस्",
   "error.page.circular": "[परिपत्र]",
-  "error.page.report.prefix": "कृपया यो त्रुटि OpenCode टोलीलाई रिपोर्ट गर्नुहोस्",
-  "error.page.report.discord": "Discord मा",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "संस्करण: {{version}}",
   "error.dev.rootNotFound":
     "मूल तत्व फेला परेन। के तपाईंले यसलाई आफ्नो index.html मा थप्न बिर्सनुभयो? वा हुनसक्छ आईडी विशेषता गलत हिज्जे भयो?",
@@ -290,9 +290,9 @@ export const dict = {
   "error.chain.responseBody": "प्रतिक्रिया मुख्य भाग:\n{{body}}",
   "error.chain.didYouMean": "के तपाईको मतलब: {{suggestions}}",
   "error.chain.modelNotFound": "मोडेल फेला परेन: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "आफ्नो कन्फिगरेसन (opencode.json) प्रदायक/मोडेल नामहरू जाँच गर्नुहोस्",
+  "error.chain.checkConfig": "आफ्नो कन्फिगरेसन प्रदायक/मोडेल नामहरू जाँच गर्नुहोस्",
   "error.chain.mcpFailed":
-    'MCP सर्भर "{{name}}" असफल भयो। नोट गर्नुहोस्, OpenCode ले अझै पनि MCP प्रमाणीकरणलाई समर्थन गर्दैन।',
+    'MCP सर्भर "{{name}}" असफल भयो। नोट गर्नुहोस्, HyperCode ले अझै पनि MCP प्रमाणीकरणलाई समर्थन गर्दैन।',
   "error.chain.providerAuthFailed": "प्रदायक प्रमाणीकरण असफल भयो ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     'प्रदायक "{{provider}}" प्रारम्भ गर्न असफल भयो। प्रमाण र कन्फिगरेसन जाँच गर्नुहोस्।',

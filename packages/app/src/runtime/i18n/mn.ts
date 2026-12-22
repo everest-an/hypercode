@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Экспортын бүртгэл",
   "desktop.recovery.action.keepWaiting": "Үргэлжлүүлэн хүлээ",
   "desktop.recovery.action.quit": "Гарах",
-  "desktop.recovery.loadFailed": "OpenCode ачаалж чадсангүй",
-  "desktop.recovery.terminated": "OpenCode цонх гэнэт хаагдсан",
-  "desktop.recovery.unresponsive": "OpenCode хариу өгөхгүй байна",
+  "desktop.recovery.loadFailed": "HyperCode ачаалж чадсангүй",
+  "desktop.recovery.terminated": "HyperCode цонх гэнэт хаагдсан",
+  "desktop.recovery.unresponsive": "HyperCode хариу өгөхгүй байна",
   "desktop.recovery.unresponsive.detail":
     "Та програмаа дахин ажиллуулж, бүртгэлийг нээж эсвэл үргэлжлүүлэн хүлээх боломжтой.",
   "desktop.recovery.loadFailed.detail": "Цонх: {{window}}\nURL: {{url}}\nАлдаа: {{code}} {{description}}",
@@ -266,8 +266,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Шинэчлэлт байгаа эсэхийг шалгана уу",
   "error.page.action.updateTo": "{{version}} руу шинэчлэх",
   "error.page.circular": "[Тойрог]",
-  "error.page.report.prefix": "Энэ алдааг OpenCode багт мэдэгдэнэ үү",
-  "error.page.report.discord": "Discord дээр",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Хувилбар: {{version}}",
   "error.dev.rootNotFound":
     "Үндэс элемент олдсонгүй. Та үүнийг index.html дээрээ нэмэхээ мартсан уу? Эсвэл id атрибутыг буруу бичсэн байж магадгүй юм уу?",
@@ -286,9 +286,9 @@ export const dict = {
   "error.chain.responseBody": "Хариу өгөх байгууллага:\n{{body}}",
   "error.chain.didYouMean": "Та: {{suggestions}} гэсэн үг үү",
   "error.chain.modelNotFound": "Загвар олдсонгүй: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Өөрийн тохиргооны (opencode.json) үйлчилгээ үзүүлэгч/загварын нэрийг шалгана уу",
+  "error.chain.checkConfig": "Өөрийн тохиргооны үйлчилгээ үзүүлэгч/загварын нэрийг шалгана уу",
   "error.chain.mcpFailed":
-    'MCP сервер "{{name}}" амжилтгүй боллоо. OpenCode нь MCP баталгаажуулалтыг хараахан дэмждэггүйг анхаарна уу.',
+    'MCP сервер "{{name}}" амжилтгүй боллоо. HyperCode нь MCP баталгаажуулалтыг хараахан дэмждэггүйг анхаарна уу.',
   "error.chain.providerAuthFailed":
     "Үйлчилгээ үзүүлэгчийн баталгаажуулалт амжилтгүй болсон ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":

@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Εξαγωγή αρχείων καταγραφής",
   "desktop.recovery.action.keepWaiting": "Συνεχίστε την αναμονή",
   "desktop.recovery.action.quit": "Τερματισμός",
-  "desktop.recovery.loadFailed": "OpenCode απέτυχε η φόρτωση",
-  "desktop.recovery.terminated": "OpenCode το παράθυρο τερματίστηκε απροσδόκητα",
-  "desktop.recovery.unresponsive": "OpenCode δεν αποκρίνεται",
+  "desktop.recovery.loadFailed": "HyperCode απέτυχε η φόρτωση",
+  "desktop.recovery.terminated": "HyperCode το παράθυρο τερματίστηκε απροσδόκητα",
+  "desktop.recovery.unresponsive": "HyperCode δεν αποκρίνεται",
   "desktop.recovery.unresponsive.detail":
     "Μπορείτε να επανεκκινήσετε την εφαρμογή, να ανοίξετε τα αρχεία καταγραφής ή να συνεχίσετε να περιμένετε.",
   "desktop.recovery.loadFailed.detail": "Παράθυρο: {{window}}\nURL: {{url}}\nΣφάλμα: {{code}} {{description}}",
@@ -267,8 +267,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Έλεγχος για ενημερώσεις",
   "error.page.action.updateTo": "Ενημέρωση σε {{version}}",
   "error.page.circular": "[Circular]",
-  "error.page.report.prefix": "Αναφέρετε αυτό το σφάλμα στην ομάδα OpenCode",
-  "error.page.report.discord": "στο Discord",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Έκδοση: {{version}}",
   "error.dev.rootNotFound":
     "Το στοιχείο ρίζας δεν βρέθηκε. Ξεχάσατε να το προσθέσετε στο index.html; Ή μήπως το χαρακτηριστικό id γράφτηκε λάθος;",
@@ -288,9 +288,9 @@ export const dict = {
   "error.chain.responseBody": "Σώμα απόκρισης:\n{{body}}",
   "error.chain.didYouMean": "Μήπως εννοείτε: {{suggestions}}",
   "error.chain.modelNotFound": "Το μοντέλο δεν βρέθηκε: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Ελέγξτε τη διαμόρφωση (opencode.json) ονόματα παρόχου/μοντέλων",
+  "error.chain.checkConfig": "Ελέγξτε τη διαμόρφωση ονόματα παρόχου/μοντέλων",
   "error.chain.mcpFailed":
-    'MCP διακομιστής "{{name}}" απέτυχε. Σημείωση, το OpenCode δεν υποστηρίζει ακόμη έλεγχο ταυτότητας MCP.',
+    'MCP διακομιστής "{{name}}" απέτυχε. Σημείωση, το HyperCode δεν υποστηρίζει ακόμη έλεγχο ταυτότητας MCP.',
   "error.chain.providerAuthFailed": "Ο έλεγχος ταυτότητας παρόχου απέτυχε ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     'Απέτυχε η προετοιμασία του παρόχου "{{provider}}". Ελέγξτε τα διαπιστευτήρια και τη διαμόρφωση.',

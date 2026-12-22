@@ -53,9 +53,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Naplók exportálása",
   "desktop.recovery.action.keepWaiting": "Várakozás folytatása",
   "desktop.recovery.action.quit": "Kilépés",
-  "desktop.recovery.loadFailed": "Az OpenCode betöltése sikertelen",
-  "desktop.recovery.terminated": "Az OpenCode ablaka váratlanul leállt",
-  "desktop.recovery.unresponsive": "Az OpenCode nem válaszol",
+  "desktop.recovery.loadFailed": "Az HyperCode betöltése sikertelen",
+  "desktop.recovery.terminated": "Az HyperCode ablaka váratlanul leállt",
+  "desktop.recovery.unresponsive": "Az HyperCode nem válaszol",
   "desktop.recovery.unresponsive.detail":
     "Újraindíthatja az alkalmazást, megnyithatja a naplókat, vagy folytathatja a várakozást.",
   "desktop.recovery.loadFailed.detail": "Ablak: {{window}}\nURL: {{url}}\nHiba: {{code}} {{description}}",
@@ -268,8 +268,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Ellenőrizze a frissítéseket",
   "error.page.action.updateTo": "Frissítés a {{version}}-re",
   "error.page.circular": "[Kör alakú]",
-  "error.page.report.prefix": "Kérjük, jelentse ezt a hibát a OpenCode csapatának",
-  "error.page.report.discord": "a Discord-n",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Kivitel: {{version}}",
   "error.dev.rootNotFound":
     "A gyökérelem nem található. Elfelejtette hozzáadni az index.html-hez? Vagy lehet, hogy az id attribútumot rosszul írták?",
@@ -288,9 +288,9 @@ export const dict = {
   "error.chain.responseBody": "Válasz törzse:\n{{body}}",
   "error.chain.didYouMean": "Erre gondolt: {{suggestions}}?",
   "error.chain.modelNotFound": "A modell nem található: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Ellenőrizze a konfigurációs (opencode.json) szolgáltató/modell nevét",
+  "error.chain.checkConfig": "Ellenőrizze a konfigurációs szolgáltató/modell nevét",
   "error.chain.mcpFailed":
-    'A "{{name}}" MCP szerver meghibásodott. Megjegyzés: a OpenCode még nem támogatja a MCP hitelesítést.',
+    'A "{{name}}" MCP szerver meghibásodott. Megjegyzés: a HyperCode még nem támogatja a MCP hitelesítést.',
   "error.chain.providerAuthFailed": "A szolgáltató hitelesítése nem sikerült ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     "Nem sikerült inicializálni a „{{provider}}” szolgáltatót. Ellenőrizze a hitelesítő adatokat és a konfigurációt.",

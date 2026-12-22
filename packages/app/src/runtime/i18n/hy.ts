@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Արտահանման մատյաններ",
   "desktop.recovery.action.keepWaiting": "Շարունակեք սպասել",
   "desktop.recovery.action.quit": "Դուրս գալ",
-  "desktop.recovery.loadFailed": "OpenCode չհաջողվեց բեռնել",
-  "desktop.recovery.terminated": "OpenCode պատուհանն անսպասելիորեն ավարտվեց",
-  "desktop.recovery.unresponsive": "OpenCode-ը չի արձագանքում",
+  "desktop.recovery.loadFailed": "HyperCode չհաջողվեց բեռնել",
+  "desktop.recovery.terminated": "HyperCode պատուհանն անսպասելիորեն ավարտվեց",
+  "desktop.recovery.unresponsive": "HyperCode-ը չի արձագանքում",
   "desktop.recovery.unresponsive.detail":
     "Դուք կարող եք վերագործարկել հավելվածը, բացել տեղեկամատյանները կամ շարունակել սպասել:",
   "desktop.recovery.loadFailed.detail": "Պատուհան՝ {{window}}\nURL: {{url}}\nՍխալ՝ {{code}} {{description}}",
@@ -266,8 +266,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Ստուգեք թարմացումների համար",
   "error.page.action.updateTo": "Թարմացնել {{version}}",
   "error.page.circular": "[Circular]",
-  "error.page.report.prefix": "Խնդրում ենք հայտնել այս սխալի մասին OpenCode թիմին",
-  "error.page.report.discord": "Discord",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Տարբերակ՝ {{version}}",
   "error.dev.rootNotFound":
     "Արմատային տարրը չի գտնվել։ Մոռացե՞լ եք այն ավելացնել ձեր index.html-ում: Կամ գուցե id հատկանիշը սխալ է գրվել:",
@@ -286,9 +286,9 @@ export const dict = {
   "error.chain.responseBody": "Պատասխանող մարմին՝\n{{body}}",
   "error.chain.didYouMean": "Դուք նկատի ունեք՝ {{suggestions}}",
   "error.chain.modelNotFound": "Մոդելը չի ​​գտնվել՝ {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Ստուգեք ձեր կազմաձևը (opencode.json) մատակարարի/մոդելի անունները",
+  "error.chain.checkConfig": "Ստուգեք ձեր կազմաձևը մատակարարի/մոդելի անունները",
   "error.chain.mcpFailed":
-    "MCP «{{name}}» սերվերը ձախողվեց: Նկատի ունեցեք, որ OpenCode-ը դեռ չի աջակցում MCP նույնականացումը:",
+    "MCP «{{name}}» սերվերը ձախողվեց: Նկատի ունեցեք, որ HyperCode-ը դեռ չի աջակցում MCP նույնականացումը:",
   "error.chain.providerAuthFailed": "Մատակարարի նույնականացումը ձախողվեց ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     "Չհաջողվեց նախաստորագրել «{{provider}}» մատակարարը։ Ստուգեք հավատարմագրերը և կազմաձևումը:",

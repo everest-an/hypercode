@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Експортиране на регистрационни файлове",
   "desktop.recovery.action.keepWaiting": "Продължете да чакате",
   "desktop.recovery.action.quit": "Откажете се",
-  "desktop.recovery.loadFailed": "OpenCode не успя да се зареди",
-  "desktop.recovery.terminated": "Прозорецът OpenCode приключи неочаквано",
-  "desktop.recovery.unresponsive": "OpenCode не отговаря",
+  "desktop.recovery.loadFailed": "HyperCode не успя да се зареди",
+  "desktop.recovery.terminated": "Прозорецът HyperCode приключи неочаквано",
+  "desktop.recovery.unresponsive": "HyperCode не отговаря",
   "desktop.recovery.unresponsive.detail":
     "Можете да рестартирате приложението, да отворите регистрационните файлове или да продължите да чакате.",
   "desktop.recovery.loadFailed.detail": "Прозорец: {{window}}\nURL: {{url}}\nГрешка: {{code}} {{description}}",
@@ -266,8 +266,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Проверете за актуализации",
   "error.page.action.updateTo": "Актуализиране до {{version}}",
   "error.page.circular": "[Кръгло]",
-  "error.page.report.prefix": "Моля, докладвайте тази грешка на екипа на OpenCode",
-  "error.page.report.discord": "на Discord",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Версия: {{version}}",
   "error.dev.rootNotFound":
     "Основният елемент не е намерен. Забравихте ли да го добавите към вашия index.html? Или може би атрибутът id е изписан неправилно?",
@@ -286,9 +286,9 @@ export const dict = {
   "error.chain.responseBody": "Тяло на отговора:\n{{body}}",
   "error.chain.didYouMean": "Може би имахте предвид: {{suggestions}}",
   "error.chain.modelNotFound": "Моделът не е намерен: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Проверете имената на доставчика/модела на вашата конфигурация (opencode.json).",
+  "error.chain.checkConfig": "Проверете имената на доставчика/модела на вашата конфигурация.",
   "error.chain.mcpFailed":
-    'MCP сървър "{{name}}" не успя. Имайте предвид, че OpenCode все още не поддържа MCP удостоверяване.',
+    'MCP сървър "{{name}}" не успя. Имайте предвид, че HyperCode все още не поддържа MCP удостоверяване.',
   "error.chain.providerAuthFailed": "Неуспешно удостоверяване на доставчика ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     "Неуспешно инициализиране на доставчика „{{provider}}“. Проверете идентификационните данни и конфигурацията.",

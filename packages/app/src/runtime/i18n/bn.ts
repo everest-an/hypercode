@@ -51,9 +51,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "রপ্তানি লগ",
   "desktop.recovery.action.keepWaiting": "অপেক্ষায় থাকুন",
   "desktop.recovery.action.quit": "প্রস্থান করুন",
-  "desktop.recovery.loadFailed": "OpenCode লোড হতে ব্যর্থ হয়েছে৷",
-  "desktop.recovery.terminated": "OpenCode উইন্ডো অপ্রত্যাশিতভাবে বন্ধ হয়ে গেছে",
-  "desktop.recovery.unresponsive": "OpenCode সাড়া দিচ্ছে না",
+  "desktop.recovery.loadFailed": "HyperCode লোড হতে ব্যর্থ হয়েছে৷",
+  "desktop.recovery.terminated": "HyperCode উইন্ডো অপ্রত্যাশিতভাবে বন্ধ হয়ে গেছে",
+  "desktop.recovery.unresponsive": "HyperCode সাড়া দিচ্ছে না",
   "desktop.recovery.unresponsive.detail":
     "আপনি অ্যাপটি পুনরায় চালু করতে পারেন, লগগুলি খুলতে পারেন বা অপেক্ষা করতে পারেন৷",
   "desktop.recovery.loadFailed.detail": "উইন্ডো: {{window}}\nURL: {{url}}\nত্রুটি: {{code}} {{description}}",
@@ -270,8 +270,8 @@ export const dict = {
   "error.page.action.checkUpdates": "আপডেটের জন্য চেক করুন",
   "error.page.action.updateTo": "{{version}}-এ আপডেট করুন",
   "error.page.circular": "[সার্কুলার]",
-  "error.page.report.prefix": "অনুগ্রহ করে এই ত্রুটিটি OpenCode টিমের কাছে রিপোর্ট করুন",
-  "error.page.report.discord": "Discord-এ",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "সংস্করণ: {{version}}",
   "error.dev.rootNotFound":
     "মূল উপাদান পাওয়া যায়নি. আপনি কি আপনার index.html এ যোগ করতে ভুলে গেছেন? অথবা হয়তো আইডি অ্যাট্রিবিউট ভুল বানান হয়েছে?",
@@ -290,9 +290,9 @@ export const dict = {
   "error.chain.responseBody": "প্রতিক্রিয়ার অংশ:\n{{body}}৷",
   "error.chain.didYouMean": "আপনি কি বলতে চাইছেন: {{suggestions}}",
   "error.chain.modelNotFound": "মডেল পাওয়া যায়নি: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "আপনার কনফিগারেশন (opencode.json) প্রদানকারী/মডেলের নাম পরীক্ষা করুন",
+  "error.chain.checkConfig": "আপনার কনফিগারেশন প্রদানকারী/মডেলের নাম পরীক্ষা করুন",
   "error.chain.mcpFailed":
-    'MCP সার্ভার "{{name}}" ব্যর্থ হয়েছে৷ মনে রাখবেন, OpenCode এখনও MCP প্রমাণীকরণ সমর্থন করে না।',
+    'MCP সার্ভার "{{name}}" ব্যর্থ হয়েছে৷ মনে রাখবেন, HyperCode এখনও MCP প্রমাণীকরণ সমর্থন করে না।',
   "error.chain.providerAuthFailed": "প্রদানকারীর প্রমাণীকরণ ব্যর্থ হয়েছে ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     '"{{provider}}" প্রদানকারী শুরু করতে ব্যর্থ হয়েছে৷ শংসাপত্র এবং কনফিগারেশন চেক করুন.',

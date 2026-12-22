@@ -48,9 +48,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "لاگز برآمد کریں",
   "desktop.recovery.action.keepWaiting": "انتظار جاری رکھیں",
   "desktop.recovery.action.quit": "بند کریں",
-  "desktop.recovery.loadFailed": "OpenCode لوڈ نہیں ہو سکا",
-  "desktop.recovery.terminated": "OpenCode ونڈو غیر متوقع طور پر بند ہو گئی",
-  "desktop.recovery.unresponsive": "OpenCode جواب نہیں دے رہا",
+  "desktop.recovery.loadFailed": "HyperCode لوڈ نہیں ہو سکا",
+  "desktop.recovery.terminated": "HyperCode ونڈو غیر متوقع طور پر بند ہو گئی",
+  "desktop.recovery.unresponsive": "HyperCode جواب نہیں دے رہا",
   "desktop.recovery.unresponsive.detail":
     "آپ ایپ کو دوبارہ چلا سکتے ہیں، لاگز کھول سکتے ہیں یا انتظار جاری رکھ سکتے ہیں۔",
   "desktop.recovery.loadFailed.detail":
@@ -276,8 +276,8 @@ export const dict = {
   "error.page.action.checkUpdates": "اپ ڈیٹس کے لیے چیک کریں۔",
   "error.page.action.updateTo": "\u2068{{version}}\u2069 میں اپ ڈیٹ کریں۔",
   "error.page.circular": "[سرکلر]",
-  "error.page.report.prefix": "براہ کرم OpenCode ٹیم کو اس غلطی کی اطلاع دیں۔",
-  "error.page.report.discord": "Discord پر",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "ورژن: \u2068{{version}}\u2069",
   "error.dev.rootNotFound":
     "روٹ عنصر نہیں ملا۔ کیا آپ اسے اپنے index.html میں شامل کرنا بھول گئے؟ یا ہو سکتا ہے کہ آئی ڈی وصف کی ہجے غلط ہو گئی ہو؟",
@@ -296,9 +296,9 @@ export const dict = {
   "error.chain.responseBody": "جواب کا متن:\n\u2068{{body}}\u2069",
   "error.chain.didYouMean": "کیا آپ کا مطلب ہے: \u2068{{suggestions}}\u2069؟",
   "error.chain.modelNotFound": "ماڈل نہیں ملا: \u2068{{provider}}\u2069/\u2068{{model}}\u2069",
-  "error.chain.checkConfig": "اپنی تشکیل (opencode.json) فراہم کنندہ/ماڈل کے نام چیک کریں۔",
+  "error.chain.checkConfig": "اپنی تشکیل فراہم کنندہ/ماڈل کے نام چیک کریں۔",
   "error.chain.mcpFailed":
-    'MCP سرور "\u2068{{name}}\u2069" ناکام ہو گیا۔ نوٹ، OpenCode ابھی تک MCP تصدیق کو سپورٹ نہیں کرتا ہے۔',
+    'MCP سرور "\u2068{{name}}\u2069" ناکام ہو گیا۔ نوٹ، HyperCode ابھی تک MCP تصدیق کو سپورٹ نہیں کرتا ہے۔',
   "error.chain.providerAuthFailed":
     "فراہم کنندہ کی توثیق ناکام ہوگئی (\u2068{{provider}}\u2069): \u2068{{message}}\u2069",
   "error.chain.providerInitFailed":

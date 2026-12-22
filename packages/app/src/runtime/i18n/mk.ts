@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Извоз на дневници",
   "desktop.recovery.action.keepWaiting": "Продолжете да чекате",
   "desktop.recovery.action.quit": "Откажи",
-  "desktop.recovery.loadFailed": "OpenCode не успеа да се вчита",
-  "desktop.recovery.terminated": "Прозорецот OpenCode неочекувано заврши",
-  "desktop.recovery.unresponsive": "OpenCode не реагира",
+  "desktop.recovery.loadFailed": "HyperCode не успеа да се вчита",
+  "desktop.recovery.terminated": "Прозорецот HyperCode неочекувано заврши",
+  "desktop.recovery.unresponsive": "HyperCode не реагира",
   "desktop.recovery.unresponsive.detail":
     "Може да ја рестартирате апликацијата, да ги отворите дневниците или да продолжите да чекате.",
   "desktop.recovery.loadFailed.detail": "Прозорец: {{window}}\nURL: {{url}}\nГрешка: {{code}} {{description}}",
@@ -266,8 +266,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Проверете дали има ажурирања",
   "error.page.action.updateTo": "Ажурирајте до {{version}}",
   "error.page.circular": "[Кружни]",
-  "error.page.report.prefix": "Ве молиме пријавете ја оваа грешка на тимот OpenCode",
-  "error.page.report.discord": "на Discord",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Верзија: {{version}}",
   "error.dev.rootNotFound":
     "Не е пронајден корен елемент. Дали заборавивте да го додадете во вашата index.html? Или можеби атрибутот id е погрешно напишан?",
@@ -286,9 +286,9 @@ export const dict = {
   "error.chain.responseBody": "Тело за одговор:\n{{body}}",
   "error.chain.didYouMean": "Дали сакаше да каже: {{suggestions}}",
   "error.chain.modelNotFound": "Моделот не е пронајден: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Проверете ги имињата на давателот/моделот за конфигурација (opencode.json).",
+  "error.chain.checkConfig": "Проверете ги имињата на давателот/моделот за конфигурација.",
   "error.chain.mcpFailed":
-    "MCP серверот „{{name}}“ не успеа. Забелешка, OpenCode сè уште не поддржува автентикација MCP.",
+    "MCP серверот „{{name}}“ не успеа. Забелешка, HyperCode сè уште не поддржува автентикација MCP.",
   "error.chain.providerAuthFailed": "Неуспешна автентикација на провајдерот ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     "Не успеа да се иницијализира провајдерот „{{provider}}“. Проверете ги ингеренциите и конфигурацијата.",

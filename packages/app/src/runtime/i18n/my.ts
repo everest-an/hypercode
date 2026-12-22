@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "မှတ်တမ်းများ ထုတ်ယူရန်",
   "desktop.recovery.action.keepWaiting": "ဆက်စောင့်ပါ။",
   "desktop.recovery.action.quit": "ထွက်လိုက်ပါ။",
-  "desktop.recovery.loadFailed": "OpenCode ကို ဖွင့်၍မရပါ။",
-  "desktop.recovery.terminated": "OpenCode ဝင်းဒိုးသည် မမျှော်လင့်ဘဲ ပိတ်သွားသည်။",
-  "desktop.recovery.unresponsive": "OpenCode သည် တုံ့ပြန်ခြင်းမရှိပါ။",
+  "desktop.recovery.loadFailed": "HyperCode ကို ဖွင့်၍မရပါ။",
+  "desktop.recovery.terminated": "HyperCode ဝင်းဒိုးသည် မမျှော်လင့်ဘဲ ပိတ်သွားသည်။",
+  "desktop.recovery.unresponsive": "HyperCode သည် တုံ့ပြန်ခြင်းမရှိပါ။",
   "desktop.recovery.unresponsive.detail":
     "သင်သည် အက်ပ်ကို ပြန်လည်စတင်နိုင်သည်၊ မှတ်တမ်းများကို ဖွင့်နိုင်သည် သို့မဟုတ် ဆက်လက်စောင့်ဆိုင်းနိုင်သည်။",
   "desktop.recovery.loadFailed.detail": "Window- {{window}}\nURL- {{url}}\nအမှား- {{code}} {{description}}",
@@ -274,8 +274,8 @@ export const dict = {
   "error.page.action.checkUpdates": "အပ်ဒိတ်များအတွက် စစ်ဆေးပါ။",
   "error.page.action.updateTo": "{{version}} သို့ အပ်ဒိတ်လုပ်ပါ။",
   "error.page.circular": "[မြို့ပတ်]",
-  "error.page.report.prefix": "ဤအမှားကို OpenCode အဖွဲ့ထံ တိုင်ကြားပါ",
-  "error.page.report.discord": "Discord တွင်",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "ဗားရှင်း- {{version}}",
   "error.dev.rootNotFound":
     "အမြစ်ဒြပ်စင်ကို ရှာမတွေ့ပါ။ ၎င်းကို သင်၏ index.html တွင် ထည့်ရန် မေ့သွားပါသလား။ ဒါမှမဟုတ် id attribute က စာလုံးပေါင်းမှားနေသလား။",
@@ -294,9 +294,9 @@ export const dict = {
   "error.chain.responseBody": "တုံ့ပြန်မှုကိုယ်ထည်-\n{{body}}",
   "error.chain.didYouMean": "ဆိုလိုတာက {{suggestions}}",
   "error.chain.modelNotFound": "မော်ဒယ်ကို ရှာမတွေ့ပါ- {{provider}}/{{model}}",
-  "error.chain.checkConfig": "သင်၏ config (opencode.json) ဝန်ဆောင်မှုပေးသူ/မော်ဒယ်အမည်များကို စစ်ဆေးပါ။",
+  "error.chain.checkConfig": "သင်၏ config ဝန်ဆောင်မှုပေးသူ/မော်ဒယ်အမည်များကို စစ်ဆေးပါ။",
   "error.chain.mcpFailed":
-    'MCP ဆာဗာ "{{name}}" မအောင်မြင်ပါ။ မှတ်ချက်၊ OpenCode သည် MCP စစ်မှန်ကြောင်းအထောက်အထားမခိုင်လုံသေးပါ။',
+    'MCP ဆာဗာ "{{name}}" မအောင်မြင်ပါ။ မှတ်ချက်၊ HyperCode သည် MCP စစ်မှန်ကြောင်းအထောက်အထားမခိုင်လုံသေးပါ။',
   "error.chain.providerAuthFailed": "ပံ့ပိုးသူ စစ်မှန်ကြောင်း အထောက်အထား မအောင်မြင်ပါ ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     'ဝန်ဆောင်မှုပေးသူ "{{provider}}" ကို စတင်ရန် မအောင်မြင်ပါ။ အထောက်အထားများနှင့် ဖွဲ့စည်းမှုပုံစံကို စစ်ဆေးပါ။',

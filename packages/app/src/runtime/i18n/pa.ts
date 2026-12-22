@@ -48,9 +48,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "لاگ برآمد کرو",
   "desktop.recovery.action.keepWaiting": "اڈیک جاری رکھو",
   "desktop.recovery.action.quit": "بند کرو",
-  "desktop.recovery.loadFailed": "OpenCode لوڈ نئیں ہو سکیا",
-  "desktop.recovery.terminated": "OpenCode دی ونڈو اچانک بند ہو گئی",
-  "desktop.recovery.unresponsive": "OpenCode جواب نئیں دے رہیا",
+  "desktop.recovery.loadFailed": "HyperCode لوڈ نئیں ہو سکیا",
+  "desktop.recovery.terminated": "HyperCode دی ونڈو اچانک بند ہو گئی",
+  "desktop.recovery.unresponsive": "HyperCode جواب نئیں دے رہیا",
   "desktop.recovery.unresponsive.detail": "تسی ایپ دوبارہ چلا سکدے او، لاگ کھول سکدے او یا اڈیک جاری رکھ سکدے او۔",
   "desktop.recovery.loadFailed.detail":
     "ونڈو: \u2068{{window}}\u2069\nURL: \u2068{{url}}\u2069\nغلطی: \u2068{{code}}\u2069 \u2068{{description}}\u2069",
@@ -275,8 +275,8 @@ export const dict = {
   "error.page.action.checkUpdates": "اپ ڈیٹس لئی چیک کرو",
   "error.page.action.updateTo": "\u2068{{version}}\u2069 تے اپ ڈیٹ کرو",
   "error.page.circular": "[چکری]",
-  "error.page.report.prefix": "مہربانی کر کے اس غلطی دی اطلاع OpenCode ٹیم نوں دیو",
-  "error.page.report.discord": "Discord تے",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "ورژن: \u2068{{version}}\u2069",
   "error.dev.rootNotFound":
     "عنصر نئیں لبیا۔ کی تسی ایہنوں اپنے index.html چ شامل کرنا بھل گئے او؟ یا شاید id وصف غلط ہجے ہو گیا اے؟",
@@ -295,9 +295,9 @@ export const dict = {
   "error.chain.responseBody": "جواب دا متن:\n\u2068{{body}}\u2069",
   "error.chain.didYouMean": "کی تہاڈا مطلب سی: \u2068{{suggestions}}\u2069",
   "error.chain.modelNotFound": "ماڈل نئیں لبیا: \u2068{{provider}}\u2069/\u2068{{model}}\u2069",
-  "error.chain.checkConfig": "اپنی کنفگ (opencode.json) وچ پرووائیڈر/ماڈل دے ناں چیک کرو",
+  "error.chain.checkConfig": "اپنی کنفگ وچ پرووائیڈر/ماڈل دے ناں چیک کرو",
   "error.chain.mcpFailed":
-    'MCP سرور "\u2068{{name}}\u2069" ناکام ہو گیا۔ نوٹ، OpenCode ہلے تک MCP تصدیق دی حمایت نئیں کردا۔',
+    'MCP سرور "\u2068{{name}}\u2069" ناکام ہو گیا۔ نوٹ، HyperCode ہلے تک MCP تصدیق دی حمایت نئیں کردا۔',
   "error.chain.providerAuthFailed":
     "فراہم کرن آلے دی تصدیق ناکام ہو گئی (\u2068{{provider}}\u2069): \u2068{{message}}\u2069",
   "error.chain.providerInitFailed": 'پرووائیڈر "\u2068{{provider}}\u2069" شروع نئیں ہو سکیا۔ اسناد تے کنفگ چیک کرو۔',

@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Jurnallarni eksport qilish",
   "desktop.recovery.action.keepWaiting": "Kutishda davom eting",
   "desktop.recovery.action.quit": "Chiqish",
-  "desktop.recovery.loadFailed": "OpenCode yuklanmadi",
-  "desktop.recovery.terminated": "OpenCode oynasi kutilmaganda tugatildi",
-  "desktop.recovery.unresponsive": "OpenCode javob bermayapti",
+  "desktop.recovery.loadFailed": "HyperCode yuklanmadi",
+  "desktop.recovery.terminated": "HyperCode oynasi kutilmaganda tugatildi",
+  "desktop.recovery.unresponsive": "HyperCode javob bermayapti",
   "desktop.recovery.unresponsive.detail":
     "Siz ilovani qayta ishga tushirishingiz, jurnallarni ochishingiz yoki kutishda davom etishingiz mumkin.",
   "desktop.recovery.loadFailed.detail": "Oyna: {{window}}\nURL: {{url}}\nXato: {{code}} {{description}}",
@@ -266,8 +266,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Yangilanishlarni tekshiring",
   "error.page.action.updateTo": "{{version}} ga yangilang",
   "error.page.circular": "[Diraviy]",
-  "error.page.report.prefix": "Iltimos, ushbu xato haqida OpenCode jamoasiga xabar bering",
-  "error.page.report.discord": "Discord-da",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Versiya: {{version}}",
   "error.dev.rootNotFound":
     "Ildiz element topilmadi. Uni index.html-ga qo'shishni unutdingizmi? Yoki id atributi noto'g'ri yozilgandir?",
@@ -286,9 +286,9 @@ export const dict = {
   "error.chain.responseBody": "Javob organi:\n{{body}}",
   "error.chain.didYouMean": "Buni nazarda tutdingizmi: {{suggestions}}",
   "error.chain.modelNotFound": "Model topilmadi: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Konfiguratsiya (opencode.json) provayder/model nomlarini tekshiring",
+  "error.chain.checkConfig": "Konfiguratsiya provayder/model nomlarini tekshiring",
   "error.chain.mcpFailed":
-    "MCP \"{{name}}\" serveri muvaffaqiyatsiz tugadi. E'tibor bering, OpenCode hali MCP autentifikatsiyasini qo'llab-quvvatlamaydi.",
+    "MCP \"{{name}}\" serveri muvaffaqiyatsiz tugadi. E'tibor bering, HyperCode hali MCP autentifikatsiyasini qo'llab-quvvatlamaydi.",
   "error.chain.providerAuthFailed": "Provayder autentifikatsiyasi amalga oshmadi ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     '"{{provider}}" provayderini ishga tushirib boʻlmadi. Hisob ma\'lumotlari va konfiguratsiyani tekshiring.',

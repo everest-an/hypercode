@@ -47,9 +47,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Jurnalları ixrac et",
   "desktop.recovery.action.keepWaiting": "Gözləməyə davam et",
   "desktop.recovery.action.quit": "Çıx",
-  "desktop.recovery.loadFailed": "OpenCode yüklənə bilmədi",
-  "desktop.recovery.terminated": "OpenCode pəncərəsinin işi gözlənilmədən dayandı",
-  "desktop.recovery.unresponsive": "OpenCode cavab vermir",
+  "desktop.recovery.loadFailed": "HyperCode yüklənə bilmədi",
+  "desktop.recovery.terminated": "HyperCode pəncərəsinin işi gözlənilmədən dayandı",
+  "desktop.recovery.unresponsive": "HyperCode cavab vermir",
   "desktop.recovery.unresponsive.detail":
     "Tətbiqi yenidən işə sala, jurnalları aça və ya gözləməyə davam edə bilərsiniz.",
   "desktop.recovery.loadFailed.detail": "Pəncərə: {{window}}\nURL: {{url}}\nXəta: {{code}} {{description}}",
@@ -270,8 +270,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Yeniləmələri yoxla",
   "error.page.action.updateTo": "{{version}} versiyasına yenilə",
   "error.page.circular": "[Dairəvi]",
-  "error.page.report.prefix": "Bu xətanı OpenCode komandasına",
-  "error.page.report.discord": "Discord-da bildirin",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Versiya: {{version}}",
   "error.dev.rootNotFound":
     "Kök element tapılmadı. index.html-ə əlavə etməyi unutmusunuz? Yoxsa id atributu səhv yazılıb?",
@@ -290,9 +290,9 @@ export const dict = {
   "error.chain.responseBody": "Cavab gövdəsi:\n{{body}}",
   "error.chain.didYouMean": "Bunu nəzərdə tuturdunuz: {{suggestions}}",
   "error.chain.modelNotFound": "Model tapılmadı: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Konfiqurasiyanızdakı (opencode.json) provayder/model adlarını yoxlayın",
+  "error.chain.checkConfig": "Konfiqurasiyanızdakı provayder/model adlarını yoxlayın",
   "error.chain.mcpFailed":
-    'MCP server "{{name}}" uğursuz oldu. Qeyd: OpenCode hələ MCP autentifikasiyasını dəstəkləmir.',
+    'MCP server "{{name}}" uğursuz oldu. Qeyd: HyperCode hələ MCP autentifikasiyasını dəstəkləmir.',
   "error.chain.providerAuthFailed": "Provayder autentifikasiyası uğursuz oldu ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     '"{{provider}}" provayderinin işə salınması uğursuz oldu. Giriş məlumatlarını və konfiqurasiyanı yoxlayın.',

@@ -60,9 +60,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Извоз евиденције",
   "desktop.recovery.action.keepWaiting": "Кееп Ваитинг",
   "desktop.recovery.action.quit": "Прекини",
-  "desktop.recovery.loadFailed": "OpenCode није успело учитавање",
-  "desktop.recovery.terminated": "OpenCode прозор је неочекивано прекинут",
-  "desktop.recovery.unresponsive": "OpenCode не реагује",
+  "desktop.recovery.loadFailed": "HyperCode није успело учитавање",
+  "desktop.recovery.terminated": "HyperCode прозор је неочекивано прекинут",
+  "desktop.recovery.unresponsive": "HyperCode не реагује",
   "desktop.recovery.unresponsive.detail":
     "Можете поново покренути апликацију, отворити евиденције или наставити да чекате.",
   "desktop.recovery.loadFailed.detail": "Прозор: {{window}}\nURL: {{url}}\nГрешка: {{code}} {{description}}",
@@ -279,8 +279,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Проверите да ли постоје ажурирања",
   "error.page.action.updateTo": "ажурирање на {{version}}",
   "error.page.circular": "[Цирцулар]",
-  "error.page.report.prefix": "пријавите ову грешку OpenCode тиму",
-  "error.page.report.discord": "дана Discord",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Верзија: {{version}}",
   "error.dev.rootNotFound":
     "Основни елемент није пронађен. Да ли сте заборавили да га додате у свој index.html? Или је можда атрибут ид погрешно написан?",
@@ -299,9 +299,9 @@ export const dict = {
   "error.chain.responseBody": "Тело одговора:\n{{body}}",
   "error.chain.didYouMean": "Да ли сте мислили: {{suggestions}}",
   "error.chain.modelNotFound": "Модел није пронађен: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Проверите имена добављача/модела конфигурације (opencode.json).",
+  "error.chain.checkConfig": "Проверите имена добављача/модела конфигурације.",
   "error.chain.mcpFailed":
-    "MCP сервер „{{name}}“ није успео. Напомена, OpenCode још увек не подржава MCP аутентификацију.",
+    "MCP сервер „{{name}}“ није успео. Напомена, HyperCode још увек не подржава MCP аутентификацију.",
   "error.chain.providerAuthFailed": "аутентификација добављача није успела ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     "Иницијализација добављача „{{provider}}“ није успела. Проверите акредитиве и конфигурацију.",

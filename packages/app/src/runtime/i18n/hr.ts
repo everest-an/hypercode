@@ -53,9 +53,9 @@ export const dict = {
   "desktop.recovery.action.exportLogs": "Izvezi zapisnike",
   "desktop.recovery.action.keepWaiting": "Nastavi čekati",
   "desktop.recovery.action.quit": "Izađi",
-  "desktop.recovery.loadFailed": "OpenCode se nije uspio učitati",
-  "desktop.recovery.terminated": "Prozor aplikacije OpenCode neočekivano je zatvoren",
-  "desktop.recovery.unresponsive": "OpenCode ne reagira",
+  "desktop.recovery.loadFailed": "HyperCode se nije uspio učitati",
+  "desktop.recovery.terminated": "Prozor aplikacije HyperCode neočekivano je zatvoren",
+  "desktop.recovery.unresponsive": "HyperCode ne reagira",
   "desktop.recovery.unresponsive.detail":
     "Možete ponovno pokrenuti aplikaciju, otvoriti zapisnike ili nastaviti čekati.",
   "desktop.recovery.loadFailed.detail": "Prozor: {{window}}\nURL: {{url}}\nPogreška: {{code}} {{description}}",
@@ -268,8 +268,8 @@ export const dict = {
   "error.page.action.checkUpdates": "Provjerite ima li ažuriranja",
   "error.page.action.updateTo": "Ažurirajte na {{version}}",
   "error.page.circular": "[Kružni]",
-  "error.page.report.prefix": "Prijavite ovu grešku OpenCode timu",
-  "error.page.report.discord": "na Discord",
+  "error.page.report.prefix": "Contact us to report this error:",
+  "error.page.report.discord": "anmuning@awareliquid.ai",
   "error.page.version": "Verzija: {{version}}",
   "error.dev.rootNotFound":
     "Korijenski element nije pronađen. Jeste li ga zaboravili dodati u svoj index.html? Ili je možda atribut id-a pogrešno napisan?",
@@ -289,9 +289,9 @@ export const dict = {
   "error.chain.responseBody": "Tijelo odgovora:\n{{body}}",
   "error.chain.didYouMean": "Jeste li mislili: {{suggestions}}",
   "error.chain.modelNotFound": "Model nije pronađen: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Provjerite nazive dobavljača/modela svoje konfiguracije (opencode.json).",
+  "error.chain.checkConfig": "Provjerite nazive dobavljača/modela svoje konfiguracije.",
   "error.chain.mcpFailed":
-    'MCP poslužitelj "{{name}}" nije uspio. Napomena, OpenCode još ne podržava MCP autentifikaciju.',
+    'MCP poslužitelj "{{name}}" nije uspio. Napomena, HyperCode još ne podržava MCP autentifikaciju.',
   "error.chain.providerAuthFailed": "Provjera autentičnosti davatelja nije uspjela ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     'Inicijalizacija pružatelja "{{provider}}" nije uspjela. Provjerite vjerodajnice i konfiguraciju.',

@@ -299,12 +299,15 @@ export const DESKTOP_NATIVE_ENGLISH = {
   "desktop.recovery.action.exportLogs": "Export Logs",
   "desktop.recovery.action.keepWaiting": "Keep Waiting",
   "desktop.recovery.action.quit": "Quit",
-  "desktop.recovery.loadFailed": "OpenCode failed to load",
-  "desktop.recovery.terminated": "OpenCode window terminated unexpectedly",
-  "desktop.recovery.unresponsive": "OpenCode is not responding",
-  "desktop.recovery.unresponsive.detail": "You can relaunch the app, open the logs, or keep waiting.",
-  "desktop.recovery.loadFailed.detail": "Window: {{window}}\nURL: {{url}}\nError: {{code}} {{description}}",
-  "desktop.recovery.terminated.detail": "Window: {{window}}\nReason: {{reason}}\nCode: {{code}}",
+  "desktop.recovery.loadFailed": "HyperCode failed to load",
+  "desktop.recovery.terminated": "HyperCode window terminated unexpectedly",
+  "desktop.recovery.unresponsive": "HyperCode is not responding",
+  "desktop.recovery.unresponsive.detail":
+    "You can relaunch the app, open the logs, or keep waiting.\n\nContact us: anmuning@awareliquid.ai",
+  "desktop.recovery.loadFailed.detail":
+    "Window: {{window}}\nURL: {{url}}\nError: {{code}} {{description}}\n\nContact us: anmuning@awareliquid.ai",
+  "desktop.recovery.terminated.detail":
+    "Window: {{window}}\nReason: {{reason}}\nCode: {{code}}\n\nContact us: anmuning@awareliquid.ai",
   "desktop.recovery.unknown": "<unknown>",
 
   "desktop.dialog.chooseFolder": "Choose a folder",
