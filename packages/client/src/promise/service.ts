@@ -49,8 +49,16 @@ export async function ensure(options: EnsureOptions = {}): Promise<Endpoint> {
 
   try {
     while (true) {
-      if (Date.now() >= deadline)
-        throw pool.failure() ?? new Error("Timed out waiting for the background service to start")
+      if (Date.now() >= deadline) {
+        const failed = pool.failure()
+        if (failed) throw failed
+        const detail = pool.stderr()
+        throw new Error(
+          detail
+            ? `Timed out waiting for the background service to start\n${detail}`
+            : "Timed out waiting for the background service to start",
+        )
+      }
       const registration = await registered(options.file, timing.requestTimeout)
       if (registration.timedOut && registration.info !== undefined) {
         timeouts = {

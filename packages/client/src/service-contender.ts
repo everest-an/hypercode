@@ -78,9 +78,18 @@ export function contenderPool(timing: EnsureTiming) {
   let failure: Error | undefined
   let spawnDelay = timing.spawnDelay
   let lastSpawn = 0
+  let releasedStderr = ""
   return {
     /** The first startup failure seen since the last eviction. */
     failure: () => failure,
+    /** Output from still-running or released startup attempts, for timeout diagnostics. */
+    stderr: () =>
+      [...contenders]
+        .map((item) => item.stderr())
+        .concat(releasedStderr ? [releasedStderr] : [])
+        .filter(Boolean)
+        .join("\n")
+        .trim(),
     /** A registered service answered, so the next attempt waits the base delay again. */
     serviceAnswered() {
       spawnDelay = timing.spawnDelay
@@ -127,6 +136,12 @@ export function contenderPool(timing: EnsureTiming) {
       lastSpawn = Date.now()
     },
     releaseAll() {
+      const live = [...contenders]
+        .map((contender) => contender.stderr())
+        .filter(Boolean)
+        .join("\n")
+        .trim()
+      if (live) releasedStderr = live
       contenders.forEach((contender) => contender.release())
     },
   }

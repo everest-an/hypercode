@@ -121,8 +121,18 @@ export const ensure = Effect.fn("service.ensure")(function* (options: EnsureOpti
     }),
     Effect.ensuring(Effect.sync(() => pool.releaseAll())),
   )
-  if (Option.isNone(found))
-    return yield* Effect.fail(pool.failure() ?? new Error("Timed out waiting for the background service to start"))
+  if (Option.isNone(found)) {
+    const failed = pool.failure()
+    if (failed) return yield* Effect.fail(failed)
+    const detail = pool.stderr()
+    return yield* Effect.fail(
+      new Error(
+        detail
+          ? `Timed out waiting for the background service to start\n${detail}`
+          : "Timed out waiting for the background service to start",
+      ),
+    )
+  }
   return found.value.endpoint
 })
 

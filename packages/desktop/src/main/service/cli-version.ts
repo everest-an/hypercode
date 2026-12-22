@@ -25,8 +25,8 @@ export function shouldRetryEnsure(version: string | undefined, message: string) 
   if (version !== undefined) return false
 
   return (
-    message === "Background service failed to start" ||
-    message === "Timed out waiting for the background service to start"
+    message.startsWith("Background service failed to start") ||
+    message.startsWith("Timed out waiting for the background service to start")
   )
 }
 
