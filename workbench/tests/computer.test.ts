@@ -274,6 +274,53 @@ test("a timeout with unconfirmed Docker cleanup stays quarantined until Stop suc
   assert.equal((await service.start("owner")).status, "running");
 });
 
+test("review changes returns a unified diff of staged workspace edits", async () => {
+  const f = fixture({ owner: "review-owner" });
+  const diff = [
+    "diff --git a/src/app.ts b/src/app.ts",
+    "index 1111111..2222222 100644",
+    "--- a/src/app.ts",
+    "+++ b/src/app.ts",
+    "@@ -1,2 +1,3 @@",
+    " const a = 1;",
+    "-const b = 2;",
+    "+const b = 3;",
+    "+const c = 4;",
+    "diff --git a/new.txt b/new.txt",
+    "new file mode 100644",
+    "--- /dev/null",
+    "+++ b/new.txt",
+    "@@ -0,0 +1,1 @@",
+    "+hello",
+    "",
+  ].join("\n");
+  let sawGITDir = false;
+  const service = new ComputerService(db, config, async (args, options) => {
+    if (args[0] === "exec" && args.includes("git")) {
+      if (args.includes("GIT_DIR=/workspace/.hypercode-review.git")) sawGITDir = true;
+      const gitArgs = args.slice(args.indexOf("git") + 2);
+      if (gitArgs[0] === "rev-parse") return ok(".hypercode-review.git\n");
+      if (gitArgs[0] === "add") return ok();
+      if (gitArgs[0] === "diff" && gitArgs.includes("--numstat"))
+        return ok("2\t1\tsrc/app.ts\n1\t0\tnew.txt\n");
+      if (gitArgs[0] === "diff" && gitArgs.includes("--name-status"))
+        return ok("M\tsrc/app.ts\nA\tnew.txt\n");
+      if (gitArgs[0] === "diff") return ok(diff);
+      if (gitArgs[0] === "log") return ok("2026-12-22T00:00:00Z\n");
+    }
+    return f.runner(args, options);
+  });
+  const changes = await service.changes("review-owner");
+  assert.ok(sawGITDir);
+  assert.equal(changes.baselineAt, "2026-12-22T00:00:00Z");
+  assert.deepEqual(changes.files, [
+    { path: "new.txt", status: "added", additions: 1, deletions: 0, binary: false },
+    { path: "src/app.ts", status: "modified", additions: 2, deletions: 1, binary: false },
+  ]);
+  assert.match(changes.diff, /\+const c = 4;/);
+  assert.equal(changes.truncated, false);
+});
+
 test("an expired lease from a dead executor recovers as interrupted without replay", async () => {
   const id = createHash("sha256").update("computer-command:dead-executor").digest("hex");
   await db.put("owner", "computer-commands", {

@@ -3,6 +3,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { posix } from "node:path";
 import { z } from "zod";
 import type {
+  ComputerChangeFile,
+  ComputerChanges,
   ComputerCommand,
   ComputerDirectory,
   ComputerSnapshot,
@@ -853,8 +855,176 @@ export class ComputerService {
       }
     });
   }
-  list(owner: string, path = "/workspace") {
-    return this.file<ComputerDirectory>(owner, "list", path);
+  async list(owner: string, path = "/workspace") {
+    const directory = await this.file<ComputerDirectory>(owner, "list", path);
+    return {
+      ...directory,
+      // The review baseline is internal git metadata, not a workspace folder.
+      entries: directory.entries.filter((entry) => !entry.name.startsWith(".hypercode-review")),
+    };
+  }
+  /**
+   * Runs git against a private review repository kept beside the workspace
+   * files. GIT_DIR points at /workspace/.hypercode-review.git, so the visible
+   * workspace has no .git directory and no extra files to clean up.
+   */
+  private async git(
+    owner: string,
+    container: string,
+    args: string[],
+    options: { allowExit?: number[]; maxOutputBytes?: number } = {},
+  ) {
+    this.enabled();
+    const result = await this.docker(
+      [
+        "exec",
+        "--user",
+        "1000:1000",
+        "--workdir",
+        "/workspace",
+        "-e",
+        "GIT_DIR=/workspace/.hypercode-review.git",
+        "-e",
+        "GIT_WORK_TREE=/workspace",
+        "-e",
+        "HOME=/workspace",
+        container,
+        "/usr/bin/timeout",
+        "--kill-after=1s",
+        "20s",
+        "git",
+        "--no-pager",
+        ...args,
+      ],
+      {
+        timeoutMs: 25000,
+        maxOutputBytes: options.maxOutputBytes ?? 4 * 1024 * 1024,
+      },
+    );
+    if (result.interrupted || result.timedOut || result.exitCode === null)
+      throw new AppError(
+        "The computer did not finish inspecting workspace changes. Try again shortly.",
+        503,
+      );
+    if (!(options.allowExit ?? [0]).includes(result.exitCode))
+      throw new AppError(
+        result.stderr.trim() || "Could not inspect workspace changes.",
+        422,
+      );
+    return result;
+  }
+  private async ensureReviewRepo(owner: string, container: string) {
+    const probe = await this.git(owner, container, ["rev-parse", "--git-dir"], {
+      allowExit: [0, 128],
+    });
+    if (probe.exitCode === 0) return;
+    await this.git(owner, container, ["init", "-q"]);
+    await this.git(owner, container, ["config", "user.name", "HyperCode"]);
+    await this.git(owner, container, ["config", "user.email", "hypercode@local"]);
+    await this.git(owner, container, [
+      "add",
+      "-A",
+      "--",
+      ".",
+      ":(exclude).hypercode-review.git",
+    ]);
+    await this.git(owner, container, ["commit", "-q", "--allow-empty", "-m", "Baseline"]);
+  }
+  private async readChanges(owner: string, container: string): Promise<ComputerChanges> {
+    await this.git(owner, container, [
+      "add",
+      "-A",
+      "--",
+      ".",
+      ":(exclude).hypercode-review.git",
+    ]);
+    const scope = ["HEAD", "--", ".", ":(exclude).hypercode-review.git"];
+    const [numstat, nameStatus, diff, log] = await Promise.all([
+      this.git(owner, container, ["diff", "--cached", "--no-renames", "--numstat", ...scope]),
+      this.git(owner, container, ["diff", "--cached", "--no-renames", "--name-status", ...scope]),
+      this.git(
+        owner,
+        container,
+        ["diff", "--cached", "--no-renames", "--no-ext-diff", "--no-color", "--unified=3", ...scope],
+        { maxOutputBytes: 512 * 1024 },
+      ),
+      this.git(owner, container, ["log", "-1", "--format=%cI"]),
+    ]);
+    const stats = new Map<
+      string,
+      { additions: number; deletions: number; binary: boolean }
+    >();
+    for (const line of numstat.stdout.split("\n")) {
+      if (!line) continue;
+      const [added, removed, ...pathParts] = line.split("\t");
+      const path = pathParts.join("\t");
+      if (!path) continue;
+      const binary = added === "-" || removed === "-";
+      stats.set(path, {
+        additions: binary ? 0 : Number(added) || 0,
+        deletions: binary ? 0 : Number(removed) || 0,
+        binary,
+      });
+    }
+    const files: ComputerChangeFile[] = [];
+    for (const line of nameStatus.stdout.split("\n")) {
+      if (!line) continue;
+      const [code, ...pathParts] = line.split("\t");
+      const path = pathParts.join("\t");
+      if (!code || !path) continue;
+      const stat = stats.get(path) ?? { additions: 0, deletions: 0, binary: false };
+      const status: ComputerChangeFile["status"] =
+        code.startsWith("A")
+          ? "added"
+          : code.startsWith("D")
+            ? "deleted"
+            : code.startsWith("M")
+              ? "modified"
+              : "changed";
+      files.push({ path, status, ...stat });
+    }
+    files.sort((a, b) => a.path.localeCompare(b.path));
+    const text = diff.truncated
+      ? `${diff.stdout}\n\n… Diff truncated. Mark changes reviewed or inspect large files individually.`
+      : diff.stdout;
+    return {
+      baselineAt: log.stdout.trim() || undefined,
+      files,
+      diff: text,
+      truncated: diff.truncated,
+    };
+  }
+  /** Unified diff of workspace edits since the last reviewed baseline. */
+  async changes(owner: string): Promise<ComputerChanges> {
+    this.enabled();
+    return this.exclusive(owner, async () => {
+      const container = await this.running(owner);
+      await this.ensureReviewRepo(owner, container);
+      return this.readChanges(owner, container);
+    });
+  }
+  /** Commits the current files as the new baseline after the person reviews them. */
+  async acceptChanges(owner: string): Promise<ComputerChanges> {
+    this.enabled();
+    return this.exclusive(owner, async () => {
+      const container = await this.running(owner);
+      await this.ensureReviewRepo(owner, container);
+      await this.git(owner, container, [
+        "add",
+        "-A",
+        "--",
+        ".",
+        ":(exclude).hypercode-review.git",
+      ]);
+      await this.git(owner, container, [
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        `Reviewed ${new Date().toISOString()}`,
+      ]);
+      return this.readChanges(owner, container);
+    });
   }
   read(owner: string, path: string) {
     return this.file<{ path: string; text: string }>(owner, "read", path);

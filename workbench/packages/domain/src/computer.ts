@@ -23,3 +23,18 @@ export interface ComputerDirectory {
   path: string;
   entries: { name: string; path: string; type: "file" | "directory" | "symlink"; size: number }[];
 }
+export interface ComputerChangeFile {
+  path: string;
+  status: "added" | "modified" | "deleted" | "changed";
+  additions: number;
+  deletions: number;
+  binary: boolean;
+}
+export interface ComputerChanges {
+  /** When the current review baseline was recorded. */
+  baselineAt?: string;
+  files: ComputerChangeFile[];
+  /** Unified diff against the baseline, capped so a phone can render it. */
+  diff: string;
+  truncated: boolean;
+}

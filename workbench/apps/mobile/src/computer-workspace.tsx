@@ -20,13 +20,14 @@ import type {
   ComputerSnapshot,
 } from "../../../packages/domain/src/computer";
 import { useComputerDraft } from "./computer-drafts";
+import { ReviewChanges } from "./review-changes";
 import { Button, Card, colors, Empty, ErrorNotice, Field, LinkRow, s, timeLabel } from "./ui";
 import { useWorkspace } from "./workspace";
 
 const mono = Platform.OS === "ios" ? "Menlo" : "monospace";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function LinuxWorkspace({ tab }: { tab: "Terminal" | "Files" }) {
+export function LinuxWorkspace({ tab }: { tab: "Terminal" | "Files" | "Changes" }) {
   const { api } = useWorkspace();
   const [snapshot, setSnapshot] = useState<ComputerSnapshot>();
   const [error, setError] = useState("");
@@ -266,6 +267,9 @@ export function LinuxWorkspace({ tab }: { tab: "Terminal" | "Files" }) {
           </View>
           <View style={{ display: tab === "Files" ? "flex" : "none" }}>
             <ComputerFiles running={!!running} active={tab === "Files"} />
+          </View>
+          <View style={{ display: tab === "Changes" ? "flex" : "none" }}>
+            <ReviewChanges running={!!running} active={tab === "Changes"} />
           </View>
         </>
       )}

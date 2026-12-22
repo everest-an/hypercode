@@ -1,4 +1,5 @@
 import {
+  FileDiff,
   FileText,
   FolderOpen,
   Globe2,
@@ -192,11 +193,20 @@ export function ComputerSheet() {
           </View>
         )}
         <View style={[s.row, { gap: 8 }]}>
-          {(["Browser", "Terminal", "Files"] as const).map((item) => (
+          {(["Browser", "Terminal", "Files", "Changes"] as const).map((item) => (
             <Button
               key={item}
+              small
               primary={tab === item}
-              icon={item === "Browser" ? Globe2 : item === "Terminal" ? Terminal : FolderOpen}
+              icon={
+                item === "Browser"
+                  ? Globe2
+                  : item === "Terminal"
+                    ? Terminal
+                    : item === "Files"
+                      ? FolderOpen
+                      : FileDiff
+              }
               onPress={() => setTab(item)}
             >
               {item}
@@ -204,7 +214,9 @@ export function ComputerSheet() {
           ))}
         </View>
         <View style={{ display: tab === "Browser" ? "none" : "flex" }}>
-          <LinuxWorkspace tab={tab === "Files" ? "Files" : "Terminal"} />
+          <LinuxWorkspace
+            tab={tab === "Browser" ? "Terminal" : tab}
+          />
         </View>
         <ErrorNotice error={error} />
         {tab === "Browser" ? (

@@ -305,10 +305,12 @@ function ModeChip({
 }
 export function ChatScreen({
   prompt,
+  quote,
   thread,
   active = true,
 }: {
   prompt?: { id: number; text: string };
+  quote?: { id: number; text: string };
   thread?: Selection;
   active?: boolean;
 }) {
@@ -824,6 +826,16 @@ export function ChatScreen({
     if (active && prompt && isReady && loaded && claimPrompt(prompt.id) && prompt.text.trim())
       enqueue(prompt.text);
   }, [active, prompt, isReady, loaded, enqueue, claimPrompt]);
+  // Quote-to-prompt: a tapped diff line is appended to the composer, not sent,
+  // so the person can add their comment before handing it back to the agent.
+  const handledQuote = useRef(0);
+  useEffect(() => {
+    if (!active || !quote || handledQuote.current === quote.id || !quote.text.trim()) return;
+    handledQuote.current = quote.id;
+    setDraft((current) => (current.trim() ? `${current.trim()}\n\n${quote.text}` : quote.text));
+    setInputHeight(44);
+    setFocused(true);
+  }, [active, quote]);
   useEffect(() => {
     const subscription = copilotkit.subscribe({
       onError: (event) => {

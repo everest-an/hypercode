@@ -298,6 +298,7 @@ function WorkspaceApp({
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState<{ id: number; text: string }>();
+  const [draftQuote, setDraftQuote] = useState<{ id: number; text: string }>();
   const refresh = useCallback(async () => {
     const snapshot = await api.request<Workspace>("/api/workspace");
     setWorkspace(snapshot);
@@ -346,6 +347,11 @@ function WorkspaceApp({
     setPrompt({ id: Date.now(), text });
     setSection("chat");
   }, []);
+  const quote = useCallback((text: string) => {
+    setDraftQuote({ id: Date.now(), text });
+    setDetail(undefined);
+    setSection("chat");
+  }, []);
   if (!workspace)
     return (
       <SafeAreaView
@@ -389,6 +395,7 @@ function WorkspaceApp({
         close,
         notify: setToast,
         ask,
+        quote,
         serverUrl: connection.url,
         email: connection.email,
         provisionUrl: connection.provisionUrl,
@@ -404,6 +411,7 @@ function WorkspaceApp({
               clearToast={() => setToast("")}
               error={error}
               prompt={prompt}
+              quote={draftQuote}
             />
           </ThreadsProvider>
         </ComputerDraftProvider>
@@ -417,12 +425,14 @@ function WorkspaceShell({
   clearToast,
   error,
   prompt,
+  quote,
 }: {
   detail?: Detail;
   toast: string;
   clearToast: () => void;
   error: string;
   prompt?: { id: number; text: string };
+  quote?: { id: number; text: string };
 }) {
   const { workspace, section, navigate, open } = useWorkspace();
   const { data } = useAgentWorkspace();
@@ -632,12 +642,13 @@ function WorkspaceShell({
                         thread={thread}
                         active={section === "chat" && selection.id === thread.id}
                         prompt={selection.id === thread.id ? prompt : undefined}
+                        quote={selection.id === thread.id ? quote : undefined}
                       />
                     </View>
                   ))}
                 </>
               ) : (
-                <ChatScreen prompt={prompt} active={section === "chat"} />
+                <ChatScreen prompt={prompt} quote={quote} active={section === "chat"} />
               )}
             </View>
           </View>

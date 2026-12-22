@@ -39,6 +39,7 @@ The explicit context applies to that command and its child processes. It does no
 
 - **Computer → Files** lists the persistent `/workspace` directory. Create folders, add text files, edit them, and save.
 - **Copy a document here** copies an owned PDF from HyperCode into the current folder. A matching filename is replaced.
+- **Computer �?Changes** shows a unified diff of edits since the last reviewed baseline. Tap any diff line to quote it into the Chat composer, then add a comment or instruction. **Mark reviewed** commits the current files as the new baseline. The review history lives in a private `/workspace/.hypercode-review.git` directory that is hidden from the file browser.
 - Open a PDF in the workspace to save a copy to HyperCode Documents and view it in the native/web reader.
 - Browser downloads first enter Documents through **Import PDF downloads**, then can be copied into the Linux workspace.
 - Stopping the computer ends its running commands and keeps the named workspace volume. Starting it again restores those files.
