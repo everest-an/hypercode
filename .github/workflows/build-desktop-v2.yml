@@ -11,7 +11,7 @@ on:
       version:
         description: "Version"
         required: true
-        default: "0.2.2"
+        default: "0.2.3"
 
 permissions:
   contents: read
@@ -55,7 +55,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version || '0.2.2' }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.3' }}
           OPENCODE_TARGET: darwin-arm64
           NODE_OPTIONS: "--max-old-space-size=4096"
         run: bun run build
@@ -89,7 +89,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version || '0.2.2' }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.3' }}
           OPENCODE_TARGET: darwin-arm64
         run: bunx electron-builder --mac dmg zip --arm64 --publish never --config electron-builder.config.ts
 
@@ -118,7 +118,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version || '0.2.2' }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.3' }}
           OPENCODE_TARGET: darwin-x64
           NODE_OPTIONS: "--max-old-space-size=4096"
         run: bun run build
@@ -127,7 +127,7 @@ jobs:
         working-directory: packages/desktop
         env:
           OPENCODE_CHANNEL: prod
-          OPENCODE_VERSION: ${{ inputs.version || '0.2.2' }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.3' }}
           OPENCODE_TARGET: darwin-x64
         run: bunx electron-builder --mac dmg zip --x64 --publish never --config electron-builder.config.ts
 
@@ -145,14 +145,14 @@ jobs:
       - name: Collect macOS artifacts and write latest-mac.yml
         working-directory: packages/desktop
         env:
-          OPENCODE_VERSION: ${{ inputs.version || '0.2.2' }}
+          OPENCODE_VERSION: ${{ inputs.version || '0.2.3' }}
         run: |
           set -e
           cp dist-arm64/hypercode-desktop-mac-arm64.dmg dist-arm64/hypercode-desktop-mac-arm64.zip dist/
           node - <<'NODE'
           const fs = require('fs'), crypto = require('crypto');
           const files = ['hypercode-desktop-mac-arm64.zip','hypercode-desktop-mac-arm64.dmg','hypercode-desktop-mac-x64.zip','hypercode-desktop-mac-x64.dmg'];
-          const out = ['version: ' + (process.env.OPENCODE_VERSION || '0.2.2'), 'files:'];
+          const out = ['version: ' + (process.env.OPENCODE_VERSION || '0.2.3'), 'files:'];
           const sha = (f) => crypto.createHash('sha512').update(fs.readFileSync('dist/' + f)).digest('base64');
           for (const f of files) out.push('  - url: ' + f, '    sha512: ' + sha(f), '    size: ' + fs.statSync('dist/' + f).size);
           out.push('path: ' + files[0], 'sha512: ' + sha(files[0]), "releaseDate: '" + new Date().toISOString() + "'");
@@ -163,7 +163,7 @@ jobs:
         working-directory: packages/desktop
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          RELEASE_TAG: v${{ inputs.version || '0.2.2' }}-win
+          RELEASE_TAG: v${{ inputs.version || '0.2.3' }}-win
         run: |
           set -e
           gh release upload "$RELEASE_TAG" \
@@ -177,7 +177,7 @@ jobs:
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: hypercode-desktop-macos-0.2.2
+          name: hypercode-desktop-macos-0.2.3
           path: |
             packages/desktop/dist-arm64/hypercode-desktop-mac-*.dmg
             packages/desktop/dist-arm64/hypercode-desktop-mac-*.zip

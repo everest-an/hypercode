@@ -48,7 +48,8 @@ export const preferApplicationEnvironment = Effect.gen(function* () {
   const shell = process.platform === "win32" ? null : getUserShell()
   const shellEnv = shell ? yield* loadShellEnv(shell) : null
   yield* Effect.sync(() => {
-    if (!shellEnv?.XDG_STATE_HOME) delete process.env.XDG_STATE_HOME
+    const isolatedRoot = process.env.OPENCODE_DESKTOP_TEST_ROOT || process.env.OPENCODE_TEST_ONBOARDING
+    if (!shellEnv?.XDG_STATE_HOME && !isolatedRoot) delete process.env.XDG_STATE_HOME
     Object.assign(process.env, {
       ...shellEnv,
       OPENCODE_EXPERIMENTAL_ICON_DISCOVERY: "true",
