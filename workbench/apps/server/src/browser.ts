@@ -230,6 +230,35 @@ export class BrowserService {
     await this.get(owner, id);
     return this.request(`/sessions/${id}/screenshot`);
   }
+  /** Opens the worker's live Chromium screencast and returns its SSE response. */
+  async stream(owner: string, id: string, signal?: AbortSignal) {
+    await this.get(owner, id);
+    if (!this.config.workerUrl || !this.config.workerToken)
+      throw new AppError("Browser worker is not configured. Start it using the setup guide.", 503);
+    let response: Response;
+    try {
+      response = await fetch(`${this.config.workerUrl}/sessions/${id}/stream`, {
+        headers: {
+          Authorization: `Bearer ${this.config.workerToken}`,
+          Accept: "text/event-stream",
+        },
+        signal,
+      });
+    } catch {
+      signal?.throwIfAborted();
+      throw new AppError("Browser worker is unavailable. Check that its container is running.", 503);
+    }
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      throw new AppError(
+        typeof payload?.error?.message === "string"
+          ? payload.error.message
+          : "Browser stream failed",
+        502,
+      );
+    }
+    return response;
+  }
   async input(owner: string, id: string, value: unknown) {
     return this.serial(id, async () => {
       await this.get(owner, id);

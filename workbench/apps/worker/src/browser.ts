@@ -337,6 +337,39 @@ export async function createBrowserManager(options: {
     closeSession: (id: string) => serial(id, () => closeSession(id)),
     screenshot: (id: string) =>
       serial(id, () => active(id).page.screenshot({ type: "png", timeout: 10_000 })),
+    /**
+     * Live Chromium screencast for the phone console. Frames are JPEG base64
+     * pushed as they are painted, so a static screenshot poll is no longer needed.
+     */
+    stream: async (id: string, onFrame: (frame: string) => void, signal?: AbortSignal) => {
+      const { page } = active(id);
+      const client = await page.context().newCDPSession(page);
+      let stopped = false;
+      const stop = async () => {
+        if (stopped) return;
+        stopped = true;
+        await client.send("Page.stopScreencast").catch(() => {});
+        await client.detach().catch(() => {});
+      };
+      client.on("Page.screencastFrame", (frame: { data: string; sessionId: number }) => {
+        if (stopped) return;
+        onFrame(frame.data);
+        void client.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {});
+      });
+      if (signal?.aborted) {
+        await stop();
+        return stop;
+      }
+      signal?.addEventListener("abort", () => void stop(), { once: true });
+      await client.send("Page.startScreencast", {
+        format: "jpeg",
+        quality: 55,
+        maxWidth: 1280,
+        maxHeight: 800,
+        everyNthFrame: 1,
+      });
+      return stop;
+    },
     read: (id: string) =>
       serial(id, async () => {
         const { page } = active(id);
