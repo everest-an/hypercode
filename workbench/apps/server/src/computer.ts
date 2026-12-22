@@ -894,6 +894,8 @@ export class ComputerService {
         "20s",
         "git",
         "--no-pager",
+        "-c",
+        "core.quotepath=false",
         ...args,
       ],
       {
@@ -927,6 +929,7 @@ export class ComputerService {
       "--",
       ".",
       ":(exclude).hypercode-review.git",
+      ":(exclude).git",
     ]);
     await this.git(owner, container, ["commit", "-q", "--allow-empty", "-m", "Baseline"]);
   }
@@ -937,8 +940,9 @@ export class ComputerService {
       "--",
       ".",
       ":(exclude).hypercode-review.git",
+      ":(exclude).git",
     ]);
-    const scope = ["HEAD", "--", ".", ":(exclude).hypercode-review.git"];
+    const scope = ["HEAD", "--", ".", ":(exclude).hypercode-review.git", ":(exclude).git"];
     const [numstat, nameStatus, diff, log] = await Promise.all([
       this.git(owner, container, ["diff", "--cached", "--no-renames", "--numstat", ...scope]),
       this.git(owner, container, ["diff", "--cached", "--no-renames", "--name-status", ...scope]),
@@ -1015,6 +1019,7 @@ export class ComputerService {
         "--",
         ".",
         ":(exclude).hypercode-review.git",
+        ":(exclude).git",
       ]);
       await this.git(owner, container, [
         "commit",

@@ -56,6 +56,15 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
     setUrl(browser.url);
   }, [browser.id, browser.updatedAt, browser.url]);
 
+  useEffect(() => {
+    // Switching sessions must not show the previous page's frame or controls mode.
+    setFrame(undefined);
+    setStreamLive(false);
+    setMode("watch");
+    setLoading(true);
+    loadedOnce.current = false;
+  }, [browser.id]);
+
   // Live Chromium screencast. Falls back to the signed screenshot preview below
   // when the worker or a proxy cannot keep the SSE stream open.
   useEffect(() => {
@@ -109,7 +118,7 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
       } catch {
         if (!alive) return;
         setStreamLive(false);
-        const delay = Math.min(8000, 1000 * Math.pow(1.6, Math.min(attempt, 5)));
+        const delay = Math.min(8000, 1000 * 1.6 ** Math.min(attempt, 5));
         const timer = setTimeout(() => void connect(attempt + 1), delay);
         // Keep the timer reachable for abort cleanup.
         controller.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
@@ -123,9 +132,11 @@ export default function BrowserConsole({ browser, onSession }: BrowserConsolePro
   }, [api, session.id, session.status]);
 
   useEffect(() => {
+    // Screenshot fallback only matters while the live stream is down.
+    if (streamLive) return;
     const timer = setInterval(() => setTick((value) => value + 1), 3000);
     return () => clearInterval(timer);
-  }, []);
+  }, [streamLive]);
 
   async function act(body: unknown) {
     if (busy || mode !== "control") return;

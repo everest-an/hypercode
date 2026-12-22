@@ -103,7 +103,11 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
             if (event === "snapshot" && payload) {
               try {
                 const next = JSON.parse(payload) as AgentWorkspace;
-                if (alive) applySnapshot(next);
+                if (alive) {
+                  // A pushed snapshot is newer than any in-flight full refresh.
+                  requestVersion.current += 1;
+                  applySnapshot(next);
+                }
               } catch {
                 // A malformed event is ignored; the next snapshot repairs state.
               }
@@ -114,7 +118,7 @@ export function AgentWorkspaceProvider({ children }: { children: ReactNode }) {
         if (alive) throw new Error("Stream ended");
       } catch {
         if (!alive) return;
-        const delay = Math.min(15_000, 1200 * Math.pow(1.6, Math.min(attempt, 6)));
+        const delay = Math.min(15_000, 1200 * 1.6 ** Math.min(attempt, 6));
         retry = setTimeout(() => void connect(attempt + 1), delay);
       }
     };

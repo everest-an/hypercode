@@ -353,6 +353,10 @@ export async function createBrowserManager(options: {
       };
       client.on("Page.screencastFrame", (frame: { data: string; sessionId: number }) => {
         if (stopped) return;
+        // Watching live keeps the session alive; the idle sweeper otherwise
+        // closes a page nobody is sending input to after 30 minutes.
+        const current = running.get(id);
+        if (current) current.touched = Date.now();
         onFrame(frame.data);
         void client.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(() => {});
       });

@@ -192,7 +192,7 @@ export function ComputerSheet() {
             </View>
           </View>
         )}
-        <View style={[s.row, { gap: 8 }]}>
+        <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
           {(["Browser", "Terminal", "Files", "Changes"] as const).map((item) => (
             <Button
               key={item}

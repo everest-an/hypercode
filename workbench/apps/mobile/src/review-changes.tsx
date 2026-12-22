@@ -6,7 +6,7 @@ import {
   RefreshCw,
 } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import type {
   ComputerChangeFile,
   ComputerChanges,
@@ -14,7 +14,7 @@ import type {
 import { Button, Card, colors, Empty, ErrorNotice, s, timeLabel } from "./ui";
 import { useWorkspace } from "./workspace";
 
-const mono = "Menlo";
+const mono = Platform.OS === "ios" ? "Menlo" : "monospace";
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 type DiffLine = {
@@ -65,8 +65,6 @@ export function parseUnifiedDiff(diff: string): DiffSection[] {
         lines.push({ kind: "del", text: line.slice(1), oldLine: oldNo++ });
       } else if (line.startsWith(" ")) {
         lines.push({ kind: "ctx", text: line.slice(1), oldLine: oldNo++, newLine: newNo++ });
-      } else if (!line) {
-        continue;
       } else if (line.startsWith("diff --git ")) {
         break;
       }
@@ -97,7 +95,7 @@ function quoteLine(file: string, line: DiffLine) {
         ? `old line ${line.oldLine}`
         : `line ${line.newLine}`;
   const content = line.text.replace(/\s+$/, "").slice(0, 400);
-  return `About ${file} (${location}):\n> ${content || " "}`;
+  return `About ${file} (${location}):\n> ${content || " "}\n\n`;
 }
 
 export function ReviewChanges({ running, active }: { running: boolean; active: boolean }) {

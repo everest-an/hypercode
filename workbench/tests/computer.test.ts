@@ -298,7 +298,7 @@ test("review changes returns a unified diff of staged workspace edits", async ()
   const service = new ComputerService(db, config, async (args, options) => {
     if (args[0] === "exec" && args.includes("git")) {
       if (args.includes("GIT_DIR=/workspace/.hypercode-review.git")) sawGITDir = true;
-      const gitArgs = args.slice(args.indexOf("git") + 2);
+      const gitArgs = args.slice(args.indexOf("core.quotepath=false") + 1);
       if (gitArgs[0] === "rev-parse") return ok(".hypercode-review.git\n");
       if (gitArgs[0] === "add") return ok();
       if (gitArgs[0] === "diff" && gitArgs.includes("--numstat"))

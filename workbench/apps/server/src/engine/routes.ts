@@ -36,13 +36,16 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
    */
   app.get("/events", (c) => {
     const owner = c.get("owner");
+    // Disable proxy buffering/compression so each change reaches the phone now.
+    c.header("Cache-Control", "no-cache, no-transform");
+    c.header("X-Accel-Buffering", "no");
     return streamSSE(c, async (stream) => {
       let last = "";
-      const onAbort = () => {
+      let sentAt = Date.now();
+      stream.onAbort(() => {
         // stream.aborted is checked in the loop; the callback is a hook for
         // runtimes that require an explicit abort listener to release resources.
-      };
-      stream.onAbort(onAbort);
+      });
       while (!stream.aborted) {
         try {
           const snapshot = await service.snapshot(owner);
@@ -54,7 +57,12 @@ export function agentRoutes(service: AgentService): Hono<{ Variables: { owner: s
           });
           if (marker !== last) {
             last = marker;
+            sentAt = Date.now();
             await stream.writeSSE({ event: "snapshot", data: JSON.stringify(snapshot) });
+          } else if (Date.now() - sentAt > 15_000) {
+            // SSE comment heartbeat keeps idle mobile connections from proxy timeouts.
+            sentAt = Date.now();
+            await stream.write(": keep-alive\n\n");
           }
         } catch (error) {
           await stream.writeSSE({
