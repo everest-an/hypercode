@@ -29,12 +29,12 @@ import {
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import type { Section, Workspace } from "../../packages/domain/src";
 import {
-  AgentActivityScreen,
   AgentStatus,
   AppsScreen,
   GoalsScreen,
   IdeasScreen,
 } from "./src/agent-ui";
+import { MissionControlScreen } from "./src/mission-control";
 import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
 import {
   createSession,
@@ -65,13 +65,13 @@ import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
 
 const nav: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "chat", label: "Chat", icon: MessageCircle },
-  { id: "activity", label: "Activity", icon: PanelsTopLeft },
+  { id: "activity", label: "Home", icon: PanelsTopLeft },
   { id: "ideas", label: "Ideas", icon: Lightbulb },
   { id: "goals", label: "Goals", icon: SquareCheck },
   { id: "apps", label: "Apps", icon: Shapes },
 ];
 const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
-  activity: { title: "Activity", subtitle: "Plans, progress, decisions and results." },
+  activity: { title: "Home", subtitle: "Your cloud agents, at a glance." },
   ideas: { title: "Ideas", subtitle: "Useful next steps, grounded in your world." },
   goals: {
     title: "Goals",
@@ -293,7 +293,7 @@ function WorkspaceApp({
     void registerPush(api);
   }, [api]);
   const [workspace, setWorkspace] = useState<Workspace>();
-  const [section, setSection] = useState<Section>("chat");
+  const [section, setSection] = useState<Section>("activity");
   const [detail, setDetail] = useState<Detail>();
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
@@ -467,7 +467,7 @@ function WorkspaceShell({
           : section === "files"
             ? FilesScreen
             : section === "activity"
-              ? AgentActivityScreen
+              ? MissionControlScreen
               : section === "ideas"
                 ? IdeasScreen
                 : section === "goals"
