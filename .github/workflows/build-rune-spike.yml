@@ -6,6 +6,7 @@ on:
       - desktop/rune-2.6.7
     paths:
       - ".github/workflows/build-rune-spike.yml"
+      - "packages/desktop/**"
   workflow_dispatch:
 
 permissions:
