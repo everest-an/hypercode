@@ -318,11 +318,14 @@ module.exports = plugin.defineWindow((ctx) => {
             const store = currentStore();
             if (store.migrated !== true) {
                 const patch = { migrated: true };
-                if (!store.machineId && typeof data.machineId === "string" && data.machineId) {
-                    patch.machineId = data.machineId;
+                const migratedMachine =
+                    typeof data.licenseMachineId === "string" ? data.licenseMachineId : data.machineId;
+                const migratedTrial = typeof data.licenseTrialStart === "string" ? data.licenseTrialStart : data.trialStart;
+                if (!store.machineId && typeof migratedMachine === "string" && migratedMachine) {
+                    patch.machineId = migratedMachine;
                 }
-                if (!store.trialStart && typeof data.trialStart === "string" && data.trialStart) {
-                    patch.trialStart = data.trialStart;
+                if (!store.trialStart && typeof migratedTrial === "string" && migratedTrial) {
+                    patch.trialStart = migratedTrial;
                 }
                 if (!store.key && typeof data.licenseKey === "string" && data.licenseKey.trim()) {
                     patch.key = data.licenseKey.trim();
