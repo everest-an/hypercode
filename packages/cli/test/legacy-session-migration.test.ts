@@ -33,7 +33,7 @@ function sessionIds(file: string) {
 }
 
 describe("legacy session migration", () => {
-  test("moves the legacy database when the target has none and copies auth files", async () => {
+  test("copies the legacy database when the target has none and leaves the legacy file in place", async () => {
     const root = fixture()
     try {
       createDb(path.join(root.legacy, "opencode.db"), {
@@ -41,8 +41,9 @@ describe("legacy session migration", () => {
         session: "ses_legacy",
       })
       writeFileSync(path.join(root.legacy, "auth.json"), '{"trust3":{"type":"api","key":"k"}}')
-      expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "moved" })
+      expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "copied" })
       expect(sessionIds(path.join(root.target, "opencode.db"))).toEqual(["ses_legacy"])
+      expect(sessionIds(path.join(root.legacy, "opencode.db"))).toEqual(["ses_legacy"])
       expect(readFileSync(path.join(root.target, "auth.json"), "utf8")).toContain("trust3")
       expect(existsSync(path.join(root.target, ".legacy-opencode-sessions-migrated"))).toBe(true)
     } finally {
@@ -78,12 +79,32 @@ describe("legacy session migration", () => {
       })
       expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "merged", base: "legacy" })
       expect(sessionIds(targetFile)).toEqual(["ses_legacy", "ses_target"])
+      expect(sessionIds(legacyFile)).toEqual(["ses_legacy"])
       const db = new Database(targetFile, { readonly: true })
       expect(
         db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_part'").get(),
       ).toEqual({ name: "session_part" })
       db.close()
       expect(existsSync(`${targetFile}.before-legacy-merge`)).toBe(true)
+    } finally {
+      root.cleanup()
+    }
+  })
+
+  test("serializes concurrent migrations so only one opens and merges the databases", async () => {
+    const root = fixture()
+    try {
+      const targetFile = path.join(root.target, "opencode.db")
+      const legacyFile = path.join(root.legacy, "opencode.db")
+      createDb(targetFile, { version: "20261223000000_new", session: "ses_target" })
+      createDb(legacyFile, { version: "20261101000000_old", session: "ses_legacy" })
+      const results = await Promise.all([
+        migrateLegacySessions({ dataDir: root.target }),
+        migrateLegacySessions({ dataDir: root.target }),
+      ])
+      expect(results.map((result) => result.status).sort()).toEqual(["merged", "skipped"])
+      expect(sessionIds(targetFile)).toEqual(["ses_legacy", "ses_target"])
+      expect(existsSync(path.join(root.target, ".legacy-opencode-sessions.lock"))).toBe(false)
     } finally {
       root.cleanup()
     }
