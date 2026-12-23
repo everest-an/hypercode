@@ -19,6 +19,7 @@ import { ServiceRegistration } from "./services/service-registration"
 import { RemoteTunnel } from "./services/remote-tunnel"
 import { WebUi } from "./services/web-ui"
 import { databasePath } from "./database-path"
+import { migrateLegacySessions } from "./legacy-session-migration"
 
 export type Mode = "default" | "service" | "stdio"
 
@@ -59,6 +60,16 @@ const processEffect = Effect.fnUntraced(function* (options: Options) {
           ),
         )
   const global = yield* Global.Service
+  const migration = yield* Effect.promise(() =>
+    migrateLegacySessions({
+      dataDir: global.data,
+      databasePath: databasePath(global.data),
+    }),
+  )
+  if (migration.status === "failed")
+    yield* Effect.logWarning("failed to migrate legacy opencode sessions", { error: migration.error })
+  else if (migration.status !== "skipped")
+    yield* Effect.logInfo("migrated legacy opencode sessions", { result: migration })
   // A sandbox may deny $HOME; the service then keeps the cwd it was launched from.
   if (options.mode === "service")
     yield* Effect.try(() => process.chdir(global.home)).pipe(
