@@ -4,6 +4,8 @@ pub mod crash_notice;
 pub mod deep_links;
 pub mod dirs;
 pub mod errors;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod hypercode_migration;
 pub mod export_logs;
 #[cfg(windows)]
 pub mod install;

@@ -608,6 +608,12 @@ pub fn run_native() {
         return launch::trace::finish(0);
     }
     storage::claimed();
+    // HyperCode Desktop 0.2.x (Electron) account state -> the built-in HyperCode plugin's data
+    // directory for its one-time adoption. Read-only on the legacy profile; never overwrites an
+    // existing migration file or any engine configuration/session data.
+    if !headless() && !drive {
+        crate::workspace::system::hypercode_migration::migrate();
+    }
     #[cfg(feature = "frame-profile")]
     if flag("--profile-tabs") {
         tab_profile::run();

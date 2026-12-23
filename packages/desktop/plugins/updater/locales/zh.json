@@ -38,5 +38,6 @@
   "web.reload": "重新加载",
   "web.reset.title": "从服务器重新加载",
   "web.reset.description": "清除已保存的应用副本，并加载服务器上的当前版本",
-  "web.reset.action": "从服务器重新加载"
+  "web.reset.action": "从服务器重新加载",
+  "check.unavailable": "请前往 awareliquid.ai/hypercode 下载最新版本。"
 }

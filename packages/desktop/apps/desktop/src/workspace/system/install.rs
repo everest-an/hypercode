@@ -336,21 +336,21 @@ fn data_free(exe: &Path) -> Result<(), String> {
 /// `rune-opencode` under this run's `RUNE_DIRS_ROOT`.
 fn folder_of(id: &str) -> String {
     if crate::dirs::rooted() {
-        return "rune-opencode".to_owned();
+        return "hypercode".to_owned();
     }
     if id == win_install::STABLE_ID || id == "anomaly.opencode-rune.stable" {
-        return "rune-opencode.stable".to_owned();
+        return "hypercode.stable".to_owned();
     }
-    if id == "anomaly.opencode-rune.beta" {
-        return "rune-opencode.beta".to_owned();
+    if id == "ai.awareliquid.hypercode.beta" || id == "anomaly.opencode-rune.beta" {
+        return "hypercode.beta".to_owned();
     }
     if let Some(n) = id
         .strip_prefix("ai.opencode.desktop.pr.")
         .or_else(|| id.strip_prefix("anomaly.opencode-rune.pr."))
     {
-        return format!("rune-opencode.pr-{n}");
+        return format!("hypercode.pr-{n}");
     }
-    "rune-opencode".to_owned()
+    "hypercode".to_owned()
 }
 
 /// Refuses `root` unless it can be an install folder: absolute and below a drive's top, not one

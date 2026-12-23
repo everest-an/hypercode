@@ -294,6 +294,9 @@ pub(crate) fn linux_apply_config() -> rune_update::linux::LinuxUpdateConfig {
 pub(crate) fn make_platform() -> Option<Arc<dyn Platform>> {
     let (exe, updates) = (std::env::current_exe().ok()?, crate::updates_dir()?);
     let service = active_service_url();
+    if service.trim().is_empty() {
+        return None;
+    }
     if !allowed_update_url(&service) {
         opencode_kernel::diag_eprintln!("updater: off: refusing insecure feed URL {service}");
         return None;

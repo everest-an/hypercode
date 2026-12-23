@@ -1,0 +1,16 @@
+#:schema ../plugin.schema.json
+id = "hypercode"
+name = "HyperCode"
+version = "1.0.0"
+contract = "1.22"
+description = "HyperCode license activation, trial status, and one-click Trust3 compute gateway"
+entry = "init.js"
+capabilities = ["network", "secrets", "server-write"]
+
+[[stores]]
+name = "license"
+scope = "global"
+
+[[stores]]
+name = "migration"
+scope = "global"

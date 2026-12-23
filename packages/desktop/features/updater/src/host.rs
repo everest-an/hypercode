@@ -242,6 +242,7 @@ enum HostGate {
     Policy(Decision),
     PackageManaged,
     EnvDisabled,
+    DirectDownloads,
 }
 
 impl HostGate {
@@ -254,6 +255,7 @@ impl HostGate {
             Self::Policy(decision) => decision_str(decision),
             Self::PackageManaged => "package_managed",
             Self::EnvDisabled => "env_disabled",
+            Self::DirectDownloads => "direct_downloads",
         }
     }
 }
@@ -261,6 +263,9 @@ impl HostGate {
 fn eval_host_gate(decision: Decision) -> HostGate {
     if !decision.allowed() || decision == Decision::OptedIn {
         return HostGate::Policy(decision);
+    }
+    if !cfg!(debug_assertions) && config::debug_feed().is_none() {
+        return HostGate::DirectDownloads;
     }
     if config::env_autoupdate_disabled() {
         return HostGate::EnvDisabled;
@@ -363,6 +368,7 @@ fn log_suppressed_once(gate: HostGate) {
         }
         HostGate::PackageManaged => "package-managed install (Nix)",
         HostGate::EnvDisabled => "disabled via OPENCODE_DISABLE_AUTOUPDATE",
+        HostGate::DirectDownloads => "direct downloads (updates disabled in this preview build)",
         HostGate::Policy(_) => return,
     };
     if !LOGGED.swap(true, Ordering::Relaxed) {

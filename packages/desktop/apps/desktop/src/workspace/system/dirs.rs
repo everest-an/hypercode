@@ -33,9 +33,9 @@ use rune::dirs::AppDirs;
 use crate::App;
 
 #[cfg(not(target_arch = "wasm32"))]
-const APP_ID: &str = "rune-opencode";
+const APP_ID: &str = "hypercode";
 #[cfg(not(target_arch = "wasm32"))]
-const DEBUG_APP_ID: &str = "rune-opencode.debug";
+const DEBUG_APP_ID: &str = "hypercode.debug";
 
 /// The app's folders, for code that removes them (`install`).
 #[cfg(not(target_arch = "wasm32"))]
@@ -163,12 +163,12 @@ pub fn updates() -> Option<PathBuf> { None }
 pub fn official() -> Vec<PathBuf> {
     let Some(app) = app() else { return Vec::new() };
     let names: &[&str] = if app.is_rooted() || cfg!(debug_assertions) {
-        &["ai.opencode.desktop.dev", "ai.opencode.desktop"]
+        &["ai.awareliquid.hypercode.dev", "ai.awareliquid.hypercode"]
     } else {
         match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-            Some("stable") => &["ai.opencode.desktop"],
-            Some("beta") => &["ai.opencode.desktop.beta"],
-            _ => &["ai.opencode.desktop.dev", "ai.opencode.desktop"],
+            Some("stable") => &["ai.awareliquid.hypercode"],
+            Some("beta") => &["ai.awareliquid.hypercode.beta"],
+            _ => &["ai.awareliquid.hypercode.dev", "ai.awareliquid.hypercode"],
         }
     };
     names.iter().map(|n| app.sibling(n).config().to_owned()).collect()

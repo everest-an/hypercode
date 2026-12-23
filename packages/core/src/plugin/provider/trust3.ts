@@ -12,6 +12,8 @@ const Response = Schema.Struct({
 })
 
 const DISPLAY_NAMES: Record<string, string> = {
+  "claude-opus-5-6": "Claude Opus 5.6",
+  "claude-sonnet-5-6": "Claude Sonnet 5.6",
   "claude-opus-5-5": "Claude Opus 5.5",
   "claude-sonnet-5-5": "Claude Sonnet 5.5",
   "claude-opus-5": "Claude Opus 5",
@@ -95,7 +97,7 @@ function family(id: string): string | null {
 function context(id: string): number {
   const lower = id.toLowerCase()
   if (lower.startsWith("claude")) {
-    if (/5-5|5\.5|fable/.test(lower)) return 1_000_000
+    if (/5-5|5-6|5\.5|5\.6|fable/.test(lower)) return 1_000_000
     return 200_000
   }
   if (lower.startsWith("deepseek")) return 128_000
@@ -105,8 +107,34 @@ function context(id: string): number {
   return 128_000
 }
 
+const DISPLAY_PREFIXES: ReadonlyArray<readonly [RegExp, string, number]> = [
+  [/^claude-3-5-sonnet-(\d{8})$/, "Claude 3.5 Sonnet", 7],
+  [/^claude-(opus|sonnet|haiku|fable)-(.+)$/, "Claude", 1],
+  [/^gpt-(.+)$/, "GPT", 1],
+  [/^gemini-(.+)$/, "Gemini", 1],
+  [/^deepseek-(.+)$/, "DeepSeek", 1],
+  [/^glm-(.+)$/, "GLM", 1],
+  [/^kimi-(.+)$/, "Kimi", 1],
+  [/^minimax-(.+)$/, "MiniMax", 1],
+  [/^qwen(.+)$/, "Qwen", 1],
+  [/^grok-(.+)$/, "Grok", 1],
+  [/^mimo-(.+)$/, "MiMo", 1],
+  [/^(?:hy|hunyuan)-?(.+)$/, "Hunyuan", 1],
+]
+
+/** Friendly label for a Trust3 model ID, including models added by the gateway after this build shipped. */
 export function modelDisplayName(id: string): string {
-  return DISPLAY_NAMES[id.toLowerCase()] ?? id
+  const lower = id.toLowerCase()
+  const known = DISPLAY_NAMES[lower]
+  if (known) return known
+  for (const [pattern, prefix, versionGroup] of DISPLAY_PREFIXES) {
+    const match = pattern.exec(lower)
+    if (!match) continue
+    const head = match[1].charAt(0).toUpperCase() + match[1].slice(1)
+    const tail = versionGroup === 7 ? "" : ` ${match[versionGroup]!.replace(/-/g, ".")}`
+    return `${prefix} ${head}${tail}`.replace(/\s+/g, " ").trim()
+  }
+  return id
 }
 
 function model(id: string): LocalModel {

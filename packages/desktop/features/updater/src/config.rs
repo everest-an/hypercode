@@ -8,7 +8,9 @@ use rune_update::config::{
     DEFAULT_CHECK_INTERVAL, DEFAULT_INITIAL_DELAY, DEFAULT_MANIFEST_TIMEOUT,
     UpdaterConfig as RuneUpdaterConfig,
 };
-const DEFAULT_SERVICE_URL: &str = "https://opencode.ai/update";
+// HyperCode Rune preview ships direct downloads from https://awareliquid.ai/hypercode and disables
+// the inherited OpenCode update feed. Set OPENCODE_RUNE_UPDATE_FEED in a debug build to test a feed.
+const DEFAULT_SERVICE_URL: &str = "";
 use rune_update::feed::{AnomalyFeed, AnomalyProtocol, Feed, allowed_update_url, is_loopback_http};
 use rune_update::hooks::{ExternalOpen, ProfileLease, UpdateHooks};
 use rune_update::model::BuildChannel;
