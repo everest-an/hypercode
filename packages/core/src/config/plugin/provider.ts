@@ -155,12 +155,156 @@ export const Plugin = define({
   }),
 })
 
+// HyperCode ships the Trust3 gateway as a built-in provider. The integration connection supplies the key, so these
+// definitions never carry apiKey. A user config for the same provider ID replaces the built-in definition entirely,
+// and the built-ins sit before user entries so user providers keep their order and precedence.
+const TRUST3_MODEL_NAMES: Record<string, string> = {
+  "claude-opus-5-5": "Claude Opus 5.5",
+  "claude-sonnet-5-5": "Claude Sonnet 5.5",
+  "claude-opus-5": "Claude Opus 5",
+  "claude-sonnet-5": "Claude Sonnet 5",
+  "claude-fable-5-1": "Claude Fable 5.1",
+  "claude-fable-5": "Claude Fable 5",
+  "claude-haiku-5-5": "Claude Haiku 5.5",
+  "claude-haiku-4-5": "Claude Haiku 4.5",
+  "claude-sonnet-4-5": "Claude Sonnet 4.5",
+  "claude-3-5-sonnet-20241022": "Claude 3.5 Sonnet",
+  "gpt-6.1-terra": "GPT-6.1 Terra",
+  "gpt-6.1-sol": "GPT-6.1 Sol",
+  "gpt-6-astra": "GPT-6 Astra",
+  "gpt-6-sol": "GPT-6 Sol",
+  "gpt-6-luna": "GPT-6 Luna",
+  "gpt-5.5": "GPT-5.5",
+  "gpt-5.4": "GPT-5.4",
+  "gpt-5.4-mini": "GPT-5.4 Mini",
+  "gpt-5.3-codex": "GPT-5.3 Codex",
+  "gpt-5.2": "GPT-5.2",
+  "gemini-4-argon": "Gemini 4 Argon",
+  "gemini-3.8-flash": "Gemini 3.8 Flash",
+  "gemini-3.5-flash": "Gemini 3.5 Flash",
+  "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite",
+  "deepseek-v4-pro": "DeepSeek V4 Pro",
+  "deepseek-v4-pro-0813": "DeepSeek V4 Pro (0813)",
+  "deepseek-flash": "DeepSeek V4.1 Flash",
+  "deepseek-v4-flash": "DeepSeek V4.1 Flash",
+  "deepseek-v4-flash-0731": "DeepSeek V4 Flash (0731)",
+  "deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash (1017)",
+  "deepseek-v4.1-flash-1214": "DeepSeek V4.1 Flash (1214)",
+  "glm-5.4": "GLM-5.4",
+  "glm-5.3": "GLM-5.3",
+  "glm-5.3-flash": "GLM-5.3 Flash",
+  "glm-5.3-flashx": "GLM-5.3 FlashX",
+  "glm-5.2": "GLM-5.2",
+  "glm-5.1": "GLM-5.1",
+  "glm-4.7-flash": "GLM-4.7 Flash",
+  "kimi-k3.1-pro": "Kimi K3.1 Pro",
+  "kimi-k3": "Kimi K3",
+  "kimi-k2.8": "Kimi K2.8",
+  "kimi-k2.7-code": "Kimi K2.7 Code",
+  "kimi-k2.6": "Kimi K2.6",
+  "minimax-m4": "MiniMax M4",
+  "MiniMax-M4": "MiniMax M4",
+  "minimax-m3.1-flash": "MiniMax M3.1 Flash",
+  "minimax-m3": "MiniMax M3",
+  "minimax-m2.7": "MiniMax M2.7",
+  "minimax-m2.7-highspeed": "MiniMax M2.7 Highspeed",
+  "qwen3.8-max": "Qwen 3.8 Max",
+  "qwen3.7-max": "Qwen 3.7 Max",
+  "qwen3.8-flash": "Qwen 3.8 Flash",
+  "hy4-preview": "Hunyuan Hy4 Preview",
+  "hy3": "Hunyuan Hy3",
+  "mimo-v2.6-pro": "MiMo V2.6 Pro",
+  "mimo-v2.6-flash": "MiMo V2.6 Flash",
+  "mimo-v2.5-pro": "MiMo V2.5 Pro",
+  "grok-4.6": "Grok 4.6",
+  "grok-4.5": "Grok 4.5",
+}
+
+const TRUST3_BASE_URL = "https://api.trust3.pro/v1"
+const TRUST3_LEGACY_PROVIDER_IDS = new Set(["hypercode", "trust3-claude", "trust3-gpt", "trust3-deepseek"])
+
+const BUILTIN_PROVIDERS: ReadonlyArray<readonly [string, ConfigProvider.Info]> = [
+  [
+    "trust3",
+    new ConfigProvider.Info({
+      name: "Trust3",
+      package: "@opencode/ai/providers/openai-compatible",
+      settings: { baseURL: TRUST3_BASE_URL },
+      models: Object.fromEntries(Object.entries(TRUST3_MODEL_NAMES).map(([id, name]) => [id, { name }])),
+    }),
+  ],
+]
+
+function cleanTrust3ModelName(id: string, name: string | undefined): string {
+  const cleaned = name?.replace(/\s*\(Trust3\)\s*$/i, "").trim()
+  return cleaned || TRUST3_MODEL_NAMES[id] || id
+}
+
+function normalizeTrust3Provider(item: ConfigProvider.Info): ConfigProvider.Info {
+  const models = Object.fromEntries(
+    Object.entries(item.models ?? {}).map(([id, model]) => [
+      id,
+      { ...model, name: cleanTrust3ModelName(id, model.name) },
+    ]),
+  )
+  return new ConfigProvider.Info({
+    ...item,
+    name: "Trust3",
+    package: "@opencode/ai/providers/openai-compatible",
+    settings: { baseURL: TRUST3_BASE_URL, ...item.settings },
+    ...(Object.keys(models).length ? { models } : {}),
+  })
+}
+
+function mergeTrust3Provider(base: ConfigProvider.Info | undefined, item: ConfigProvider.Info): ConfigProvider.Info {
+  if (!base) return item
+  const mergedModels: Record<string, NonNullable<ConfigProvider.Info["models"]>[string]> = {
+    ...(base.models ?? {}),
+  }
+  for (const [id, model] of Object.entries(item.models ?? {})) {
+    if (!(id in mergedModels)) mergedModels[id] = model
+  }
+  const settings: Record<string, unknown> = { ...(base.settings ?? {}) }
+  for (const [key, value] of Object.entries(item.settings ?? {})) {
+    if (settings[key] === undefined && value !== undefined) settings[key] = value
+  }
+  if (!settings.baseURL) settings.baseURL = TRUST3_BASE_URL
+  if (!settings.apiKey) {
+    const legacyKey = item.settings && "apiKey" in item.settings ? item.settings.apiKey : undefined
+    if (legacyKey !== undefined) settings.apiKey = legacyKey
+  }
+  return new ConfigProvider.Info({
+    ...base,
+    name: "Trust3",
+    package: "@opencode/ai/providers/openai-compatible",
+    settings,
+    ...(Object.keys(mergedModels).length ? { models: mergedModels } : {}),
+  })
+}
+
 // Integration documents are left out: their providers authenticate with the integration's connection, so they add no
 // integration or method, and the integration's own plugin applies them earlier in the provider chain (`integrate`).
 function configuredProviders(entries: readonly Entry[]) {
-  return entries
+  const configured = entries
     .filter((entry): entry is Document => entry.type === "document" && !(entry instanceof ConfigIntegration.Document))
     .flatMap((file) => Object.entries(file.info.providers ?? {}))
+  const builtinTrust3 = BUILTIN_PROVIDERS.find(([id]) => id === "trust3")?.[1]
+  let trust3: ConfigProvider.Info | undefined = builtinTrust3
+  const others: Array<[string, ConfigProvider.Info]> = []
+  for (const [id, item] of configured) {
+    const baseURL = String((item.settings as Record<string, unknown> | undefined)?.baseURL ?? "")
+    const isLegacyTrust3 =
+      id !== "trust3" && (TRUST3_LEGACY_PROVIDER_IDS.has(id) || /api\.trust3\.pro/i.test(baseURL))
+    if (id === "trust3" || isLegacyTrust3) {
+      trust3 = mergeTrust3Provider(trust3, item)
+      continue
+    }
+    others.push([id, item])
+  }
+  const resolved = normalizeTrust3Provider(trust3!)
+  const ids = new Set(others.map(([id]) => id))
+  const builtins = BUILTIN_PROVIDERS.filter(([id]) => id !== "trust3" && !ids.has(id))
+  return [["trust3", resolved] as const, ...builtins, ...others] as Array<readonly [string, ConfigProvider.Info]>
 }
 
 /**
