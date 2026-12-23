@@ -1,6 +1,11 @@
 name: build-rune-spike
 
 on:
+  push:
+    branches:
+      - desktop/rune-2.6.7
+    paths:
+      - ".github/workflows/build-rune-spike.yml"
   workflow_dispatch:
 
 permissions:
