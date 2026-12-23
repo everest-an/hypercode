@@ -17,6 +17,7 @@
     "migration": "bun run script/migration.ts",
     "build": "bun run script/build.ts",
     "pack": "bun run script/pack.ts",
+    "verify:mac-release": "bun run script/verify-mac-release.ts",
     "preview": "electron-vite preview"
   },
   "main": "./out/main/index.js",

@@ -1,0 +1,143 @@
+name: smoke-mac-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version"
+        required: true
+        default: "0.2.6"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Download release archive and manifest
+        run: |
+          set -euo pipefail
+          TAG="v${{ inputs.version }}-win"
+          ASSET="hypercode-desktop-mac-${{ matrix.arch }}.zip"
+          mkdir -p dl
+          curl -fsSL --retry 5 --retry-delay 5 -o "dl/$ASSET" "https://github.com/AwareLiquid/HyperCode/releases/download/$TAG/$ASSET"
+          curl -fsSL --retry 5 --retry-delay 5 -o dl/latest-mac.yml "https://github.com/AwareLiquid/HyperCode/releases/download/$TAG/latest-mac.yml"
+          ASSET="$ASSET" EXPECTED_VERSION="${{ inputs.version }}" node - <<'NODE'
+          const fs = require("node:fs")
+          const crypto = require("node:crypto")
+          const asset = process.env.ASSET
+          const lines = fs.readFileSync("dl/latest-mac.yml", "utf8").split(/\r?\n/)
+          const files = []
+          let version = ""
+          let current
+          for (const line of lines) {
+            const v = line.match(/^version:\s*(.+)$/)
+            if (v) version = v[1].trim()
+            const u = line.match(/^\s*-?\s*url:\s*(.+)$/)
+            if (u) {
+              current = { url: u[1].trim() }
+              files.push(current)
+              continue
+            }
+            const s = line.match(/^\s+sha512:\s*(.+)$/)
+            if (s && current) current.sha512 = s[1].trim()
+            const z = line.match(/^\s+size:\s*(\d+)$/)
+            if (z && current) current.size = Number(z[1])
+          }
+          if (version !== process.env.EXPECTED_VERSION) throw new Error(`manifest version ${version} != ${process.env.EXPECTED_VERSION}`)
+          const file = files.find((item) => item.url === asset)
+          if (!file) throw new Error(`manifest has no entry for ${asset}`)
+          const data = fs.readFileSync(`dl/${asset}`)
+          if (data.length !== file.size) throw new Error(`${asset} size ${data.length} != ${file.size}`)
+          const actual = crypto.createHash("sha512").update(data).digest("base64")
+          if (actual !== file.sha512) throw new Error(`${asset} sha512 mismatch`)
+          console.log(`${asset}: ${data.length} bytes, sha512 ok`)
+          NODE
+
+      - name: Extract and inspect app bundle
+        run: |
+          set -euo pipefail
+          mkdir -p app
+          ditto -x -k "dl/hypercode-desktop-mac-${{ matrix.arch }}.zip" app
+          APP="$(find app -maxdepth 2 -name '*.app' -type d | head -n 1)"
+          test -n "$APP"
+          echo "APP=$APP"
+          EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+          BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+          test "$VERSION" = "${{ inputs.version }}"
+          test "$BUNDLE_ID" = "ai.awareliquid.hypercode"
+          BIN="$APP/Contents/MacOS/$EXEC"
+          test -x "$BIN"
+          lipo -info "$BIN"
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            lipo -info "$BIN" | grep -q arm64
+          else
+            lipo -info "$BIN" | grep -q x86_64
+          fi
+          CLI="$APP/Contents/Resources/opencode-cli"
+          test -x "$CLI"
+          lipo -info "$CLI"
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            lipo -info "$CLI" | grep -q arm64
+          else
+            lipo -info "$CLI" | grep -q x86_64
+          fi
+          test -s "$APP/Contents/Resources/opencode-cli.version"
+          cat "$APP/Contents/Resources/opencode-cli.version"
+          test -f "$APP/Contents/Resources/app-update.yml"
+          test -f "$APP/Contents/Resources/app.asar"
+          test -d "$APP/Contents/Resources/skills"
+          grep -a -q "awareliquid.ai/hypercode" "$APP/Contents/Resources/app.asar"
+          echo "$APP" > "$RUNNER_TEMP/hc-app-path"
+
+      - name: Verify code signature, notarization and stapling
+        run: |
+          set -euo pipefail
+          APP="$(cat "$RUNNER_TEMP/hc-app-path")"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          spctl --assess --type execute --verbose=4 "$APP"
+          xcrun stapler validate "$APP"
+
+      - name: Smoke launch bundled app and service
+        run: |
+          set -euo pipefail
+          APP="$(cat "$RUNNER_TEMP/hc-app-path")"
+          EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          ROOT="$RUNNER_TEMP/hc-smoke"
+          mkdir -p "$ROOT"
+          APP_LOG="$RUNNER_TEMP/hc-app.log"
+          cleanup() {
+            XDG_STATE_HOME="$ROOT/state" XDG_CONFIG_HOME="$ROOT/config" XDG_DATA_HOME="$ROOT/data" XDG_CACHE_HOME="$ROOT/cache" \
+              "$APP/Contents/Resources/opencode-cli" service stop >/dev/null 2>&1 || true
+            kill "$APP_PID" >/dev/null 2>&1 || true
+            wait "$APP_PID" >/dev/null 2>&1 || true
+          }
+          OPENCODE_DESKTOP_TEST_ROOT="$ROOT" "$APP/Contents/MacOS/$EXEC" >"$APP_LOG" 2>&1 &
+          APP_PID=$!
+          trap cleanup EXIT
+          REG="$ROOT/state/hypercode/service-prod.json"
+          for i in $(seq 1 90); do
+            if [ -f "$REG" ]; then break; fi
+            if ! kill -0 "$APP_PID" >/dev/null 2>&1; then
+              echo "app exited before registering service"
+              cat "$APP_LOG" || true
+              exit 1
+            fi
+            sleep 1
+          done
+          test -f "$REG"
+          URL="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).url' "$REG")"
+          PASS="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).password' "$REG")"
+          curl -fsS --max-time 15 -u "opencode:$PASS" "$URL/api/session?limit=1" -o /dev/null
+          echo "app launched and service answered: $URL"
