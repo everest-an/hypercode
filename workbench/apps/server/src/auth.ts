@@ -60,6 +60,13 @@ export class Auth {
     if (!authorization?.startsWith("Bearer ")) return;
     await this.db.remove("system", "sessions", digest(authorization.slice(7)).toString("hex"));
   }
+  /** Owner key for server-side connectors (single-key tenant deployments). */
+  ownerForAccessKey(accessKey?: string): string | undefined {
+    if (this.config.mode !== "live") return "local-user";
+    if (this.config.sharedAccounts) return undefined;
+    if (!accessKey) return undefined;
+    return this.keyOwner(accessKey);
+  }
   async owner(authorization?: string) {
     if (!authorization?.startsWith("Bearer ")) throw new AppError("Sign in to HyperCode", 401);
     const session = await this.db.get<{ owner: string; expiresAt: number }>(

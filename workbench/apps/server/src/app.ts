@@ -16,6 +16,7 @@ import { storageLimitFor } from "./config.ts";
 import { ActionService } from "./actions.ts";
 import { agentConfigured, makeRuntime } from "./agent.ts";
 import { createAuth } from "./auth.ts";
+import { AwarenessRuntime } from "./awareness.ts";
 import { BrowserService } from "./browser.ts";
 import { registerPushToken } from "./push.ts";
 import { ComputerService, type DockerRunner } from "./computer.ts";
@@ -183,6 +184,25 @@ export async function createApp(
   const browser = new BrowserService(db, config, auth, files);
   const computer = new ComputerService(db, config, options.docker);
   const agent = new AgentService(db, config, workspace, files, actions, browser, computer);
+  const awarenessOwner = config.awareness?.owner ?? auth.ownerForAccessKey(config.accessKey);
+  if (config.awareness && !awarenessOwner) {
+    console.warn(
+      "[Awareness] env connector disabled: set AWARENESS_HYPERCODE_OWNER for shared-account deployments",
+    );
+  }
+  const awareness = new AwarenessRuntime(agent, {
+    dataDir: config.dataDir,
+    env: config.awareness,
+    apiBase: config.awareness?.apiBase,
+    deviceId:
+      config.awareness?.deviceId ??
+      `hypercode-${config.computerDeploymentId?.trim() || "cloud"}`,
+    deviceName: config.awareness?.deviceName ?? "HyperCode Cloud",
+    pollIntervalSec: config.awareness?.pollIntervalSec,
+    heartbeatIntervalSec: config.awareness?.heartbeatIntervalSec,
+    triggerTimeoutSec: config.awareness?.triggerTimeoutSec,
+    defaultOwner: awarenessOwner,
+  });
   const intelligence =
     config.threadsMode === "local"
       ? undefined
@@ -658,8 +678,42 @@ export async function createApp(
         ? { ...connection, status: "unavailable" }
         : connection,
     );
+    const awarenessStatus = awareness.status();
+    snapshot.connections.push({
+      id: "awareness",
+      name: "Awareness",
+      status:
+        awarenessStatus.state === "connected"
+          ? "connected"
+          : awarenessStatus.state === "error"
+            ? "unavailable"
+            : "unconfigured",
+      account: awarenessStatus.memory_id,
+      capabilities: ["Shared memory", "Remote triggers"],
+    });
     return c.json({ ...snapshot, computerEnabled: await computer.canUse(c.get("owner")) });
   });
+  app.get("/api/awareness", (c) => c.json(awareness.status()));
+  app.post("/api/awareness/connect", async (c) => {
+    const body = z
+      .object({
+        connect_token: z.string().trim().min(10).max(4096).optional(),
+        api_key: z.string().trim().min(10).max(500).optional(),
+        memory_id: z.string().trim().min(1).max(200).optional(),
+      })
+      .parse(await c.req.json());
+    try {
+      return c.json(await awareness.connect(body, c.get("owner")));
+    } catch (error) {
+      throw new AppError(
+        error instanceof Error ? error.message : "Could not connect Awareness",
+        400,
+      );
+    }
+  });
+  app.post("/api/awareness/disconnect", async (c) =>
+    c.json(await awareness.disconnect()),
+  );
   app.get("/api/mailbox", async (c) => c.json(await mailbox.view(c.get("owner"))));
   app.put("/api/mailbox", async (c) => {
     const body = z
@@ -987,5 +1041,5 @@ export async function createApp(
       c.json({ name: "HyperCode", app: "http://localhost:8081", health: "/api/health" }),
     );
   }
-  return { app, auth, files, actions, workspace, mailbox, agent, computer, pairing };
+  return { app, auth, files, actions, workspace, mailbox, agent, computer, pairing, awareness };
 }

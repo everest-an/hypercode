@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
+import type { AwarenessConfig } from "./awareness.ts";
 
 /** .env keys whose file value loses to a different value already set in the environment. */
 export function shadowedEnvKeys(
@@ -79,6 +80,8 @@ export interface Config {
   /** Per-owner Files/Documents storage limits. Defaults: 1 GiB free, 10 GiB paid. */
   freeStorageBytes?: number;
   paidStorageBytes?: number;
+  /** Optional Awareness cloud membership: shared memory + remote triggers. */
+  awareness?: AwarenessConfig;
   allowedOrigins: string[];
 }
 
@@ -143,6 +146,33 @@ export function readConfig(): Config {
     const value = Number(raw);
     return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : fallback;
   };
+  const seconds = (name: string, fallback: number, min: number) => {
+    const raw = Number(process.env[name]);
+    return Number.isFinite(raw) && raw >= min ? Math.trunc(raw) : fallback;
+  };
+  const awarenessConnectToken = process.env.AWARENESS_CONNECT_TOKEN?.trim() || undefined;
+  const awarenessApiKey = process.env.AWARENESS_API_KEY?.trim() || undefined;
+  const awarenessMemoryId = process.env.AWARENESS_MEMORY_ID?.trim() || undefined;
+  const awareness: AwarenessConfig | undefined =
+    awarenessConnectToken || (awarenessApiKey && awarenessMemoryId)
+      ? {
+          apiBase:
+            process.env.AWARENESS_API_BASE?.trim() ||
+            process.env.AWARENESS_API_URL?.trim() ||
+            "https://awareness.market/api/v1",
+          connectToken: awarenessConnectToken,
+          apiKey: awarenessApiKey,
+          memoryId: awarenessMemoryId,
+          deviceId:
+            process.env.AWARENESS_DEVICE_ID?.trim() ||
+            `hypercode-${process.env.COMPUTER_DEPLOYMENT_ID?.trim() || "cloud"}`,
+          deviceName: process.env.AWARENESS_DEVICE_NAME?.trim() || "HyperCode Cloud",
+          pollIntervalSec: seconds("AWARENESS_POLL_SEC", 10, 2),
+          heartbeatIntervalSec: seconds("AWARENESS_HEARTBEAT_SEC", 30, 10),
+          triggerTimeoutSec: seconds("AWARENESS_TRIGGER_TIMEOUT_SEC", 600, 30),
+          owner: process.env.AWARENESS_HYPERCODE_OWNER?.trim() || undefined,
+        }
+      : undefined;
   const config: Config = {
     mode,
     port,
@@ -198,6 +228,7 @@ export function readConfig(): Config {
     computerDeploymentId: process.env.COMPUTER_DEPLOYMENT_ID,
     freeStorageBytes: storageBytes("FREE_STORAGE_BYTES", DEFAULT_FREE_STORAGE_BYTES),
     paidStorageBytes: storageBytes("PAID_STORAGE_BYTES", DEFAULT_PAID_STORAGE_BYTES),
+    awareness,
     allowedOrigins: (
       process.env.ALLOWED_ORIGINS ?? "http://localhost:8081,http://127.0.0.1:8081"
     ).split(","),

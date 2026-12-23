@@ -1,0 +1,320 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  AwarenessClient,
+  AwarenessConnector,
+  AwarenessRuntime,
+  type AwarenessAgent,
+  type AwarenessAgentTarget,
+  type AwarenessConfig,
+  type AwarenessTrigger,
+} from "../apps/server/src/awareness.ts";
+
+type RecordedCall = { url: string; method: string; headers: Record<string, string>; body: unknown };
+
+function makeFetch(handler: (call: RecordedCall) => unknown, calls: RecordedCall[]) {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = String(init?.method ?? "GET");
+    const headers = Object.fromEntries(
+      Object.entries((init?.headers as Record<string, string>) ?? {}),
+    );
+    let body: unknown;
+    if (typeof init?.body === "string") {
+      try {
+        body = JSON.parse(init.body);
+      } catch {
+        body = init.body;
+      }
+    }
+    const call = { url, method, headers, body };
+    calls.push(call);
+    const result = await handler(call);
+    if (result instanceof Response) return result;
+    return new Response(JSON.stringify(result ?? {}), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+}
+
+const baseConfig: AwarenessConfig = {
+  apiBase: "https://awareness.test/api/v1",
+  deviceId: "hypercode-acme",
+  deviceName: "HyperCode Cloud",
+  pollIntervalSec: 10,
+  heartbeatIntervalSec: 30,
+  triggerTimeoutSec: 60,
+};
+
+test("connect token is exchanged for api key + memory and reused for recall/record", async () => {
+  const calls: RecordedCall[] = [];
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/onboarding/connect")) {
+      return { api_key: "aw_test_key", memory_id: "mem_test" };
+    }
+    if (call.url.endsWith("/memories/mem_test/retrieve")) {
+      return { results: [{ content: "星云计划将在 2027 年上线", score: 0.9 }] };
+    }
+    if (call.url.endsWith("/memories/mem_test/content")) {
+      return { ok: true };
+    }
+    return {};
+  }, calls);
+  const client = new AwarenessClient(
+    { ...baseConfig, connectToken: "awc.signed-token" },
+    fetchImpl,
+  );
+  const hits = await client.recall("星云计划", 3);
+  assert.equal(hits.length, 1);
+  assert.match(hits[0].content, /星云计划/);
+
+  const connect = calls.find((call) => call.url.endsWith("/onboarding/connect"));
+  assert.ok(connect);
+  assert.equal(connect.method, "POST");
+  assert.deepEqual(connect.body, { token: "awc.signed-token" });
+  assert.equal(connect.headers.Authorization, undefined);
+
+  const retrieve = calls.find((call) => call.url.endsWith("/memories/mem_test/retrieve"));
+  assert.ok(retrieve);
+  assert.equal(retrieve.headers.Authorization, "Bearer aw_test_key");
+  assert.equal((retrieve.body as { query: string }).query, "星云计划");
+
+  await client.record("已完成营销方案", "方案");
+  const save = calls.find((call) => call.url.endsWith("/memories/mem_test/content"));
+  assert.ok(save);
+  assert.equal(save.headers.Authorization, "Bearer aw_test_key");
+  assert.deepEqual(save.body, {
+    content: "已完成营销方案",
+    kwargs: { source: "hypercode-cloud", title: "方案" },
+  });
+});
+
+test("cloud connector registers, claims a trigger, runs a HyperCode task and reports result", async () => {
+  const calls: RecordedCall[] = [];
+  const trigger: AwarenessTrigger = {
+    id: "trg_1",
+    prompt: "写一篇新品发布文案，突出星云计划",
+    title: "新品发布",
+    trigger_type: "hypercode",
+    session_id: "machine2-wechat",
+    context: { channel: "wechat" },
+    payload: { tone: "专业" },
+  };
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/memories/mem_test/retrieve")) {
+      return { results: [{ content: "星云计划将在 2027 年 1 月上线", score: 0.8 }] };
+    }
+    if (call.url.endsWith("/agent-devices/register") || call.url.includes("/agent-devices/")) {
+      return { ok: true };
+    }
+    if (call.url.endsWith("/agent-triggers/claim")) {
+      return { triggers: [trigger] };
+    }
+    if (call.url.includes("/agent-triggers/")) {
+      return { ok: true };
+    }
+    return {};
+  }, calls);
+  const client = new AwarenessClient(
+    { ...baseConfig, apiKey: "aw_test_key", memoryId: "mem_test" },
+    fetchImpl,
+  );
+
+  let createdPrompt = "";
+  let createdKey = "";
+  let polls = 0;
+  const agent: AwarenessAgent = {
+    async createTask(_owner, raw, idempotencyKey) {
+      createdPrompt = String((raw as { prompt: string }).prompt);
+      createdKey = String(idempotencyKey ?? "");
+      return { id: "task_1" };
+    },
+    async getTask() {
+      polls += 1;
+      if (polls === 1) {
+        return {
+          id: "task_1",
+          status: "running",
+          plan: [{ title: "撰写文案", status: "running" }],
+        };
+      }
+      return { id: "task_1", status: "succeeded", result: "新品发布文案已完成" };
+    },
+  };
+  const connector = new AwarenessConnector(client, agent, "u-owner", {
+    logger: { log: () => undefined, warn: () => undefined },
+    pollTaskMs: 1,
+  });
+
+  await connector.pollOnce();
+  const claim = calls.find((call) => call.url.endsWith("/agent-triggers/claim"));
+  assert.ok(claim);
+  assert.deepEqual(claim.body, { device_id: "hypercode-acme", limit: 1 });
+  assert.equal(createdKey, "awareness-trigger:trg_1");
+  assert.match(createdPrompt, /星云计划将在 2027 年 1 月上线/);
+  assert.match(createdPrompt, /whatsapp|wechat|channel/);
+  assert.match(createdPrompt, /"channel": "wechat"/);
+
+  const progress = calls.filter((call) => call.url.endsWith("/agent-triggers/trg_1/progress"));
+  assert.ok(progress.length >= 2);
+  assert.equal((progress[0].body as { message?: string }).message, "HyperCode cloud task starting");
+  assert.equal((progress.at(-1)?.body as { message?: string }).message, "撰写文案");
+
+  const result = calls.find((call) => call.url.endsWith("/agent-triggers/trg_1/result"));
+  assert.ok(result);
+  assert.equal((result.body as { status: string }).status, "done");
+  assert.equal((result.body as { result: string }).result, "新品发布文案已完成");
+
+  await connector.heartbeat();
+  assert.ok(calls.some((call) => call.url.endsWith("/agent-devices/register")));
+  assert.ok(calls.some((call) => call.url.endsWith("/agent-devices/hypercode-acme/heartbeat")));
+  await connector.stop();
+});
+
+test("cloud workspace runtime connects with a token, persists credentials and restores them", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-awareness-"));
+  const calls: RecordedCall[] = [];
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/onboarding/connect")) {
+      return { api_key: "aw_cloud_key", memory_id: "mem_cloud" };
+    }
+    if (call.url.endsWith("/memories/mem_cloud/retrieve")) return { results: [] };
+    if (call.url.endsWith("/agent-devices/register")) return { ok: true };
+    if (call.url.endsWith("/agent-triggers/claim")) return { triggers: [] };
+    return { ok: true };
+  }, calls);
+  const agent: AwarenessAgentTarget = {
+    awareness: undefined,
+    async createTask() {
+      return { id: "task_none" };
+    },
+    async getTask() {
+      return { id: "task_none", status: "succeeded", result: "ok" };
+    },
+  };
+  const options = {
+    dataDir: directory,
+    apiBase: "https://awareness.test/api/v1",
+    deviceId: "hypercode-ws-cloud",
+    deviceName: "HyperCode Cloud",
+    defaultOwner: "u-cloud-owner",
+    fetchImpl,
+    logger: { log: () => undefined, warn: () => undefined, error: () => undefined },
+    pollTaskMs: 1,
+  };
+  const runtime = new AwarenessRuntime(agent, options);
+  try {
+    const disconnected = runtime.status();
+    assert.equal(disconnected.state, "disconnected");
+    assert.equal(disconnected.device_id, "hypercode-ws-cloud");
+
+    const connected = await runtime.connect(
+      { connect_token: "awc.signed-cloud-token" },
+      "u-cloud-owner",
+    );
+    assert.equal(connected.state, "connected");
+    assert.equal(connected.memory_id, "mem_cloud");
+    assert.equal(connected.source, "runtime");
+    assert.equal(connected.device_id, "hypercode-ws-cloud");
+    assert.ok(agent.awareness);
+    assert.equal(agent.awareness.memoryId, "mem_cloud");
+
+    const raw = JSON.parse(await readFile(join(directory, "awareness.json"), "utf8"));
+    assert.equal(raw.api_key, "aw_cloud_key");
+    assert.equal(raw.memory_id, "mem_cloud");
+    assert.equal(raw.owner, "u-cloud-owner");
+
+    // Shared memory tools and tasks use the exchanged credentials.
+    await agent.awareness.recall("team decisions", 2);
+    const retrieve = calls.filter((call) => call.url.endsWith("/memories/mem_cloud/retrieve"));
+    assert.equal(retrieve.at(-1)?.headers.Authorization, "Bearer aw_cloud_key");
+
+    await runtime.disconnect();
+    assert.equal(agent.awareness, undefined);
+    assert.equal(runtime.status().state, "disconnected");
+    await assert.rejects(readFile(join(directory, "awareness.json"), "utf8"));
+
+    // A fresh process restores persisted credentials without another token exchange.
+    const beforeRestore = calls.filter((call) => call.url.endsWith("/onboarding/connect")).length;
+    await runtime.connect({ connect_token: "awc.signed-cloud-token" }, "u-cloud-owner");
+    const afterConnect = calls.filter((call) => call.url.endsWith("/onboarding/connect")).length;
+    assert.equal(afterConnect, beforeRestore + 1);
+    await runtime.stop();
+
+    const restoredAgent: AwarenessAgentTarget = {
+      awareness: undefined,
+      async createTask() {
+        return { id: "task_none" };
+      },
+      async getTask() {
+        return { id: "task_none", status: "succeeded", result: "ok" };
+      },
+    };
+    const restored = new AwarenessRuntime(restoredAgent, options);
+    try {
+      assert.equal(await restored.start(), true);
+      const status = restored.status();
+      assert.equal(status.state, "connected");
+      assert.equal(status.source, "stored");
+      assert.equal(status.memory_id, "mem_cloud");
+      assert.ok(restoredAgent.awareness);
+      assert.equal(
+        calls.filter((call) => call.url.endsWith("/onboarding/connect")).length,
+        afterConnect,
+      );
+      const registration = calls.filter((call) => call.url.endsWith("/agent-devices/register"));
+      assert.equal(registration.at(-1)?.headers.Authorization, "Bearer aw_cloud_key");
+    } finally {
+      await restored.stop();
+    }
+  } finally {
+    await runtime.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("cloud workspace runtime rejects invalid credentials without saving them", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-awareness-bad-"));
+  const calls: RecordedCall[] = [];
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/onboarding/connect")) {
+      return new Response(JSON.stringify({ detail: "invalid_token" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    return { results: [] };
+  }, calls);
+  const agent: AwarenessAgentTarget = {
+    async createTask() {
+      return { id: "task_none" };
+    },
+    async getTask() {
+      return { id: "task_none", status: "succeeded", result: "ok" };
+    },
+  };
+  const runtime = new AwarenessRuntime(agent, {
+    dataDir: directory,
+    apiBase: "https://awareness.test/api/v1",
+    deviceId: "hypercode-ws-bad",
+    defaultOwner: "u-owner",
+    fetchImpl,
+    logger: { log: () => undefined, warn: () => undefined, error: () => undefined },
+  });
+  try {
+    await assert.rejects(
+      runtime.connect({ connect_token: "awc.invalid-token-value" }, "u-owner"),
+      /401/,
+    );
+    assert.equal(runtime.status().configured, false);
+    assert.equal(agent.awareness, undefined);
+    await assert.rejects(readFile(join(directory, "awareness.json"), "utf8"));
+  } finally {
+    await runtime.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

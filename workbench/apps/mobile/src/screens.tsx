@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock3,
+  Database,
   FileText,
   Globe2,
   Image as ImageIcon,
@@ -42,6 +43,7 @@ import type {
   CalendarEvent,
   EmailDraft,
 } from "../../../packages/domain/src";
+import { AwarenessSheet } from "./awareness-sheet";
 import { localDateTime, zonedInstant } from "./date-time";
 import { waitForGoogleHandback } from "./google-return";
 import { buyPro, finishPurchase, loadProProduct, restorePro, syncPurchase } from "./iap";
@@ -1977,6 +1979,7 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   const google = w.connections.find((c) => c.id === "google");
   const connected = google?.status === "connected" || google?.status === "sample";
   const mailbox = w.connections.find((c) => c.id === "mail");
+  const awareness = w.connections.find((c) => c.id === "awareness");
   const rows = [
     {
       id: "mail",
@@ -1985,6 +1988,14 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
       color: "#19A974",
       connected: mailbox?.status === "connected",
       group: "mail",
+    },
+    {
+      id: "awareness",
+      name: "Awareness",
+      icon: Database,
+      color: "#6C5CE7",
+      connected: awareness?.status === "connected",
+      group: "awareness",
     },
     { id: "gmail", name: "Gmail", icon: Mail, color: "#EA5B4D", connected, group: "google" },
     {
@@ -2092,7 +2103,9 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
               ? "Google connections"
               : selected === "mail"
                 ? "HyperCode Mail"
-                : "OpenBot"
+                : selected === "awareness"
+                  ? "Awareness"
+                  : "OpenBot"
           }
           subtitle={
             selected === "google"
@@ -2101,12 +2114,16 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                 : google?.account
               : selected === "mail"
                 ? mailbox?.account
-                : "A computer for your agent"
+                : selected === "awareness"
+                  ? "Shared AI Database memory & remote triggers"
+                  : "A computer for your agent"
           }
           onClose={() => setSelected(undefined)}
         >
           {selected === "mail" ? (
             <MailboxSheet onClose={() => setSelected(undefined)} />
+          ) : selected === "awareness" ? (
+            <AwarenessSheet onClose={() => setSelected(undefined)} />
           ) : selected === "google" ? (
             <View style={{ gap: 18 }}>
               <Text style={s.muted}>

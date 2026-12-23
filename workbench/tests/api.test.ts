@@ -275,3 +275,27 @@ test("guided document delegation streams a rich tool result bound to its saved t
   assert.equal(task?.kind, "document");
   assert.equal(task?.input.messageId, "mail-fieldtrip");
 });
+
+test("awareness cloud connector status and connection validation use the workspace session", async () => {
+  assert.equal((await app.request("/api/awareness")).status, 401);
+  const statusResponse = await app.request("/api/awareness", { headers: headers() });
+  assert.equal(statusResponse.status, 200);
+  const status = await statusResponse.json();
+  assert.equal(status.configured, false);
+  assert.equal(status.state, "disconnected");
+
+  const workspace: Workspace = await (
+    await app.request("/api/workspace", { headers: headers() })
+  ).json();
+  assert.equal(
+    workspace.connections.find((connection) => connection.id === "awareness")?.status,
+    "unconfigured",
+  );
+
+  const invalid = await app.request("/api/awareness/connect", {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({ connect_token: "short" }),
+  });
+  assert.equal(invalid.status, 422);
+});
