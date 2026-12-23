@@ -2,7 +2,7 @@ import { app, ipcMain, shell } from "electron"
 import os from "node:os"
 import path from "node:path"
 import { activateLicenseKey, clearLicenseKey, getLicenseStatus } from "./license-state"
-import { connectGateway } from "./gateway-connect"
+import { checkGatewayBalance, connectGateway } from "./gateway-connect"
 
 function configDir() {
   return process.env.XDG_CONFIG_HOME
@@ -43,6 +43,20 @@ export function registerHypercodeIpc() {
       console.warn("[hypercode] gateway connect failed", error)
       return { status: "cancelled", reason: "request-failed" }
     }
+  })
+
+  ipcMain.handle("hypercode-gateway-balance", (_event, options: unknown) => {
+    const detail = !(
+      typeof options === "object" &&
+      options !== null &&
+      (options as { detail?: unknown }).detail === false
+    )
+    return checkGatewayBalance({
+      dataDir: dataDir(),
+      fetchImpl: ((url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) =>
+        fetch(url, init) as any) as any,
+      detail,
+    })
   })
 
   ipcMain.handle("hypercode-open-external", async (_event, url: unknown) => {

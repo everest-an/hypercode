@@ -288,7 +288,7 @@ export const DialogConnectProvider: Component<{
 
 const CLAUDE_CODE_SETUP_URL = "https://code.claude.com/docs/en/setup"
 
-const CONSOLE_URL = "https://opencode.ai/console"
+const CONSOLE_URL = "https://www.trust3.pro/purchase"
 
 const STEP_CLASS =
   "flex flex-col items-start gap-5 px-2 text-[13px] font-[440] leading-5 tracking-[-0.04px] text-v2-text-text-muted"
@@ -305,6 +305,10 @@ const METHOD_ICON = {
 
 const providerNote = (id: string) => {
   if (id === "opencode-go") return "dialog.provider.opencodeGo.tagline" as const
+
+  if (id === "trust3" || id === "hypercode") return "dialog.provider.hypercode.note" as const
+
+  if (id === "deepseek") return "dialog.provider.deepseek.tagline" as const
 
   if (id === "claude-agent") return "dialog.provider.claudeAgent.note" as const
 }

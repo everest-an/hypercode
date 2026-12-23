@@ -36,7 +36,7 @@ export function composerProviderName(
       (item.integrationID ?? item.id) === provider.canonical,
   )
 
-  return direct ? `OpenCode / ${provider.name}` : provider.name
+  return direct ? `HyperCode / ${provider.name}` : provider.name
 }
 
 export function composerModelLabels(

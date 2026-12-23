@@ -19,6 +19,31 @@ export type HypercodeGatewayResult =
   | { status: "expired" }
   | { status: "cancelled"; reason: string }
 
+export type HypercodeGatewayBalance = {
+  status: "funded" | "unfunded" | "unconfigured" | "unreachable" | "invalid"
+  balance?: number
+  remaining?: number
+  unit?: string
+  low?: boolean
+  mode?: string
+  planName?: string
+  quota?: {
+    limit?: number
+    used?: number
+    remaining?: number
+    unit?: string
+  }
+  subscription?: {
+    dailyUsageUsd?: number
+    weeklyUsageUsd?: number
+    monthlyUsageUsd?: number
+    dailyLimitUsd?: number
+    weeklyLimitUsd?: number
+    monthlyLimitUsd?: number
+    expiresAt?: string
+  }
+}
+
 export type ElectronNative = {
   windowID: string
   bootstrap: WindowBootstrap
@@ -32,6 +57,7 @@ export type ElectronNative = {
   }
   gateway: {
     connect(): Promise<HypercodeGatewayResult>
+    balance(options?: { detail?: boolean }): Promise<HypercodeGatewayBalance>
   }
   openExternal(url: string): Promise<void>
 }

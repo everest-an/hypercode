@@ -15,6 +15,7 @@ import { isFreeModel } from "@/providers/models/models"
 import type { ModelSelection } from "@/providers/models/selection"
 import { formatLimitReset } from "../usage-exceeded-dialogs"
 import { Grow } from "./spring-height"
+import { HYPERCODE_PURCHASE_URL } from "@/settings/general/hypercode-bridge"
 
 // OpenCode Console names the workspace and the limit (5 hour, weekly or monthly) in its Go usage limit refusal.
 const decodeGoLimitBody = Schema.decodeUnknownOption(
@@ -110,7 +111,6 @@ const windowKeys = {
 
 function goLimit(locale: string, event: StepFailure): GoLimit {
   const metadata = Option.getOrUndefined(decodeGoLimitBody(event.data.error.response?.body))?.metadata
-  const workspace = metadata?.workspace
 
   return {
     name: metadata?.limitName,
@@ -119,7 +119,7 @@ function goLimit(locale: string, event: StepFailure): GoLimit {
         ? formatLimitReset(locale, event.created, event.data.error.retryAfterMs)
         : undefined,
     // The Go page is where the workspace turns on Extra Usage to keep going on its balance.
-    link: workspace ? `https://opencode.ai/console/${encodeURIComponent(workspace)}/go` : "https://opencode.ai/console",
+    link: HYPERCODE_PURCHASE_URL,
   }
 }
 

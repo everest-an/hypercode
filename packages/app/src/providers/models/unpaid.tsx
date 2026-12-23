@@ -16,7 +16,16 @@ import { ModelTooltip } from "./tooltip"
 
 type ModelState = ModelSelection
 
-const featuredProviders = ["opencode", "openai", "anthropic", "google", "github-copilot"]
+const featuredProviders = [
+  "trust3",
+  "hypercode",
+  "deepseek",
+  "opencode",
+  "openai",
+  "anthropic",
+  "google",
+  "github-copilot",
+]
 
 const displayModelName = (name: string) => name.replace(/\s+(?:\(free\)|free)$/i, "")
 
@@ -172,9 +181,22 @@ export const DialogSelectModelUnpaid: Component<{ model?: ModelState }> = (props
                         />
                         <span class="flex min-w-0 flex-col">
                           <span class="truncate">{providerName(provider)}</span>
-                          <Show when={provider.id === "opencode"}>
+                          <Show
+                            when={
+                              provider.id === "trust3" ||
+                              provider.id === "hypercode" ||
+                              provider.id === "deepseek" ||
+                              provider.id === "opencode"
+                            }
+                          >
                             <span class="truncate font-[440] text-v2-text-text-muted">
-                              {language.t("dialog.provider.opencode.note")}
+                              {language.t(
+                                provider.id === "trust3" || provider.id === "hypercode"
+                                  ? "dialog.provider.hypercode.note"
+                                  : provider.id === "deepseek"
+                                    ? "dialog.provider.deepseek.tagline"
+                                    : "dialog.provider.opencode.note",
+                              )}
                             </span>
                           </Show>
                         </span>

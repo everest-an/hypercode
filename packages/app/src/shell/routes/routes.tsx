@@ -32,12 +32,12 @@ const ConnectServerScreen = lazy(() =>
   import("@/servers/connect/screen").then((module) => ({ default: module.ConnectServerScreen })),
 )
 
+const VaultRoute = lazy(() => import("@/vault/route").then((module) => ({ default: module.VaultRoute })))
+
 // The dev server and Beta only. Both are fixed at build time, so other builds, prod included, drop the import and never
 // contain the lab, its pages or knobs. Beta loads it as its own chunk, only when /components opens.
 const Lab =
-  import.meta.env.DEV || import.meta.env.VITE_OPENCODE_CHANNEL === "beta"
-    ? lazy(() => import("@/lab/lab"))
-    : undefined
+  import.meta.env.DEV || import.meta.env.VITE_OPENCODE_CHANNEL === "beta" ? lazy(() => import("@/lab/lab")) : undefined
 
 const TargetSessionRouteContent = lazy(() =>
   loadSessionRoute().then((module) => ({ default: module.TargetSessionRouteContent })),
@@ -52,6 +52,8 @@ export function preloadRoute(url: string) {
 
   if (pathname === "/automations") return AutomationsScreen.preload().then(() => undefined)
 
+  if (pathname.startsWith("/vault/")) return VaultRoute.preload().then(() => undefined)
+
   if (/^\/server\/[^/]+\/session\/[^/]+$/.test(pathname))
     return TargetSessionRouteContent.preload().then(() => undefined)
 
@@ -64,6 +66,7 @@ export function AppRoutes() {
       <Route path="/" component={Home} />
       <Route path="/automations" component={AutomationsScreen} />
       <Route path="/settings" component={SettingsScreen} />
+      <Route path="/vault/:dir" component={VaultRoute} />
       <Route
         path="/server/:serverKey/session/:id"
         component={() => (

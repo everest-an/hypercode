@@ -86,25 +86,19 @@ export const Splash = (props: Pick<ComponentProps<"svg">, "ref" | "class">) => {
   )
 }
 
-export const Logo = (props: { class?: string }) => {
+export const Logo = (props: { class?: string; style?: ComponentProps<"svg">["style"] }) => {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 250 42"
       fill="none"
+      style={props.style}
       classList={{ [props.class ?? ""]: !!props.class }}
     >
       <g transform="translate(2 3) scale(0.144)" fill="var(--icon-base)" shape-rendering="crispEdges">
         <MarkPaths />
       </g>
-      <text
-        x="46"
-        y="29.5"
-        fill="var(--icon-base)"
-        font-size="24"
-        font-weight="700"
-        letter-spacing="-0.5"
-      >
+      <text x="46" y="29.5" fill="var(--icon-base)" font-size="24" font-weight="700" letter-spacing="-0.5">
         HyperCode
       </text>
     </svg>

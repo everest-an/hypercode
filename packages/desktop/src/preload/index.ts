@@ -36,6 +36,7 @@ contextBridge.exposeInMainWorld("electron", {
   },
   gateway: {
     connect: () => ipcRenderer.invoke("hypercode-gateway-connect"),
+    balance: (options?: { detail?: boolean }) => ipcRenderer.invoke("hypercode-gateway-balance", options),
   },
   openExternal: (url: string) => ipcRenderer.invoke("hypercode-open-external", url),
 })

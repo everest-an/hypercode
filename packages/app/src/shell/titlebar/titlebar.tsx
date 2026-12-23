@@ -463,6 +463,30 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
               </Show>
             )
 
+            const vaultButton = (vertical = false) =>
+              vertical ? (
+                <SidebarAction
+                  action="vertical-tabs-vault"
+                  icon="brain"
+                  label={language.t("vault.open")}
+                  keybind={command.keybindParts("vault.open")}
+                  current={location.pathname.startsWith("/vault/")}
+                  onClick={() => command.trigger("vault.open")}
+                />
+              ) : (
+                <Tooltip placement="bottom" value={language.t("vault.open")} class="shrink-0">
+                  <IconButton
+                    type="button"
+                    variant="ghost-muted"
+                    size="large"
+                    class="!w-9 shrink-0"
+                    icon={<Icon name="brain" />}
+                    onClick={() => command.trigger("vault.open")}
+                    aria-label={language.t("vault.open")}
+                  />
+                </Tooltip>
+              )
+
             const newSessionButton = () => (
               <RecentlyClosedTabsMenu vertical onNewTab={openNewTab} keybind={command.keybindParts("tab.new")} />
             )
@@ -814,6 +838,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                           <div class="-me-0.5 flex shrink-0 items-center gap-0.5">
                             {homeButton()}
                             <Show when={!settings.appearance.navigationPrototype()}>{searchButton()}</Show>
+                            {vaultButton()}
                             {automationsButton()}
                           </div>
                         </Show>
@@ -939,7 +964,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                         class="flex h-7 shrink-0 items-center gap-2 rounded-[6px] px-2 text-[13px] leading-4 text-v2-text-text-faint hover:bg-v2-background-bg-layer-02 focus-visible:-outline-offset-2"
                                         onClick={() => {
                                           closeMobileTabs()
-                                          platform.openExternal("https://opencode.ai/desktop-feedback")
+                                          platform.openExternal("mailto:anmuning@awareliquid.ai")
                                         }}
                                       >
                                         <Icon name="help" />
@@ -1057,6 +1082,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                           fallback={
                                             <>
                                               {searchButton(true)}
+                                              {vaultButton(true)}
                                               {automationsButton(true)}
                                               <Show when={projectNavigation()} fallback={newSessionButton()}>
                                                 {settingsButton()}
@@ -1065,6 +1091,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                           }
                                         >
                                           {homeButton(true)}
+                                          {vaultButton(true)}
                                           {automationsButton(true)}
                                           {settingsButton()}
                                         </Show>

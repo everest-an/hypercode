@@ -180,11 +180,7 @@ export async function waitForApproval(input: {
 }
 
 /** Merge the key into the engine's auth store, leaving every other provider's credential untouched. */
-export async function writeGatewayCredential(input: {
-  dataDir: string
-  apiKey: string
-  log: Log
-}): Promise<boolean> {
+export async function writeGatewayCredential(input: { dataDir: string; apiKey: string; log: Log }): Promise<boolean> {
   const file = path.join(input.dataDir, "auth.json")
   const existing = await fs.readFile(file, "utf8").catch(() => undefined)
 
@@ -228,9 +224,7 @@ export async function writeGatewayCredential(input: {
  * we just stored be the one the engine actually uses.
  */
 export async function ensureGatewayProvider(input: { configDir: string; log: Log }): Promise<boolean> {
-  const existing = CONFIG_CANDIDATES.map((name) => path.join(input.configDir, name)).find((file) =>
-    existsSync(file),
-  )
+  const existing = CONFIG_CANDIDATES.map((name) => path.join(input.configDir, name)).find((file) => existsSync(file))
   const file = existing ?? path.join(input.configDir, CONFIG_CANDIDATES[0])
   const text = existing ? await fs.readFile(file, "utf8").catch(() => undefined) : "{}"
   if (text === undefined) {
@@ -281,10 +275,7 @@ export async function ensureGatewayProvider(input: { configDir: string; log: Log
   return written
 }
 
-export type ConnectResult =
-  | { status: "connected" }
-  | { status: "expired" }
-  | { status: "cancelled"; reason: string }
+export type ConnectResult = { status: "connected" } | { status: "expired" } | { status: "cancelled"; reason: string }
 
 export type ConnectInput = {
   fetchImpl: FetchLike
@@ -340,4 +331,193 @@ export async function connectGateway(input: ConnectInput): Promise<ConnectResult
   }
   input.log.log("gateway connected", { provider: GATEWAY_PROVIDER_ID })
   return { status: "connected" }
+}
+
+/** Below this balance (USD), the desktop warns the user before the key is rejected. */
+export const GATEWAY_LOW_BALANCE_USD = 2
+
+export type GatewayQuota = {
+  limit?: number
+  used?: number
+  remaining?: number
+  unit?: string
+}
+
+export type GatewaySubscription = {
+  dailyUsageUsd?: number
+  weeklyUsageUsd?: number
+  monthlyUsageUsd?: number
+  dailyLimitUsd?: number
+  weeklyLimitUsd?: number
+  monthlyLimitUsd?: number
+  expiresAt?: string
+}
+
+export type GatewayBalance = {
+  status: "funded" | "unfunded" | "unconfigured" | "unreachable" | "invalid"
+  balance?: number
+  remaining?: number
+  unit?: string
+  low?: boolean
+  mode?: string
+  planName?: string
+  quota?: GatewayQuota
+  subscription?: GatewaySubscription
+}
+
+// trust3's /v1/usage is the balance/quota source of truth; /v1/models is only the lightweight payment poll.
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined
+}
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.length > 0 ? value : undefined
+}
+
+function parseQuota(value: unknown): GatewayQuota | undefined {
+  if (!isRecord(value)) return undefined
+  const limit = finiteNumber(value.limit)
+  const used = finiteNumber(value.used)
+  const remaining = finiteNumber(value.remaining)
+  const unit = nonEmptyString(value.unit)
+  if (limit === undefined && used === undefined && remaining === undefined) return undefined
+  return {
+    ...(limit !== undefined ? { limit } : {}),
+    ...(used !== undefined ? { used } : {}),
+    ...(remaining !== undefined ? { remaining } : {}),
+    ...(unit ? { unit } : {}),
+  }
+}
+
+function parseSubscription(value: unknown): GatewaySubscription | undefined {
+  if (!isRecord(value)) return undefined
+  const pick = (key: string) => finiteNumber(value[key])
+  const dailyUsageUsd = pick("daily_usage_usd")
+  const weeklyUsageUsd = pick("weekly_usage_usd")
+  const monthlyUsageUsd = pick("monthly_usage_usd")
+  const dailyLimitUsd = pick("daily_limit_usd")
+  const weeklyLimitUsd = pick("weekly_limit_usd")
+  const monthlyLimitUsd = pick("monthly_limit_usd")
+  const expiresAt = nonEmptyString(value.expires_at)
+  if (
+    dailyUsageUsd === undefined &&
+    weeklyUsageUsd === undefined &&
+    monthlyUsageUsd === undefined &&
+    dailyLimitUsd === undefined &&
+    weeklyLimitUsd === undefined &&
+    monthlyLimitUsd === undefined &&
+    expiresAt === undefined
+  )
+    return undefined
+  return {
+    ...(dailyUsageUsd !== undefined ? { dailyUsageUsd } : {}),
+    ...(weeklyUsageUsd !== undefined ? { weeklyUsageUsd } : {}),
+    ...(monthlyUsageUsd !== undefined ? { monthlyUsageUsd } : {}),
+    ...(dailyLimitUsd !== undefined ? { dailyLimitUsd } : {}),
+    ...(weeklyLimitUsd !== undefined ? { weeklyLimitUsd } : {}),
+    ...(monthlyLimitUsd !== undefined ? { monthlyLimitUsd } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+  }
+}
+
+function smallestPositive(values: Array<number | undefined>): number | undefined {
+  const positive = values.filter((value): value is number => value !== undefined && value > 0)
+  return positive.length > 0 ? Math.min(...positive) : undefined
+}
+
+function lowBalance(remaining: number, limit: number | undefined): boolean {
+  if (remaining <= 0) return false
+  if (remaining <= GATEWAY_LOW_BALANCE_USD) return true
+  return limit !== undefined && limit > 0 && remaining / limit <= 0.1
+}
+
+function parseUsagePayload(payload: unknown): GatewayBalance | undefined {
+  if (!isRecord(payload)) return undefined
+  const body = payload.code === 0 && isRecord(payload.data) ? payload.data : payload
+  const quota = parseQuota(body.quota)
+  const subscription = parseSubscription(body.subscription)
+  const balance = finiteNumber(body.balance)
+  const rawRemaining = finiteNumber(body.remaining) ?? quota?.remaining ?? balance
+  const remaining = rawRemaining !== undefined && rawRemaining >= 0 ? rawRemaining : undefined
+  const unit = nonEmptyString(body.unit) ?? quota?.unit
+  const mode = nonEmptyString(body.mode)
+  const planName = nonEmptyString(body.planName)
+  const rawStatus = nonEmptyString(body.status)
+  const valid = body.isValid !== false && rawStatus !== "expired" && rawStatus !== "disabled"
+  const limit =
+    quota?.limit ??
+    smallestPositive([subscription?.dailyLimitUsd, subscription?.weeklyLimitUsd, subscription?.monthlyLimitUsd])
+  const common = {
+    ...(balance !== undefined ? { balance } : {}),
+    ...(remaining !== undefined ? { remaining } : {}),
+    ...(unit ? { unit } : {}),
+    ...(mode ? { mode } : {}),
+    ...(planName ? { planName } : {}),
+    ...(quota ? { quota } : {}),
+    ...(subscription ? { subscription } : {}),
+  }
+  if (!valid) return { status: "invalid", ...common }
+  if (remaining !== undefined) {
+    if (remaining <= 0) return { status: "unfunded", ...common }
+    return { status: "funded", low: lowBalance(remaining, limit), ...common }
+  }
+  return { status: "funded", ...common }
+}
+
+/**
+ * Reads the account balance, remaining quota or subscription allowance with the stored gateway key.
+ *
+ * Trust3 exposes `GET /v1/usage` for API-key callers. Its response is mode-specific: pay-as-you-go
+ * returns `balance`/`remaining`, quota-limited keys return `quota`, and subscription keys return
+ * `remaining` plus per-window usage. `detail: false` uses the lightweight `/v1/models` check that
+ * the top-up flow polls until payment lands.
+ */
+export async function checkGatewayBalance(input: {
+  dataDir: string
+  fetchImpl: FetchLike
+  baseUrl?: string
+  detail?: boolean
+}): Promise<GatewayBalance> {
+  const file = path.join(input.dataDir, "auth.json")
+  const raw = await fs.readFile(file, "utf8").catch(() => undefined)
+  if (!raw) return { status: "unconfigured" }
+  const parsed: unknown = (() => {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+  })()
+  if (!isRecord(parsed)) return { status: "unconfigured" }
+  const entry = parsed[GATEWAY_PROVIDER_ID]
+  const key = isRecord(entry) && typeof entry.key === "string" ? entry.key : undefined
+  if (!key) return { status: "unconfigured" }
+
+  const base = input.baseUrl ?? GATEWAY_BASE_URL
+  const checkModels = async (): Promise<GatewayBalance> => {
+    const response = await input
+      .fetchImpl(`${base}/models`, { headers: { authorization: `Bearer ${key}` } })
+      .catch(() => undefined)
+    if (!response) return { status: "unreachable" }
+    if (response.status === 200) return { status: "funded" }
+    if (response.status === 403 || response.status === 402) return { status: "unfunded" }
+    if (response.status === 401) return { status: "invalid" }
+    return { status: "unreachable" }
+  }
+
+  if (input.detail === false) return checkModels()
+
+  const response = await input
+    .fetchImpl(`${base}/usage`, {
+      headers: { authorization: `Bearer ${key}`, accept: "application/json" },
+    })
+    .catch(() => undefined)
+  if (!response) return { status: "unreachable" }
+  if (response.status === 401) return { status: "invalid" }
+  if (response.status === 402 || response.status === 403) return { status: "unfunded" }
+  if (response.status === 404 || response.status === 405) return checkModels()
+  if (response.status !== 200) return { status: "unreachable" }
+  const payload = await response.json().catch(() => undefined)
+  return parseUsagePayload(payload) ?? checkModels()
 }

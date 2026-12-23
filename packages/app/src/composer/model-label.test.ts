@@ -40,11 +40,11 @@ test.each([provider("opencode", "xyz", { integrationID: "opencode" }), provider(
 
 test.each([
   { direct: provider("openai", "Renamed", { models: [] }), connected: [], expected: "Foo / Bar" },
-  { direct: provider("openai", "Renamed", { models: [] }), connected: ["openai"], expected: "OpenCode / Foo / Bar" },
+  { direct: provider("openai", "Renamed", { models: [] }), connected: ["openai"], expected: "HyperCode / Foo / Bar" },
   {
     direct: provider("account", "Owls", { integrationID: "openai", models: [] }),
     connected: ["account"],
-    expected: "OpenCode / Foo / Bar",
+    expected: "HyperCode / Foo / Bar",
   },
   {
     direct: provider("proxy", "Bar", { canonical: "openai", models: [] }),
