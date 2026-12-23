@@ -7,9 +7,17 @@ on:
         description: "Version"
         required: true
         default: "0.2.6"
+  push:
+    branches:
+      - desktop/hypercode-v2
+    paths:
+      - ".github/workflows/smoke-mac-release.yml"
 
 permissions:
   contents: read
+
+env:
+  VERSION: ${{ inputs.version || '0.2.6' }}
 
 jobs:
   smoke-mac:
@@ -27,12 +35,12 @@ jobs:
       - name: Download release archive and manifest
         run: |
           set -euo pipefail
-          TAG="v${{ inputs.version }}-win"
+          TAG="v${{ env.VERSION }}-win"
           ASSET="hypercode-desktop-mac-${{ matrix.arch }}.zip"
           mkdir -p dl
           curl -fsSL --retry 5 --retry-delay 5 -o "dl/$ASSET" "https://github.com/AwareLiquid/HyperCode/releases/download/$TAG/$ASSET"
           curl -fsSL --retry 5 --retry-delay 5 -o dl/latest-mac.yml "https://github.com/AwareLiquid/HyperCode/releases/download/$TAG/latest-mac.yml"
-          ASSET="$ASSET" EXPECTED_VERSION="${{ inputs.version }}" node - <<'NODE'
+          ASSET="$ASSET" EXPECTED_VERSION="${{ env.VERSION }}" node - <<'NODE'
           const fs = require("node:fs")
           const crypto = require("node:crypto")
           const asset = process.env.ASSET
@@ -75,7 +83,7 @@ jobs:
           EXEC="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
           VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
           BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
-          test "$VERSION" = "${{ inputs.version }}"
+          test "$VERSION" = "${{ env.VERSION }}"
           test "$BUNDLE_ID" = "ai.awareliquid.hypercode"
           BIN="$APP/Contents/MacOS/$EXEC"
           test -x "$BIN"
