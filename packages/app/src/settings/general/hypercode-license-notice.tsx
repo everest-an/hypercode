@@ -7,6 +7,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import {
   HYPERCODE_PURCHASE_URL,
   hypercodeBridge,
+  type HypercodeGatewayBalance,
   type HypercodeLicenseStatus,
 } from "./hypercode-bridge"
 
@@ -28,8 +29,12 @@ export const HypercodeLicenseNotice: Component = () => {
   const dialog = useDialog()
   const [status, setStatus] = createSignal<HypercodeLicenseStatus | undefined>()
   const [dismissed, setDismissed] = createSignal(false)
+  const [balance, setBalance] = createSignal<HypercodeGatewayBalance | undefined>()
+  const [balanceDismissed, setBalanceDismissed] = createSignal(false)
   const notice = createMemo(() => resolveLicenseNotice(status()))
   const enabled = () => typeof window !== "undefined" && !!api?.license
+  const balanceEnabled = () => typeof window !== "undefined" && !!api?.gateway?.balance
+  let lastBalanceAt = 0
 
   const refresh = () => {
     void api?.license
@@ -38,16 +43,34 @@ export const HypercodeLicenseNotice: Component = () => {
       .catch(() => undefined)
   }
 
+  const refreshBalance = (force: boolean) => {
+    if (!balanceEnabled()) return
+    if (!force && Date.now() - lastBalanceAt < 60_000) return
+    lastBalanceAt = Date.now()
+    void api?.gateway
+      ?.balance?.()
+      .then(setBalance)
+      .catch(() => undefined)
+  }
+
   onMount(() => {
     if (!enabled()) return
     refresh()
+    refreshBalance(true)
     let shown = false
     const timer = setTimeout(() => {
       if (shown || notice().kind !== "expired") return
       shown = true
       dialog.show(() => <DialogLicenseNotice onLicensed={refresh} />)
     }, 600)
-    onCleanup(() => clearTimeout(timer))
+    const interval = setInterval(() => refreshBalance(false), 5 * 60_000)
+    const onFocus = () => refreshBalance(false)
+    window.addEventListener("focus", onFocus)
+    onCleanup(() => {
+      clearTimeout(timer)
+      clearInterval(interval)
+      window.removeEventListener("focus", onFocus)
+    })
   })
 
   const bannerText = createMemo(() => {
@@ -57,33 +80,82 @@ export const HypercodeLicenseNotice: Component = () => {
     return ""
   })
 
+  const balanceBannerText = createMemo(() => {
+    const current = balance()
+    if (!current) return undefined
+    if (current.status === "funded" && current.low) {
+      const remaining = current.remaining ?? current.balance ?? 0
+      return language.t("license.balance.low", {
+        remaining: new Intl.NumberFormat(language.locale(), { maximumFractionDigits: 2 }).format(remaining),
+        unit: current.unit ?? "USD",
+      })
+    }
+    if (current.status === "unfunded") return language.t("license.balance.empty")
+    return undefined
+  })
+
   return (
-    <Show when={enabled() && notice().kind !== "none" && !dismissed()}>
-      <div
-        data-floating-overlay
-        role="status"
-        class="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-border-weak-base bg-surface-raised-base px-4 py-2.5 shadow-lg"
-      >
-        <span class="text-12-regular whitespace-nowrap text-text-strong">{bannerText()}</span>
-        <Button size="small" variant="contrast" onClick={() => void api?.openExternal?.(HYPERCODE_PURCHASE_URL)}>
-          {language.t("license.notice.subscribe")}
-        </Button>
-        <button
-          type="button"
-          aria-label={language.t("license.notice.dismiss")}
-          class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-weak hover:bg-surface-raised-base-hover"
-          onClick={() => setDismissed(true)}
+    <>
+      <Show when={enabled() && notice().kind !== "none" && !dismissed()}>
+        <div
+          data-floating-overlay
+          role="status"
+          class="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-border-weak-base bg-surface-raised-base px-4 py-2.5 shadow-lg"
         >
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-            <path
-              d="M12.4446 3.55469L3.55566 12.4436M3.55566 3.55469L12.4446 12.4436"
-              stroke="currentColor"
-              stroke-linejoin="round"
-            />
-          </svg>
-        </button>
-      </div>
-    </Show>
+          <span class="text-12-regular whitespace-nowrap text-text-strong">{bannerText()}</span>
+          <Button size="small" variant="contrast" onClick={() => void api?.openExternal?.(HYPERCODE_PURCHASE_URL)}>
+            {language.t("license.notice.subscribe")}
+          </Button>
+          <button
+            type="button"
+            aria-label={language.t("license.notice.dismiss")}
+            class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-weak hover:bg-surface-raised-base-hover"
+            onClick={() => setDismissed(true)}
+          >
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path
+                d="M12.4446 3.55469L3.55566 12.4436M3.55566 3.55469L12.4446 12.4436"
+                stroke="currentColor"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </Show>
+      <Show
+        when={
+          balanceEnabled() &&
+          notice().kind === "none" &&
+          !!balanceBannerText() &&
+          !balanceDismissed()
+        }
+      >
+        <div
+          data-floating-overlay
+          role="status"
+          class="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-border-weak-base bg-surface-raised-base px-4 py-2.5 shadow-lg"
+        >
+          <span class="text-12-regular whitespace-nowrap text-text-strong">{balanceBannerText()}</span>
+          <Button size="small" variant="contrast" onClick={() => void api?.openExternal?.(HYPERCODE_PURCHASE_URL)}>
+            {language.t("settings.hypercode.topUp")}
+          </Button>
+          <button
+            type="button"
+            aria-label={language.t("license.notice.dismiss")}
+            class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-text-weak hover:bg-surface-raised-base-hover"
+            onClick={() => setBalanceDismissed(true)}
+          >
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+              <path
+                d="M12.4446 3.55469L3.55566 12.4436M3.55566 3.55469L12.4446 12.4436"
+                stroke="currentColor"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </div>
+      </Show>
+    </>
   )
 }
 

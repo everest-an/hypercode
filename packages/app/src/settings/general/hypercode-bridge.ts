@@ -15,11 +15,30 @@ export type HypercodeGatewayResult =
   | { status: "expired" }
   | { status: "cancelled"; reason: string }
 
-export type HypercodeGatewayBalance =
-  | { status: "funded" }
-  | { status: "unfunded" }
-  | { status: "unconfigured" }
-  | { status: "unreachable" }
+export type HypercodeGatewayBalance = {
+  status: "funded" | "unfunded" | "unconfigured" | "unreachable" | "invalid"
+  balance?: number
+  remaining?: number
+  unit?: string
+  low?: boolean
+  mode?: string
+  planName?: string
+  quota?: {
+    limit?: number
+    used?: number
+    remaining?: number
+    unit?: string
+  }
+  subscription?: {
+    dailyUsageUsd?: number
+    weeklyUsageUsd?: number
+    monthlyUsageUsd?: number
+    dailyLimitUsd?: number
+    weeklyLimitUsd?: number
+    monthlyLimitUsd?: number
+    expiresAt?: string
+  }
+}
 
 export type HypercodeDesktopBridge = {
   license?: {
@@ -29,7 +48,7 @@ export type HypercodeDesktopBridge = {
   }
   gateway?: {
     connect(): Promise<HypercodeGatewayResult>
-    balance?(): Promise<HypercodeGatewayBalance>
+    balance?(options?: { detail?: boolean }): Promise<HypercodeGatewayBalance>
   }
   openExternal?: (url: string) => Promise<void>
 }

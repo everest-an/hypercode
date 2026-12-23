@@ -1529,6 +1529,11 @@ export const dict = {
   "license.notice.dialog.later": "稍后再说",
   "license.notice.dialog.subscribe": "订阅 HyperCode Pro",
   "license.notice.dismiss": "关闭",
+  "settings.hypercode.gateway.low": "已连接 — 余额不足（剩余 {{remaining}} {{unit}}），请及时充值。",
+  "settings.hypercode.gateway.fundedAmount": "已连接 — 可用余额 {{remaining}} {{unit}}。",
+  "settings.hypercode.gateway.invalid": "连接已失效 — 请重新一键连接 HyperCode 账号。",
+  "license.balance.low": "账号余额不足：仅剩 {{remaining}} {{unit}}，请及时充值。",
+  "license.balance.empty": "HyperCode 账号余额已用完，充值后可继续使用。",
 } satisfies Partial<Record<Keys, string>>
 
 export default dict

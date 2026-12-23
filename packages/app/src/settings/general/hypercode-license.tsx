@@ -41,10 +41,35 @@ export const HypercodeLicenseSettings: Component = () => {
     topUpTimer = undefined
   }
 
-  const refreshBalance = async () => {
-    const next = await api?.gateway?.balance?.().catch(() => undefined as HypercodeGatewayBalance | undefined)
+  const refreshBalance = async (detail = true) => {
+    const next = await api?.gateway
+      ?.balance?.({ detail })
+      .catch(() => undefined as HypercodeGatewayBalance | undefined)
     if (!disposed && next) setBalance(next)
     return next
+  }
+
+  const formatAmount = (value: number) =>
+    new Intl.NumberFormat(language.locale(), { maximumFractionDigits: 2 }).format(value)
+
+  const balanceText = (next: HypercodeGatewayBalance | undefined) => {
+    if (!next) return undefined
+    const remaining = next.remaining ?? next.balance
+    const unit = next.unit ?? "USD"
+    if (next.status === "funded" && next.low) {
+      return language.t("settings.hypercode.gateway.low", {
+        remaining: formatAmount(remaining ?? 0),
+        unit,
+      })
+    }
+    if (next.status === "funded") {
+      return remaining !== undefined
+        ? language.t("settings.hypercode.gateway.fundedAmount", { remaining: formatAmount(remaining), unit })
+        : language.t("settings.hypercode.gateway.funded")
+    }
+    if (next.status === "unfunded") return language.t("settings.hypercode.gateway.unfunded")
+    if (next.status === "invalid") return language.t("settings.hypercode.gateway.invalid")
+    return undefined
   }
 
   // The engine caches config and credentials for the process lifetime. Reloading the location makes it
@@ -93,13 +118,7 @@ export const HypercodeLicenseSettings: Component = () => {
       if (result.status === "connected") {
         await reloadServer()
         const next = await refreshBalance()
-        setGatewayMessage(
-          language.t(
-            next?.status === "unfunded"
-              ? "settings.hypercode.gateway.unfunded"
-              : "settings.hypercode.gateway.connected",
-          ),
-        )
+        setGatewayMessage(balanceText(next) ?? language.t("settings.hypercode.gateway.connected"))
       } else if (result.status === "expired") {
         setGatewayMessage(language.t("settings.hypercode.gateway.expired"))
       } else {
@@ -117,7 +136,9 @@ export const HypercodeLicenseSettings: Component = () => {
 
     // Paying before pairing would credit an account this install cannot use: pair first, then open
     // the purchase page and poll the gateway until the balance is credited.
-    const current = await api.gateway.balance?.().catch(() => undefined as HypercodeGatewayBalance | undefined)
+    const current = await api.gateway
+      .balance?.({ detail: false })
+      .catch(() => undefined as HypercodeGatewayBalance | undefined)
     if (current?.status === "unconfigured") {
       const connected = await api.gateway.connect().catch(() => undefined as HypercodeGatewayResult | undefined)
       if (connected?.status !== "connected") return
@@ -131,13 +152,20 @@ export const HypercodeLicenseSettings: Component = () => {
     const deadline = Date.now() + TOP_UP_DEADLINE_MS
     stopTopUp()
     topUpTimer = setInterval(async () => {
-      const next = await refreshBalance()
+      const next = await refreshBalance(false)
       if (disposed) return stopTopUp()
       if (next?.status === "funded") {
         stopTopUp()
+        const detailed = await refreshBalance()
         setTopUpState("done")
-        setGatewayMessage(language.t("settings.hypercode.gateway.connected"))
+        setGatewayMessage(balanceText(detailed) ?? language.t("settings.hypercode.gateway.connected"))
         await reloadServer()
+        return
+      }
+      if (next?.status === "invalid") {
+        stopTopUp()
+        setTopUpState("idle")
+        setGatewayMessage(language.t("settings.hypercode.gateway.invalid"))
         return
       }
       if (Date.now() > deadline) {
@@ -174,10 +202,7 @@ export const HypercodeLicenseSettings: Component = () => {
   const gatewayDetail = createMemo(() => {
     const message = gatewayMessage()
     if (message) return message
-    const current = balance()
-    if (current?.status === "funded") return language.t("settings.hypercode.gateway.funded")
-    if (current?.status === "unfunded") return language.t("settings.hypercode.gateway.unfunded")
-    return language.t("settings.hypercode.gateway.description")
+    return balanceText(balance()) ?? language.t("settings.hypercode.gateway.description")
   })
 
   const topUpLabel = createMemo(() => {

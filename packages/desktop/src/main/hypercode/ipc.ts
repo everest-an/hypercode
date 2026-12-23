@@ -49,13 +49,19 @@ export function registerHypercodeIpc() {
     }
   })
 
-  ipcMain.handle("hypercode-gateway-balance", () =>
-    checkGatewayBalance({
+  ipcMain.handle("hypercode-gateway-balance", (_event, options: unknown) => {
+    const detail = !(
+      typeof options === "object" &&
+      options !== null &&
+      (options as { detail?: unknown }).detail === false
+    )
+    return checkGatewayBalance({
       dataDir: dataDir(),
       fetchImpl: ((url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) =>
         fetch(url, init) as any) as any,
-    }),
-  )
+      detail,
+    })
+  })
 
   ipcMain.handle("hypercode-open-external", async (_event, url: unknown) => {
     const value = String(url ?? "")

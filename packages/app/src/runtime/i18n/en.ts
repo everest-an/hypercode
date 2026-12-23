@@ -1597,6 +1597,11 @@ export const dict = {
   "license.notice.dialog.later": "Later",
   "license.notice.dialog.subscribe": "Subscribe to HyperCode Pro",
   "license.notice.dismiss": "Dismiss",
+  "settings.hypercode.gateway.low": "Connected — balance is low ({{remaining}} {{unit}} left). Top up soon.",
+  "settings.hypercode.gateway.fundedAmount": "Connected — {{remaining}} {{unit}} available.",
+  "settings.hypercode.gateway.invalid": "Connection expired — reconnect your HyperCode account.",
+  "license.balance.low": "Account balance is low: {{remaining}} {{unit}} left. Top up soon.",
+  "license.balance.empty": "Your HyperCode balance is used up. Top up to continue.",
 }
 
 export default dict
