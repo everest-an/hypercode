@@ -189,9 +189,10 @@ export async function migrateLegacySessions(input: {
   if (!fs.existsSync(legacyDatabase)) return { status: "skipped", reason: "no-legacy" }
   if (!process.versions.bun) return { status: "skipped", reason: "unsupported-runtime" }
 
-  fs.mkdirSync(targetDir, { recursive: true })
-  const release = await acquireLock(path.join(targetDir, LOCK))
+  let release: (() => void) | undefined
   try {
+    fs.mkdirSync(targetDir, { recursive: true })
+    release = await acquireLock(path.join(targetDir, LOCK))
     const marker = path.join(targetDir, MARKER)
     if (readJson(marker)) return { status: "skipped", reason: "already-migrated" }
     if (!fs.existsSync(legacyDatabase)) return { status: "skipped", reason: "no-legacy" }
@@ -259,6 +260,6 @@ export async function migrateLegacySessions(input: {
   } catch (error) {
     return { status: "failed", error: error instanceof Error ? error.message : String(error) }
   } finally {
-    release()
+    release?.()
   }
 }

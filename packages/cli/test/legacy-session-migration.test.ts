@@ -126,4 +126,24 @@ describe("legacy session migration", () => {
       root.cleanup()
     }
   })
+
+  test("copies a live WAL legacy database without renaming it while another connection holds it open", async () => {
+    const root = fixture()
+    try {
+      const legacyFile = path.join(root.legacy, "opencode.db")
+      createDb(legacyFile, { version: "20261201000000_legacy", session: "ses_legacy" })
+      const holder = new Database(legacyFile)
+      try {
+        holder.exec("PRAGMA journal_mode=WAL")
+        holder.run("INSERT INTO session_v2 VALUES (?, ?)", ["ses_live", "ses_live"])
+        expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "copied" })
+        expect(sessionIds(path.join(root.target, "opencode.db"))).toEqual(["ses_legacy", "ses_live"])
+        expect(sessionIds(legacyFile)).toEqual(["ses_legacy", "ses_live"])
+      } finally {
+        holder.close()
+      }
+    } finally {
+      root.cleanup()
+    }
+  })
 })
