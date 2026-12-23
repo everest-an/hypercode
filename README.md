@@ -2,15 +2,15 @@
 > **Product line.** The shipped product is **`workbench/`** — one Expo codebase that ships iOS, Android and web, backed by the cloud workspace. **`packages/`** (the Electron desktop IDE) is legacy: see [`packages/LEGACY.md`](packages/LEGACY.md).
 
 <p align="center">
-  <a href="https://opencode.ai">
+  <a href="https://awareliquid.ai/hypercode">
     <picture>
       <source srcset=".github/assets/logo-ornate-dark.svg" media="(prefers-color-scheme: dark)">
       <source srcset=".github/assets/logo-ornate-light.svg" media="(prefers-color-scheme: light)">
-      <img src=".github/assets/logo-ornate-light.svg" alt="OpenCode logo">
+      <img src=".github/assets/logo-ornate-light.svg" alt="HyperCode logo">
     </picture>
   </a>
 </p>
-<p align="center">The open source AI coding agent.</p>
+<p align="center">The open source AI coding and work agent.</p>
 <p align="center">
   <a href="https://opencode.ai/discord"><img alt="Discord" src="https://img.shields.io/discord/1391832426048651334?style=flat-square&label=discord" /></a>
   <a href="https://www.npmjs.com/package/@opencode/cli"><img alt="npm" src="https://img.shields.io/npm/v/@opencode/cli?style=flat-square" /></a>
@@ -42,7 +42,7 @@
   <a href="README.vi.md">Tiếng Việt</a>
 </p>
 
-[![OpenCode Terminal UI](services/site/public/v1/docs/assets/lander/screenshot.png)](https://opencode.ai)
+[![HyperCode](workbench/assets/demos/2026-09-16/web.png)](https://awareliquid.ai/hypercode)
 
 ---
 

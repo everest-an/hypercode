@@ -421,7 +421,7 @@ export const dict = {
   "settings.general.section.sounds": "Ses efektleri",
 
   "settings.general.row.language.title": "Dil",
-  "settings.general.row.language.description": "OpenCode'un görünüm dilini değiştirin",
+  "settings.general.row.language.description": "HyperCode'un görünüm dilini değiştirin",
   "settings.general.row.shell.title": "Terminal Kabuğu",
   "settings.general.row.shell.description":
     "Terminalinizde kullanılacak kabuğu seçin. Uyumlu kabuklar, ajan araç çağrılarında da kullanılır.",
@@ -431,7 +431,7 @@ export const dict = {
   "settings.general.row.colorScheme.description":
     "OpenCode'un sistem, açık veya koyu temayı takip etip etmeyeceğini seçin",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "OpenCode'un temasını özelleştirin.",
+  "settings.general.row.theme.description": "HyperCode'un temasını özelleştirin.",
   "settings.general.row.font.title": "Kod yazı tipi",
   "settings.general.row.font.description": "Kod bloklarında kullanılan yazı tipini özelleştirin",
   "settings.general.row.terminalFont.title": "Terminal yazı tipi",
@@ -747,12 +747,12 @@ export const dict = {
   "settings.about.otherContributor.other": "{{count}} diğerleri",
   "settings.about.firstPublished": "İlk olarak Missouri, ABD'de yayınlandı",
   "settings.about.firstIllustrated": "İlk kez Londra, İngiltere'de resmedildi",
-  "settings.about.website": "www.opencode.ai",
-  "settings.about.description": "OpenCode, açık kaynak kodlama aracısı",
-  "settings.about.trademark": "OpenCode, Anomaly Innovations, Inc.'in tescilli ticari markasıdır.",
+  "settings.about.website": "awareliquid.ai/hypercode",
+  "settings.about.description": "HyperCode, açık kaynak kodlama aracısı",
+  "settings.about.trademark": "HyperCode, AwareLiquid'in tescilli ticari markasıdır.",
   "settings.about.typeset": "Inter ve OpenMono'da dizgi",
   "settings.about.tagline": "Yapay zeka siz olmadan mükemmel yazılım geliştiremez",
-  "settings.about.copyright": "© Anomaly Innovations, Inc.",
+  "settings.about.copyright": "© AwareLiquid",
   "project.settings.title": "Projeyi düzenle",
   "settings.timeline.title": "Zaman çizelgesi",
   "settings.timeline.detail": "Zaman çizelgesi ayrıntısı",
@@ -1381,7 +1381,7 @@ export const dict = {
     'Anahtarlar yalnızca bir eklentinin masaüstü arayüzünü kapatır. Sunucu bölümünü kapatmak için genel opencode.json dosyanızdaki plugins listesine "-<id>" ekleyin; TUI bölümünü kapatmak için ise cli.json dosyasındaki plugins listesine "-" ve TUI eklentisinin kimliğini ekleyin.',
   "settings.about.copyVersionFailed": "Sürüm kopyalanamadı",
   "settings.about.notices.title": "Üçüncü taraf bildirimleri",
-  "settings.about.notices.description": "OpenCode aşağıdaki açık kaynak yazılımları içerir.",
+  "settings.about.notices.description": "HyperCode aşağıdaki açık kaynak yazılımları içerir.",
   "settings.about.notices.license": "Lisans metni",
   "settings.about.notices.fonts.title": "Office önizlemelerindeki yazı tipleri",
   "settings.about.notices.fonts.description":

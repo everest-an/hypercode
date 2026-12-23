@@ -142,12 +142,12 @@ export const dict = {
   "settings.about.otherContributor.other": "{{count}} andre",
   "settings.about.firstPublished": "Først udgivet i Missouri, USA",
   "settings.about.firstIllustrated": "Først illustreret i London, England",
-  "settings.about.website": "www.opencode.ai",
-  "settings.about.description": "OpenCode, open source-kodningsagenten",
-  "settings.about.trademark": "OpenCode er et registreret varemærke tilhørende Anomaly Innovations, Inc.",
+  "settings.about.website": "awareliquid.ai/hypercode",
+  "settings.about.description": "HyperCode, open source-kodningsagenten",
+  "settings.about.trademark": "HyperCode er et registreret varemærke tilhørende AwareLiquid",
   "settings.about.typeset": "Sat med Inter og OpenMono",
   "settings.about.tagline": "AI kan ikke bygge fantastisk software uden dig",
-  "settings.about.copyright": "© Anomaly Innovations, Inc.",
+  "settings.about.copyright": "© AwareLiquid",
   "project.settings.title": "Rediger projekt",
   "settings.timeline.title": "Tidslinje",
   "settings.timeline.detail": "Tidslinjedetaljer",
@@ -532,7 +532,7 @@ export const dict = {
   "settings.general.section.sounds": "Lydeffekter",
 
   "settings.general.row.language.title": "Sprog",
-  "settings.general.row.language.description": "Ændr visningssproget for OpenCode",
+  "settings.general.row.language.description": "Ændr visningssproget for HyperCode",
   "settings.general.row.shell.title": "Terminalshell",
   "settings.general.row.shell.description":
     "Vælg den shell, der bruges i din terminal. Kompatible shells bruges også til agentens værktøjskald.",
@@ -542,7 +542,7 @@ export const dict = {
   "settings.general.row.colorScheme.description":
     "Vælg, om OpenCode skal følge systemtemaet eller bruge et lyst eller mørkt tema",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "Tilpas OpenCodes tema.",
+  "settings.general.row.theme.description": "Tilpas HyperCodes tema.",
   "settings.general.row.font.title": "Kode-skrifttype",
   "settings.general.row.font.description": "Tilpas skrifttypen, der bruges i kodeblokke",
   "settings.general.row.terminalFont.title": "Terminalskrifttype",
@@ -1360,7 +1360,7 @@ export const dict = {
     'Kontakterne slår kun et plugins desktop-UI fra. Tilføj "-<id>" til plugins i din globale opencode.json for at slå dets serverdel fra, eller "-" og dets TUI-plugins ID til plugins i cli.json for at slå dets TUI-del fra.',
   "settings.about.copyVersionFailed": "Kunne ikke kopiere version",
   "settings.about.notices.title": "Tredjepartsmeddelelser",
-  "settings.about.notices.description": "OpenCode indeholder følgende open source-software.",
+  "settings.about.notices.description": "HyperCode indeholder følgende open source-software.",
   "settings.about.notices.license": "Licenstekst",
   "settings.about.notices.fonts.title": "Skrifttyper i Office-forhåndsvisningerne",
   "settings.about.notices.fonts.description":

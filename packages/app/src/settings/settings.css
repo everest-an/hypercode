@@ -352,7 +352,8 @@
 }
 
 .settings-about-wordmark {
-  width: 178px;
+  --icon-base: currentColor;
+  width: 190px;
   height: 32px;
   flex-shrink: 0;
   opacity: 0.2;
