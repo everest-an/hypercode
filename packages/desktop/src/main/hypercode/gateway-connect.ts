@@ -32,6 +32,8 @@ export const GATEWAY_API_BASE = "https://api.trust3.pro"
 export const GATEWAY_MODELS: Record<string, string> = {
   "deepseek-v4-pro": "DeepSeek V4 Pro",
   "deepseek-flash": "DeepSeek V4.1 Flash",
+  "claude-sonnet-5-6": "Claude Sonnet 5.6",
+  "claude-opus-5-6": "Claude Opus 5.6",
   "claude-sonnet-5-5": "Claude Sonnet 5.5",
   "claude-opus-5-5": "Claude Opus 5.5",
   "gemini-3.8-flash": "Gemini 3.8 Flash",

@@ -12,6 +12,8 @@ const Response = Schema.Struct({
 })
 
 const DISPLAY_NAMES: Record<string, string> = {
+  "claude-opus-5-6": "Claude Opus 5.6",
+  "claude-sonnet-5-6": "Claude Sonnet 5.6",
   "claude-opus-5-5": "Claude Opus 5.5",
   "claude-sonnet-5-5": "Claude Sonnet 5.5",
   "claude-opus-5": "Claude Opus 5",
@@ -95,7 +97,7 @@ function family(id: string): string | null {
 function context(id: string): number {
   const lower = id.toLowerCase()
   if (lower.startsWith("claude")) {
-    if (/5-5|5\.5|fable/.test(lower)) return 1_000_000
+    if (/5-5|5\.5|5-6|5\.6|fable/.test(lower)) return 1_000_000
     return 200_000
   }
   if (lower.startsWith("deepseek")) return 128_000

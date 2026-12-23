@@ -159,6 +159,8 @@ export const Plugin = define({
 // definitions never carry apiKey. A user config for the same provider ID replaces the built-in definition entirely,
 // and the built-ins sit before user entries so user providers keep their order and precedence.
 const TRUST3_MODEL_NAMES: Record<string, string> = {
+  "claude-opus-5-6": "Claude Opus 5.6",
+  "claude-sonnet-5-6": "Claude Sonnet 5.6",
   "claude-opus-5-5": "Claude Opus 5.5",
   "claude-sonnet-5-5": "Claude Sonnet 5.5",
   "claude-opus-5": "Claude Opus 5",
