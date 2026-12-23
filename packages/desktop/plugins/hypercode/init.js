@@ -20,22 +20,86 @@ function asObject(value) {
     return value !== null && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
-function validDate(value) {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date;
+function padNumber(value, width) {
+    let text = String(Math.max(0, Math.floor(value)));
+    while (text.length < width) text = "0" + text;
+    return text;
 }
 
-function trialDaysLeft(now, start) {
-    if (!start) return TRIAL_DAYS;
-    return Math.ceil(((now.getTime() - start.getTime()) / DAY_MS) * -1 + TRIAL_DAYS);
+/** Parses an ISO-8601 UTC timestamp to epoch milliseconds without relying on the Date global. */
+function parseIsoMs(value) {
+    if (typeof value !== "string") return null;
+    const text = value.trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?)?Z?$/.exec(text);
+    if (!match) return null;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    const day = Number(match[3]);
+    const hour = Number(match[4] || "0");
+    const minute = Number(match[5] || "0");
+    const second = Number(match[6] || "0");
+    const fraction = (match[7] || "0") + "000";
+    const ms = Number(fraction.slice(0, 3));
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    if (hour > 23 || minute > 59 || second > 60) return null;
+    const y = month <= 2 ? year - 1 : year;
+    const era = Math.floor(y / 400);
+    const yoe = y - era * 400;
+    const doy = Math.floor((153 * (month + (month > 2 ? -3 : 9)) + 2) / 5) + day - 1;
+    const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
+    const days = era * 146097 + doe - 719468;
+    return days * 86400000 + hour * 3600000 + minute * 60000 + second * 1000 + ms;
+}
+
+/** Formats epoch milliseconds as an ISO-8601 UTC timestamp without relying on the Date global. */
+function isoFromMs(ms) {
+    const totalSeconds = Math.floor(ms / 1000);
+    const millis = ((Math.floor(ms) % 1000) + 1000) % 1000;
+    const days = Math.floor(totalSeconds / 86400);
+    let seconds = totalSeconds - days * 86400;
+    const hour = Math.floor(seconds / 3600);
+    seconds -= hour * 3600;
+    const minute = Math.floor(seconds / 60);
+    const second = seconds - minute * 60;
+    const shifted = days + 719468;
+    const era = Math.floor(shifted / 146097);
+    const doe = shifted - era * 146097;
+    const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36524) - Math.floor(doe / 146096)) / 365);
+    const yearBase = yoe + era * 400;
+    const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
+    const mp = Math.floor((5 * doy + 2) / 153);
+    const day = doy - Math.floor((153 * mp + 2) / 5) + 1;
+    const month = mp + (mp < 10 ? 3 : -9);
+    const year = yearBase + (month <= 2 ? 1 : 0);
+    return (
+        padNumber(year, 4) +
+        "-" +
+        padNumber(month, 2) +
+        "-" +
+        padNumber(day, 2) +
+        "T" +
+        padNumber(hour, 2) +
+        ":" +
+        padNumber(minute, 2) +
+        ":" +
+        padNumber(second, 2) +
+        "." +
+        padNumber(millis, 3) +
+        "Z"
+    );
+}
+
+function trialDaysLeft(nowMs, startMs) {
+    if (typeof startMs !== "number") return TRIAL_DAYS;
+    return Math.ceil(((nowMs - startMs) / DAY_MS) * -1 + TRIAL_DAYS);
 }
 
 function decideLicense(input) {
-    const { now, trialStart, hasKey, verify } = input;
+    const { nowMs, trialStartMs, hasKey, verify } = input;
     if (hasKey && verify.kind === "valid") {
         return { mode: "licensed", plan: verify.plan || "pro_monthly", expiresAt: verify.expiresAt ?? null };
     }
-    const left = trialDaysLeft(now, trialStart);
+    const left = trialDaysLeft(nowMs, trialStartMs);
     if (hasKey && (verify.kind === "invalid" || verify.kind === "not-active")) {
         return left > 0 ? { mode: "trial", daysLeft: left } : { mode: "expired" };
     }
@@ -95,26 +159,27 @@ module.exports = plugin.defineWindow((ctx) => {
             try {
                 const parsed = JSON.parse(raw);
                 if (parsed && typeof parsed.v === "string") {
-                    const date = validDate(parsed.v);
-                    if (date) return date;
+                    const ms = parseIsoMs(parsed.v);
+                    if (ms !== null) return ms;
                 }
             } catch {}
-            return new Date(0);
+            return 0;
         }
-        return validDate(raw) ?? new Date(0);
+        const ms = parseIsoMs(raw);
+        return ms === null ? 0 : ms;
     }
 
     function ensureTrialStart() {
         const existing = currentStore().trialStart;
         const parsed = parseTrialStart(existing);
-        if (parsed) {
+        if (parsed !== null) {
             if (existing.trim().startsWith("{")) return parsed;
             // A plain ISO timestamp from an early build: keep it and wrap it.
-            save({ trialStart: JSON.stringify({ v: parsed.toISOString(), sig: "rune-v1" }) });
+            save({ trialStart: JSON.stringify({ v: isoFromMs(parsed), sig: "rune-v1" }) });
             return parsed;
         }
-        const now = new Date();
-        save({ trialStart: JSON.stringify({ v: now.toISOString(), sig: "rune-v1" }) });
+        const now = System.Now();
+        save({ trialStart: JSON.stringify({ v: isoFromMs(now), sig: "rune-v1" }) });
         return now;
     }
 
@@ -151,11 +216,11 @@ module.exports = plugin.defineWindow((ctx) => {
         const key = typeof store.key === "string" ? store.key.trim() : "";
         const hasKey = key.length > 0;
         const machine = machineId();
-        const trialStart = ensureTrialStart();
-        const now = new Date();
+        const trialStartMs = ensureTrialStart();
+        const nowMs = System.Now();
         const verify = hasKey ? await verifyLicenseKey(key, machine) : { kind: "not-tried" };
-        const decision = decideLicense({ now, trialStart, hasKey, verify });
-        const left = trialDaysLeft(now, trialStart);
+        const decision = decideLicense({ nowMs, trialStartMs, hasKey, verify });
+        const left = trialDaysLeft(nowMs, trialStartMs);
         const needsAttention =
             decision.mode === "expired" || (decision.mode === "trial" && left <= 2 && verify.kind === "not-tried");
         save({
@@ -163,7 +228,7 @@ module.exports = plugin.defineWindow((ctx) => {
             keySuffix: hasKey ? key.slice(-4) : null,
             plan: decision.mode === "licensed" ? decision.plan : null,
             expiresAt: decision.mode === "licensed" ? decision.expiresAt : null,
-            verifiedAt: now.getTime(),
+            verifiedAt: nowMs,
             verifyKind: verify.kind,
         });
         status = {

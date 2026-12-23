@@ -23,7 +23,13 @@ pub fn migrate() {
         return;
     }
     if let Ok(text) = serde_json::to_string_pretty(&payload) {
-        let _ = std::fs::write(file, format!("{text}\n"));
+        if std::fs::write(&file, format!("{text}\n")).is_ok() {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let _ = std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600));
+            }
+        }
     }
 }
 
