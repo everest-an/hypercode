@@ -23,9 +23,9 @@ use opencode_servers::sidecar::ConnectMode;
 use rune_sha::Sha256;
 use serde::{Deserialize, Serialize};
 
-/// Canonical internal error returned when no OpenCode CLI executable can be resolved.
+/// Canonical internal error returned when no HyperCode CLI executable can be resolved.
 pub(super) const ERR_CLI_NOT_FOUND: &str =
-    "OpenCode CLI executable not found. Install OpenCode or run opencode serve --service.";
+    "HyperCode CLI executable not found. Install HyperCode or contact us at anmuning@awareliquid.ai.";
 
 /// The first --version after an update can take several seconds while antivirus scans it
 /// (desktop-cli.ts:17).
@@ -751,7 +751,7 @@ fn find_official_staged_cli() -> Option<PathBuf> {
 fn find_official_app_cli() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     #[cfg(target_os = "macos")]
-    for app in ["OpenCode.app", "OpenCode Beta.app", "OpenCode Dev.app"] {
+    for app in ["OpenCode.app", "OpenCode Beta.app", "OpenCode Dev.app", "HyperCode.app", "HyperCode Beta.app", "HyperCode Dev.app"] {
         candidates.push(PathBuf::from("/Applications").join(app).join("Contents/Resources/opencode-cli"));
         if let Some(home) = rune::dirs::home_from(|k| std::env::var_os(k)) {
             candidates.push(home.join("Applications").join(app).join("Contents/Resources/opencode-cli"));

@@ -7,12 +7,26 @@ on:
     paths:
       - ".github/workflows/build-rune-spike.yml"
       - "packages/desktop/**"
+      - "packages/core/**"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  check-typescript:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-bun
+      - name: Typecheck core (Trust3 provider, config, skills)
+        run: bun run --cwd packages/core typecheck:tsc
+      - name: Check HyperCode plugin JS syntax
+        run: |
+          node --check packages/desktop/plugins/hypercode/init.js
+          node -e "for (const f of ['en','zh','zht']) JSON.parse(require('fs').readFileSync('packages/desktop/plugins/hypercode/locales/' + f + '.json','utf8')); console.log('plugin locales ok')"
+
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 90
@@ -35,7 +49,7 @@ jobs:
 
       - name: Build Rune desktop (dev-fast spike)
         shell: bash
-        run: cargo build --locked --profile dev-fast -p opencode-desktop --no-default-features --features knobs
+        run: cargo build --locked --profile dev-fast -p opencode-desktop --no-default-features --features "knobs embed-plugins"
 
       - name: Smoke version
         shell: bash

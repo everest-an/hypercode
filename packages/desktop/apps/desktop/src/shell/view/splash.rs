@@ -641,12 +641,21 @@ pub(super) fn view(s: &App, p: &Pal, cx: &Cx<App>, safe: [f32; 4], reduced_motio
             .unmirrored()
             .paint_contained(main)
             .child(
-                canvas(wordmark_shape(stroke, progress))
+                rune::row()
                     .key("first-launch-splash-mark")
                     .absolute(mark_x, mark_y)
                     .size(mark_w, mark_h)
+                    .justify_center()
+                    .center_y()
                     .dir(Direction::Ltr)
-                    .unmirrored(),
+                    .unmirrored()
+                    .opacity(progress)
+                    .child(
+                        rune::text("HyperCode")
+                            .font(rune::TextStyle::new((mark_h * 0.62).max(8.0), 700.0))
+                            .color(stroke)
+                            .nowrap(),
+                    ),
             )
     });
 

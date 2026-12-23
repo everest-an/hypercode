@@ -339,7 +339,7 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn AppearanceOps, p: &Pal) -> El {
         theme_about
     };
     let theme_about = ops.wire_theme_link(
-        theme_about.link(Link::new(more_start..more_end, "https://opencode.ai/docs/themes").role("link").label(more).hover(LinkPaint::new().color(p.accent_hover))),
+        theme_about.link(Link::new(more_start..more_end, "https://awareliquid.ai/hypercode").role("link").label(more).hover(LinkPaint::new().color(p.accent_hover))),
     );
     let current_zoom = s.zoom_level();
     let zoom_pct = st.zoom_percent(current_zoom);
@@ -353,7 +353,7 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn AppearanceOps, p: &Pal) -> El {
     }
     let (current_theme, current_theme_name) = themes
         .get(opencode_ui::themes::index(&st.theme))
-        .map_or((opencode_ui::themes::DEFAULT, "OpenCode"), |t| (t.id.as_str(), t.name.as_str()));
+        .map_or((opencode_ui::themes::DEFAULT, "HyperCode"), |t| (t.id.as_str(), t.name.as_str()));
     let face = |family: Family| {
         let mut t = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
         t.family = family;

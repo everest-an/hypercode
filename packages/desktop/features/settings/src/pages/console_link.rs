@@ -209,7 +209,7 @@ pub fn console_replaced<H: SettingsHost + 'static>(p: &Pal, key: String, name: &
 #[inline(never)]
 fn skills_link_inner(p: &Pal, font: TextStyle, wire: fn(El) -> El) -> El {
     let words = t!("settings.extensions.addSkills");
-    const URL: &str = "https://opencode.ai/docs/skills";
+    const URL: &str = "https://awareliquid.ai/hypercode";
     wire(
         text(words)
             .key("settings-extension-link")

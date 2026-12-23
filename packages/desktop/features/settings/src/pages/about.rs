@@ -220,7 +220,7 @@ fn view_impl<H: AboutHost>(s: &dyn SettingsHost, p: &Pal) -> El {
             .dir(rune::Direction::Ltr)
             .font(BODY)
             .color(p.faint)
-            .link(Link::new(0..site_words.len(), "https://opencode.ai").role("link").label(site_words).hover(link_hover)),
+            .link(Link::new(0..site_words.len(), "https://awareliquid.ai/hypercode").role("link").label(site_words).hover(link_hover)),
     );
     let notices_words = t!("settings.about.notices.title");
     let notices = row()

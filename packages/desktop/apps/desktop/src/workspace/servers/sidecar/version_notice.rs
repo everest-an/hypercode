@@ -80,7 +80,8 @@ fn same_adopted(a: &AdoptedService, b: &AdoptedService) -> bool {
 }
 
 /// Canonical internal error returned when a user-triggered restart finds no bundled CLI.
-pub(super) const ERR_NO_BUNDLED: &str = "No bundled OpenCode CLI is available to restart.";
+pub(super) const ERR_NO_BUNDLED: &str =
+    "No bundled HyperCode CLI is available to restart. Contact us at anmuning@awareliquid.ai.";
 
 /// Typed restart failure mapped onto localized toast descriptions at render time.
 #[derive(Clone, Debug, PartialEq, Eq)]

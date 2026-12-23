@@ -9,7 +9,8 @@ use rune::time::Instant;
 use opencode_kit::{client::Server, model::{Message, WireMessagePage}};
 use rune::Waker;
 
-const STILL_TRYING: &str = "OpenCode isn't answering. Still trying.";
+const STILL_TRYING: &str =
+    "HyperCode isn't answering. Still trying. If this continues, contact us at anmuning@awareliquid.ai.";
 #[cfg(not(target_arch = "wasm32"))]
 const ENTRIES: usize = 6;
 #[cfg(target_arch = "wasm32")]
