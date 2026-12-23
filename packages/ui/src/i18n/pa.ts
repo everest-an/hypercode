@@ -273,9 +273,9 @@ export const dict = {
   "ui.sessionTurn.budgetLimit.modelsUntilReset": "ماڈل دا بجٹ پورا ہو گیا · ایہہ ماڈل ری سیٹ تک رُکیا اے",
   "ui.sessionTurn.budgetLimit.useFreeModel": "مفت ماڈل ورتو",
   "ui.sessionTurn.budgetLimit.switchModel": "ماڈل بدلو",
-  "ui.sessionTurn.goLimit.title": "تسیں OpenCode Go دی ورتوں دی حد تک اپڑ گئے او۔",
+  "ui.sessionTurn.goLimit.title": "تسیں HyperCode Go دی ورتوں دی حد تک اپڑ گئے او۔",
   "ui.sessionTurn.goLimit.lineReset":
-    "تسیں OpenCode Go دی ورتوں دی حد تک اپڑ گئے او۔ ایہہ ⁨{{time}}⁩ تے ری سیٹ ہووے گی۔",
+    "تسیں HyperCode Go دی ورتوں دی حد تک اپڑ گئے او۔ ایہہ ⁨{{time}}⁩ تے ری سیٹ ہووے گی۔",
   "dialog.usageExceeded.freeTier.reset": "تہاڈے مفت سنیہے ⁨{{time}}⁩ تے ری سیٹ ہون گے۔",
   "ui.messagePart.compaction.queued": "سیشن کمپیکشن قطار وچ اے",
   "ui.messagePart.compaction.done": "کمپیکٹ ہو گیا",

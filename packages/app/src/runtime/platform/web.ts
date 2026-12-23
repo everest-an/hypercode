@@ -28,7 +28,10 @@ export function createWebPlatform(version: string) {
 
       const notification = new Notification(title, {
         body: description ?? "",
-        icon: "https://opencode.ai/favicon-96x96-v3.png",
+        icon: new URL(
+        document.querySelector<HTMLLinkElement>('link[rel~="icon"]')?.getAttribute("href") ?? "/favicon.ico",
+        location.href,
+      ).href,
       })
 
       notification.onclick = () => {

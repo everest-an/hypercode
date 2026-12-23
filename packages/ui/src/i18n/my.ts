@@ -268,9 +268,9 @@ export const dict = {
   "ui.sessionTurn.budgetLimit.modelsUntilReset": "မော်ဒယ်ဘတ်ဂျက် ပြည့်သွားပါပြီ · ပြန်စသည်အထိ ဤမော်ဒယ်ကို ခဏရပ်ထားသည်",
   "ui.sessionTurn.budgetLimit.useFreeModel": "အခမဲ့မော်ဒယ် အသုံးပြုရန်",
   "ui.sessionTurn.budgetLimit.switchModel": "မော်ဒယ် ပြောင်းရန်",
-  "ui.sessionTurn.goLimit.title": "သင်၏ OpenCode Go အသုံးပြုမှု ကန့်သတ်ချက် ပြည့်သွားပါပြီ။",
+  "ui.sessionTurn.goLimit.title": "သင်၏ HyperCode Go အသုံးပြုမှု ကန့်သတ်ချက် ပြည့်သွားပါပြီ။",
   "ui.sessionTurn.goLimit.lineReset":
-    "သင်၏ OpenCode Go အသုံးပြုမှု ကန့်သတ်ချက် ပြည့်သွားပါပြီ။ {{time}} တွင် ပြန်စမည်။",
+    "သင်၏ HyperCode Go အသုံးပြုမှု ကန့်သတ်ချက် ပြည့်သွားပါပြီ။ {{time}} တွင် ပြန်စမည်။",
   "dialog.usageExceeded.freeTier.reset": "သင်၏ အခမဲ့မက်ဆေ့ချ်များ {{time}} တွင် ပြန်စမည်။",
   "ui.messagePart.compaction.queued": "စက်ရှင် ချုံ့ခြင်းကို တန်းစီထားသည်",
   "ui.messagePart.compaction.done": "ချုံ့ပြီးပါပြီ",

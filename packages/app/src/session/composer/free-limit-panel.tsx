@@ -9,8 +9,9 @@ import { Persistence } from "@/runtime/persistence/schema"
 import { useWorkspaceLocation } from "@/workspaces/location"
 import type { ModelSelection } from "@/providers/models/selection"
 import { limitResetAt } from "../usage-exceeded-dialogs"
+import { HYPERCODE_PURCHASE_URL } from "@/settings/general/hypercode-bridge"
 
-const GO_URL = "https://opencode.ai/go"
+const GO_URL = HYPERCODE_PURCHASE_URL
 
 // OpenCode Zen always says when free usage resets; this covers a refusal that doesn't, or a delay out of range.
 const FALLBACK_RESET_MS = 3_600_000
@@ -87,7 +88,7 @@ export function SessionFreeLimitPanel(props: { resetAt: number | null; selection
 
   const subscribe = () => {
     platform.openExternal(GO_URL)
-    connect("opencode-go")
+    connect()
   }
 
   return (

@@ -269,9 +269,9 @@ export const dict = {
     "Ба ҳадди буҷаи модел расид · ин модел то барқароршавӣ боздошта шудааст",
   "ui.sessionTurn.budgetLimit.useFreeModel": "Истифодаи модели ройгон",
   "ui.sessionTurn.budgetLimit.switchModel": "Иваз кардани модел",
-  "ui.sessionTurn.goLimit.title": "Шумо ба ҳадди истифодаи OpenCode Go расидед.",
+  "ui.sessionTurn.goLimit.title": "Шумо ба ҳадди истифодаи HyperCode Go расидед.",
   "ui.sessionTurn.goLimit.lineReset":
-    "Шумо ба ҳадди истифодаи OpenCode Go расидед. Он соати {{time}} барқарор мешавад.",
+    "Шумо ба ҳадди истифодаи HyperCode Go расидед. Он соати {{time}} барқарор мешавад.",
   "dialog.usageExceeded.freeTier.reset": "Паёмҳои ройгони шумо соати {{time}} барқарор мешаванд.",
   "ui.messagePart.compaction.queued": "Фишурдани сессия дар навбат аст",
   "ui.messagePart.compaction.done": "Фишурда шуд",

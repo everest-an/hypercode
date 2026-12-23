@@ -233,7 +233,7 @@ function WordmarkLodger(props: {
   return (
     <div ref={stage} class="absolute">
       <div ref={flat} data-slot="wordmark-flat" class="absolute inset-0">
-        <svg viewBox="0 0 234 42" fill="none" class="block size-full overflow-visible">
+        <svg viewBox="0 0 234 42" fill="none" class="block size-full overflow-visible" style={{ opacity: 0 }}>
           <For each={LETTERS}>
             {(item, i) => (
               <g ref={(el) => (letters[i()] = el)}>
@@ -256,6 +256,7 @@ function WordmarkLodger(props: {
             )}
           </For>
         </svg>
+        <Logo class="absolute inset-0 size-full" style={{ opacity: 0.16 }} />
         <Logo class="wordmark-shimmer absolute inset-0 size-full" />
       </div>
       <svg

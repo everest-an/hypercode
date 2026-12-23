@@ -202,7 +202,7 @@ const getBase = (appId: string): Configuration => {
     },
     protocols: {
       name: "HyperCode",
-      schemes: ["opencode"],
+      schemes: ["hypercode"],
     },
     win: {
       icon: `resources/icons/icon.ico`,
@@ -248,13 +248,14 @@ export function getConfig() {
         appId,
         productName: "HyperCode Dev",
         publish: {
-          provider: "generic",
-          url: "https://opencode.ai/update/api/dev/desktop/opencode/",
+          provider: "github",
+          owner: "AwareLiquid",
+          repo: "HyperCode",
           channel: "latest",
         },
         deb: { fpm: [...previewCompressionFpm("deb"), metainfoFpm(appId)] },
         rpm: {
-          packageName: "opencode-dev",
+          packageName: "hypercode-dev",
           fpm: [rpmNoBuildIdLinksFpm, ...previewCompressionFpm("rpm"), metainfoFpm(appId)],
         },
       }
@@ -267,13 +268,14 @@ export function getConfig() {
         productName: "HyperCode Beta",
         protocols: { name: "HyperCode Beta", schemes: ["hypercode"] },
         publish: {
-          provider: "generic",
-          url: "https://opencode.ai/update/api/beta/desktop/opencode/",
+          provider: "github",
+          owner: "AwareLiquid",
+          repo: "HyperCode",
           channel: "latest",
         },
         deb: { fpm: [...previewCompressionFpm("deb"), metainfoFpm(appId)] },
         rpm: {
-          packageName: "opencode-beta",
+          packageName: "hypercode-beta",
           fpm: [rpmNoBuildIdLinksFpm, ...previewCompressionFpm("rpm"), metainfoFpm(appId)],
         },
       }
@@ -291,8 +293,9 @@ export function getConfig() {
         // The DMG volume icon would otherwise use the same actool-generated ICNS.
         dmg: { icon: "resources/icons/icon.icns" },
         publish: {
-          provider: "generic",
-          url: "https://opencode.ai/update/api/latest/desktop/opencode/",
+          provider: "github",
+          owner: "AwareLiquid",
+          repo: "HyperCode",
           channel: "latest",
         },
         deb: { fpm: [metainfoFpm(appId), legacyDesktopEntryFpm] },

@@ -86,12 +86,13 @@ export const Splash = (props: Pick<ComponentProps<"svg">, "ref" | "class">) => {
   )
 }
 
-export const Logo = (props: { class?: string }) => {
+export const Logo = (props: { class?: string; style?: ComponentProps<"svg">["style"] }) => {
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 250 42"
       fill="none"
+      style={props.style}
       classList={{ [props.class ?? ""]: !!props.class }}
     >
       <g transform="translate(2 3) scale(0.144)" fill="var(--icon-base)" shape-rendering="crispEdges">

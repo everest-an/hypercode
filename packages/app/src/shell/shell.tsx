@@ -18,6 +18,9 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { useGlobal } from "@/runtime/server/runtime"
 import { useServers } from "@/runtime/server/registry"
 import { useTabs } from "@/shell/tabs/tabs"
+import { useNavigate } from "@solidjs/router"
+import { base64Encode } from "@opencode/util/encode"
+import { useDirectoryPicker } from "@/workspaces/selection/picker"
 import {
   CollapsedSidebarToggle,
   collapsedSidebarToggleEnd,
@@ -42,6 +45,8 @@ export default function Layout(props: ParentProps) {
   const global = useGlobal()
   const servers = useServers()
   const tabs = useTabs()
+  const navigate = useNavigate()
+  const pickDirectory = useDirectoryPicker()
   const mobile = createMediaQuery("(max-width: 767px)")
 
   createTipToasts()
@@ -202,6 +207,26 @@ export default function Layout(props: ParentProps) {
       onSelect: async () => {
         const { DialogCommandSearch } = await import("@/shell/commands/command-search")
         void dialog.show(() => <DialogCommandSearch />)
+      },
+    },
+  ])
+  command.register("vault", () => [
+    {
+      id: "vault.open",
+      title: language.t("vault.open"),
+      category: language.t("command.category.view"),
+      keybind: "mod+shift+g",
+      onSelect: () => {
+        const conn = servers.visible.find((item) => servers.current(item)) ?? servers.visible[0] ?? servers.list[0]
+        if (!conn) return
+        pickDirectory({
+          server: conn,
+          title: language.t("vault.open"),
+          onSelect: (result) => {
+            const directory = Array.isArray(result) ? result[0] : result
+            if (directory) navigate(`/vault/${base64Encode(directory)}`)
+          },
+        })
       },
     },
   ])

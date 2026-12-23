@@ -268,9 +268,9 @@ export const dict = {
   "ui.sessionTurn.budgetLimit.modelsUntilReset": "Մոդելի բյուջեն սպառված է · այս մոդելը դադարեցված է մինչև վերակայումը",
   "ui.sessionTurn.budgetLimit.useFreeModel": "Օգտագործել անվճար մոդել",
   "ui.sessionTurn.budgetLimit.switchModel": "Փոխել մոդելը",
-  "ui.sessionTurn.goLimit.title": "Դուք հասել եք OpenCode Go-ի օգտագործման սահմանաչափին։",
+  "ui.sessionTurn.goLimit.title": "Դուք հասել եք HyperCode Go-ի օգտագործման սահմանաչափին։",
   "ui.sessionTurn.goLimit.lineReset":
-    "Դուք հասել եք OpenCode Go-ի օգտագործման սահմանաչափին։ Այն կվերակայվի {{time}}-ին։",
+    "Դուք հասել եք HyperCode Go-ի օգտագործման սահմանաչափին։ Այն կվերակայվի {{time}}-ին։",
   "dialog.usageExceeded.freeTier.reset": "Ձեր անվճար հաղորդագրությունները կվերակայվեն {{time}}-ին։",
   "ui.messagePart.compaction.queued": "Նիստի կոմպակտացումը հերթում է",
   "ui.messagePart.compaction.done": "Կոմպակտացված է",

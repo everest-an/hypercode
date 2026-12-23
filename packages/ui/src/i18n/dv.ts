@@ -274,9 +274,9 @@ export const dict = {
   "ui.sessionTurn.budgetLimit.modelsUntilReset": "މޮޑެލް ބަޖެޓަށް އާދެވިއްޖެ · ރީސެޓްވާންދެން މި މޮޑެލް ޕޯޒްކޮށްފައި",
   "ui.sessionTurn.budgetLimit.useFreeModel": "ހިލޭ މޮޑެލެއް ބޭނުންކުރާ",
   "ui.sessionTurn.budgetLimit.switchModel": "މޮޑެލް ބަދަލުކުރާ",
-  "ui.sessionTurn.goLimit.title": "ތިބާގެ OpenCode Go ބޭނުންކުރުމުގެ ލިމިޓަށް އާދެވިއްޖެ.",
+  "ui.sessionTurn.goLimit.title": "ތިބާގެ HyperCode Go ބޭނުންކުރުމުގެ ލިމިޓަށް އާދެވިއްޖެ.",
   "ui.sessionTurn.goLimit.lineReset":
-    "ތިބާގެ OpenCode Go ބޭނުންކުރުމުގެ ލިމިޓަށް އާދެވިއްޖެ. އެ ރީސެޓްވާނީ ⁨{{time}}⁩ ގައެވެ.",
+    "ތިބާގެ HyperCode Go ބޭނުންކުރުމުގެ ލިމިޓަށް އާދެވިއްޖެ. އެ ރީސެޓްވާނީ ⁨{{time}}⁩ ގައެވެ.",
   "dialog.usageExceeded.freeTier.reset": "ތިބާގެ ހިލޭ މެސެޖްތައް ރީސެޓްވާނީ ⁨{{time}}⁩ ގައެވެ.",
   "ui.messagePart.compaction.queued": "ސެޝަން ކޮމްޕެކްޝަން ކިއޫ ކުރެވިއްޖެ",
   "ui.messagePart.compaction.done": "ކޮމްޕެކްޓް ކުރެވިއްޖެ",

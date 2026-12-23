@@ -272,9 +272,9 @@ export const dict = {
     "དཔེ་ཚད་ཀྱི་འཆར་དངུལ་ལུ་ལྷོད་ཡོདཔ། · དཔེ་ཚད་འདི་ སླར་སྒྲིག་མ་འབད་ཚུན་ བར་བཞག་ཡོདཔ།",
   "ui.sessionTurn.budgetLimit.useFreeModel": "རིན་མེད་དཔེ་ཚད་ཅིག་ལག་ལེན་འཐབ།",
   "ui.sessionTurn.budgetLimit.switchModel": "དཔེ་ཚད་སོར།",
-  "ui.sessionTurn.goLimit.title": "ཁྱོད་ཀྱི་ OpenCode Go ལག་ལེན་ཚད་ལུ་ལྷོད་ཡོདཔ།",
+  "ui.sessionTurn.goLimit.title": "ཁྱོད་ཀྱི་ HyperCode Go ལག་ལེན་ཚད་ལུ་ལྷོད་ཡོདཔ།",
   "ui.sessionTurn.goLimit.lineReset":
-    "ཁྱོད་ཀྱི་ OpenCode Go ལག་ལེན་ཚད་ལུ་ལྷོད་ཡོདཔ། དེ་ {{time}} ལུ་ སླར་སྒྲིག་འབདཝ་ཨིན།",
+    "ཁྱོད་ཀྱི་ HyperCode Go ལག་ལེན་ཚད་ལུ་ལྷོད་ཡོདཔ། དེ་ {{time}} ལུ་ སླར་སྒྲིག་འབདཝ་ཨིན།",
   "dialog.usageExceeded.freeTier.reset": "ཁྱོད་ཀྱི་རིན་མེད་འཕྲིན་དོན་ཚུ་ {{time}} ལུ་ སླར་སྒྲིག་འབདཝ་ཨིན།",
   "ui.messagePart.compaction.queued": "ལཱ་ཡུན་བསྡུ་སྒྲིག་ བསྒུག་ཐོ་ནང་བཙུགས་ཡོདཔ།",
   "ui.messagePart.compaction.done": "བསྡུ་སྒྲིག་འབད་ཡོདཔ།",

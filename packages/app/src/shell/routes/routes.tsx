@@ -25,6 +25,8 @@ const ConnectServerScreen = lazy(() =>
   import("@/servers/connect/screen").then((module) => ({ default: module.ConnectServerScreen })),
 )
 
+const VaultRoute = lazy(() => import("@/vault/route").then((module) => ({ default: module.VaultRoute })))
+
 // The dev server and Beta only. Both are fixed at build time, so other builds, prod included, drop the import and never
 // contain the lab, its stories or knobs. Beta loads it as its own chunk, only when /components opens.
 const ComponentsLab =
@@ -43,6 +45,8 @@ export function preloadRoute(url: string) {
 
   if (pathname === "/settings") return SettingsScreen.preload().then(() => undefined)
 
+  if (pathname.startsWith("/vault/")) return VaultRoute.preload().then(() => undefined)
+
   if (/^\/server\/[^/]+\/session\/[^/]+$/.test(pathname))
     return TargetSessionRouteContent.preload().then(() => undefined)
 
@@ -54,6 +58,7 @@ export function AppRoutes() {
     <Route component={AppLayout}>
       <Route path="/" component={Home} />
       <Route path="/settings" component={SettingsScreen} />
+      <Route path="/vault/:dir" component={VaultRoute} />
       <Route
         path="/server/:serverKey/session/:id"
         component={() => (

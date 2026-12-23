@@ -291,12 +291,14 @@ const METHOD_ICON = {
 
 // The TUI's integration groups, with connected integrations pulled up into their own group first. Unlike the TUI,
 // Go comes before Console here.
-const POPULAR = ["opencode-go", "opencode", "openai", "github-copilot", "anthropic", "google"]
+const POPULAR = ["hypercode", "deepseek", "openai", "github-copilot", "anthropic", "google"]
 
 const providerNote = (id: string) => {
   if (id === "opencode-go") return "dialog.provider.opencodeGo.tagline" as const
 
   if (id === "opencode") return "dialog.provider.opencode.note" as const
+
+  if (id === "deepseek") return "dialog.provider.deepseek.tagline" as const
 }
 
 function ProviderPicker(props: { directory?: string; onSelect: (provider: string) => void; onPrepare?: () => void }) {
@@ -1328,7 +1330,7 @@ function ProviderSteps(props: { provider: string; controller: ProviderDialogCont
         </div>
         <StepActions>
           <Show when={!input.body.catalogPending}>
-            <Button variant="ghost" onClick={() => platform.openExternal("https://opencode.ai/console")}>
+            <Button variant="ghost" onClick={() => platform.openExternal("https://www.trust3.pro/purchase")}>
               {language.t("provider.connect.console.openAgain")}
             </Button>
           </Show>

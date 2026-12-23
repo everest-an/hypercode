@@ -78,8 +78,8 @@ export const dict = {
   "ui.sessionTurn.error.addCredits": "充值",
 
   "dialog.usageExceeded.freeTier.title": "免费额度已用完",
-  "dialog.usageExceeded.freeTier.description": "The free usage allowance for this provider has been exhausted. Add credits on the HyperCode website or switch to a different model to continue.",
-  "dialog.usageExceeded.freeTier.actionLabel": "订阅",
+  "dialog.usageExceeded.freeTier.description": "当前提供商的免费额度已耗尽。请在 HyperCode 官网充值，或切换到其他模型继续使用。",
+  "dialog.usageExceeded.freeTier.actionLabel": "充值",
 
   "ui.sessionTurn.status.delegating": "正在委派工作",
   "ui.sessionTurn.status.planning": "正在规划下一步",
@@ -288,8 +288,8 @@ export const dict = {
   "ui.sessionTurn.budgetLimit.modelsUntilReset": "已达模型预算上限 · 此模型暂停至预算重置",
   "ui.sessionTurn.budgetLimit.useFreeModel": "使用免费模型",
   "ui.sessionTurn.budgetLimit.switchModel": "切换模型",
-  "ui.sessionTurn.goLimit.title": "你已达到 OpenCode Go 用量上限。",
-  "ui.sessionTurn.goLimit.lineReset": "你已达到 OpenCode Go 用量上限，将于 {{time}} 重置。",
+  "ui.sessionTurn.goLimit.title": "你已达到用量上限。",
+  "ui.sessionTurn.goLimit.lineReset": "你已达到用量上限，将于 {{time}} 重置。",
   "dialog.usageExceeded.freeTier.reset": "你的免费消息将于 {{time}} 重置。",
   "ui.messagePart.compaction.queued": "会话压缩已排队",
   "ui.messagePart.compaction.done": "已压缩",

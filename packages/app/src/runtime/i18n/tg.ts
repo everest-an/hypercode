@@ -1,5 +1,5 @@
 export const dict = {
-  "desktop.menu.app": "OpenCode",
+  "desktop.menu.app": "HyperCode",
   "desktop.menu.file": "Файл",
   "desktop.menu.edit": "Таҳрир",
   "desktop.menu.view": "Намоиш",
@@ -38,18 +38,18 @@ export const dict = {
   "desktop.menu.nextProject": "Лоиҳаи навбатӣ",
   "desktop.menu.minimize": "Кам кардан",
   "desktop.menu.maximize": "Максимум кардан",
-  "desktop.menu.documentation": "OpenCode Ҳуҷҷатҳо",
+  "desktop.menu.documentation": "HyperCode Ҳуҷҷатҳо",
   "desktop.menu.supportForum": "Форуми дастгирӣ",
   "desktop.menu.shareFeedback": "Мубодилаи фикру ақида",
   "desktop.menu.reportBug": "Дар бораи хато хабар диҳед",
-  "desktop.menu.ariaLabel": "OpenCode меню",
+  "desktop.menu.ariaLabel": "HyperCode меню",
   "desktop.recovery.action.relaunch": "Аз нав оғоз кунед",
   "desktop.recovery.action.exportLogs": "Содироти гузоришҳо",
   "desktop.recovery.action.keepWaiting": "Интизор бошед",
   "desktop.recovery.action.quit": "Истед",
-  "desktop.recovery.loadFailed": "OpenCode бор карда натавонист",
-  "desktop.recovery.terminated": "OpenCode тиреза ба таври ғайричашмдошт қатъ карда шуд",
-  "desktop.recovery.unresponsive": "OpenCode ҷавоб намедиҳад",
+  "desktop.recovery.loadFailed": "HyperCode бор карда натавонист",
+  "desktop.recovery.terminated": "HyperCode тиреза ба таври ғайричашмдошт қатъ карда шуд",
+  "desktop.recovery.unresponsive": "HyperCode ҷавоб намедиҳад",
   "desktop.recovery.unresponsive.detail":
     "Шумо метавонед барномаро аз нав оғоз кунед, гузоришҳоро кушоед ё интизор шавед.",
   "desktop.recovery.loadFailed.detail": "Тиреза: {{window}}\nURL: {{url}}\nХатогӣ: {{code}} {{description}}",
@@ -142,7 +142,7 @@ export const dict = {
   "dialog.model.empty": "Натоиҷи модел нест",
   "dialog.model.manage": "Моделҳоро идора кунед",
   "dialog.model.manage.description": "Муайян кунед, ки кадом моделҳо дар интихоби модел пайдо мешаванд.",
-  "dialog.model.unpaid.freeModels.title": "Моделҳои ройгон аз ҷониби OpenCode пешниҳодшуда",
+  "dialog.model.unpaid.freeModels.title": "Моделҳои ройгон аз ҷониби HyperCode пешниҳодшуда",
   "dialog.model.unpaid.addMore.title": "Моделҳои бештар аз провайдерҳои маъмул илова кунед",
   "dialog.model.unpaid.viewMoreProviders": "Ба 70+ провайдерҳои дигар нигаред",
   "dialog.provider.viewAll": "Провайдерҳои бештарро нишон диҳед",
@@ -152,7 +152,7 @@ export const dict = {
   "provider.connect.status.waiting": "Мунтазири иҷозат",
   "provider.connect.status.failed": "Иҷозат дода нашуд: {{error}}",
   "provider.connect.apiKey.description":
-    "Барои пайваст кардани ҳисоби худ калиди {{provider}} API-ро ворид кунед ва моделҳои {{provider}}-ро дар OpenCode истифода баред.",
+    "Барои пайваст кардани ҳисоби худ калиди {{provider}} API-ро ворид кунед ва моделҳои {{provider}}-ро дар HyperCode истифода баред.",
   "provider.connect.apiKey.label": "{{provider}} API калид",
   "provider.connect.apiKey.placeholder": "API калид",
   "provider.connect.apiKey.required": "API калид лозим аст",
@@ -266,7 +266,7 @@ export const dict = {
   "error.page.action.checkUpdates": "Барои навсозиҳо санҷед",
   "error.page.action.updateTo": "Навсозӣ ба {{version}}",
   "error.page.circular": "[Даврача]",
-  "error.page.report.prefix": "Лутфан дар бораи ин хато ба дастаи OpenCode хабар диҳед",
+  "error.page.report.prefix": "Лутфан дар бораи ин хато ба дастаи HyperCode хабар диҳед",
   "error.page.report.discord": "дар Discord",
   "error.page.version": "Версия: {{version}}",
   "error.dev.rootNotFound":
@@ -286,9 +286,9 @@ export const dict = {
   "error.chain.responseBody": "Мақомоти вокуниш:\n{{body}}",
   "error.chain.didYouMean": "Оё шумо дар назар доштед: {{suggestions}}",
   "error.chain.modelNotFound": "Модели ёфт нашуд: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Номҳои провайдери конфигуратсияи худро (opencode.json) санҷед",
+  "error.chain.checkConfig": "Номҳои провайдери конфигуратсияи худро (hypercode.json) санҷед",
   "error.chain.mcpFailed":
-    'MCP сервери "{{name}}" ноком шуд. Дар хотир доред, ки OpenCode тасдиқи MCP-ро ҳанӯз дастгирӣ намекунад.',
+    'MCP сервери "{{name}}" ноком шуд. Дар хотир доред, ки HyperCode тасдиқи MCP-ро ҳанӯз дастгирӣ намекунад.',
   "error.chain.providerAuthFailed": "Аутентификатсияи провайдер ноком шуд ({{provider}}): {{message}}",
   "error.chain.providerInitFailed": 'Провайдери "{{provider}}" оғоз карда нашуд. Санҷиши эътимоднома ва конфигуратсия.',
   "error.chain.configJsonInvalid": "Файли танзимот дар {{path}} эътибор надорад JSON(C)",
@@ -390,16 +390,16 @@ export const dict = {
   "settings.general.section.notifications": "Огоҳиҳои система",
   "settings.general.section.sounds": "Таъсири садо",
   "settings.general.row.language.title": "Забон",
-  "settings.general.row.language.description": "Забони намоишро барои OpenCode иваз кунед",
+  "settings.general.row.language.description": "Забони намоишро барои HyperCode иваз кунед",
   "settings.general.row.shell.title": "Терминал shell",
   "settings.general.row.shell.description": "Shell воситаи терминал ва агент истифода мешавад",
   "settings.general.row.shell.autoDefault": "Авто (Пешфарз)",
   "settings.general.row.shell.terminalOnly": "танҳо терминал",
   "settings.general.row.colorScheme.title": "Схемаи ранг",
   "settings.general.row.colorScheme.description":
-    "Интихоб кунед, ки OpenCode аз рӯи система, равшанӣ ё мавзӯи торик пайравӣ мекунад",
+    "Интихоб кунед, ки HyperCode аз рӯи система, равшанӣ ё мавзӯи торик пайравӣ мекунад",
   "settings.general.row.theme.title": "Мавзӯъ",
-  "settings.general.row.theme.description": "Чӣ тавр OpenCode мавзӯъро танзим кунед.",
+  "settings.general.row.theme.description": "Чӣ тавр HyperCode мавзӯъро танзим кунед.",
   "settings.general.row.font.title": "Шрифти код",
   "settings.general.row.font.description": "Ҳарферо, ки дар блокҳои код истифода мешавад, танзим кунед",
   "settings.general.row.terminalFont.title": "Шрифти терминал",
@@ -559,7 +559,7 @@ export const dict = {
   "settings.extensions.tab.mcps": "MCP-ҳо",
   "settings.extensions.tab.skills": "Малакаҳо",
   "settings.extensions.availableAll": "Барои ҳамаи лоиҳаҳо дастрас аст",
-  "settings.extensions.manageConfig": "Дар opencode.json идора кунед",
+  "settings.extensions.manageConfig": "Дар hypercode.json идора кунед",
   "settings.extensions.addSkills": "Тарзи илова кардани малакаҳо",
   "project.settings.extensions.description": "Васеъкуниҳои барои ин лоиҳа дастрасро бинед",
   "project.settings.extensions.tab.lsps": "LSP-ҳо",
@@ -609,7 +609,7 @@ export const dict = {
   "command.project.copyID": "Нусхабардории ID-и лоиҳа",
   "command.session.copyID": "Нусхабардории ID-и сессия",
   "server.row.incompatible":
-    "Ин сервер OpenCode {{version}}-ро иҷро мекунад, ки бо ин барнома мувофиқ нест. Барои идома онро ба OpenCode V2 навсозӣ кунед.",
+    "Ин сервер HyperCode {{version}}-ро иҷро мекунад, ки бо ин барнома мувофиқ нест. Барои идома онро ба HyperCode V2 навсозӣ кунед.",
   "toast.session.copyID.failed.title": "Нусхабардории ID-и сессия муяссар нашуд",
   "toast.session.copyID.failed.description": "Ҳангоми нусхабардории ID-и сессия хато рӯй дод",
   "toast.project.copyID.failed.title": "Нусхабардории ID-и лоиҳа муяссар нашуд",
@@ -619,7 +619,7 @@ export const dict = {
   "error.page.action.reload": "Аз нав бор кардан",
   "session.error.incompatible": "Ин версияи сервер дастгирӣ намешавад",
   "session.error.incompatible.description":
-    "{{server}} OpenCode {{version}}-ро иҷро мекунад, ки бо ин барнома мувофиқ нест. Барои идома серверро ба OpenCode V2 навсозӣ кунед.",
+    "{{server}} HyperCode {{version}}-ро иҷро мекунад, ки бо ин барнома мувофиқ нест. Барои идома серверро ба HyperCode V2 навсозӣ кунед.",
   "session.background.moveInline": "Барои ба замина гузаронидани кори иҷрошаванда {{keybind}}-ро пахш кунед",
   "dialog.server.menu.hide": "Аз рӯйхати лоиҳаҳо пинҳон кунед",
   "dialog.server.menu.show": "Дар рӯйхати лоиҳаҳо нишон диҳед",
@@ -673,9 +673,9 @@ export const dict = {
   "settings.about.otherContributor.other": "{{count}} нафари дигар",
   "settings.about.firstPublished": "Бори аввал дар Миссури, ИМА нашр шудааст",
   "settings.about.firstIllustrated": "Бори аввал дар Лондон, Англия мусаввар шудааст",
-  "settings.about.website": "www.opencode.ai",
-  "settings.about.description": "OpenCode, агенти рамзнависии манбаи кушода",
-  "settings.about.trademark": "OpenCode тамғаи тиҷории бақайдгирифтаи Anomaly Innovations, Inc. мебошад.",
+  "settings.about.website": "awareliquid.ai/hypercode",
+  "settings.about.description": "HyperCode, агенти рамзнависии манбаи кушода",
+  "settings.about.trademark": "HyperCode тамғаи тиҷории бақайдгирифтаи Anomaly Innovations, Inc. мебошад.",
   "settings.about.typeset": "Бо Inter ва IBM Plex Mono ҳуруфчинӣ шудааст",
   "settings.about.tagline": "AI бе шумо нармафзори олӣ сохта наметавонад",
   "settings.about.copyright": "© Anomaly Innovations, Inc.",
@@ -728,7 +728,7 @@ export const dict = {
   "server.connect.scan": "Рамзи QR-ро скан кунед",
   "server.connect.scan.description": "Камераро ба рамзи QR, ки opencode pair нишон медиҳад, равона кунед.",
   "server.connect.scan.invalid":
-    "Ин рамзи ҷуфткунии OpenCode нест. Рамзеро, ки opencode pair нишон медиҳад, скан кунед.",
+    "Ин рамзи ҷуфткунии HyperCode нест. Рамзеро, ки opencode pair нишон медиҳад, скан кунед.",
   "server.connect.camera": "Камераи ҷуфткунӣ",
   "server.connect.camera.starting": "Кушодани камера…",
   "server.connect.mixedContent":
@@ -769,7 +769,7 @@ export const dict = {
     "Агенти провайдери ҷустуҷӯро интихоб кунед, ки барои ҷустуҷӯ дар веб истифода мебаранд",
   "settings.projects.search.placeholder": "Ҷустуҷӯи лоиҳаҳо",
   "project.settings.name.title": "Номи лоиҳа",
-  "project.settings.name.description": "Номе, ки барои ин лоиҳа дар саросари OpenCode нишон дода шудааст",
+  "project.settings.name.description": "Номе, ки барои ин лоиҳа дар саросари HyperCode нишон дода шудааст",
   "project.settings.icon.description":
     "Тавсия дода мешавад: 128×128px. Барои бор кардани тасвир клик кунед ё кашола кунед.",
   "project.settings.color.description":
@@ -778,12 +778,12 @@ export const dict = {
   "project.settings.worktree.startup.hint.base": "Барои дарахти кории асосӣ $OPENCODE_WORKTREE_BASE-ро истифода баред.",
   "project.settings.worktree.startup.hint.new": "Барои дарахти нави корӣ $OPENCODE_WORKTREE_PATH-ро истифода баред.",
   "project.settings.extensions.empty.mcps.title": "Ҳанӯз MCP нест",
-  "project.settings.extensions.empty.mcps.description": "MCP-ҳои барои OpenCode дастрас дар ин ҷо пайдо мешаванд",
+  "project.settings.extensions.empty.mcps.description": "MCP-ҳои барои HyperCode дастрас дар ин ҷо пайдо мешаванд",
   "project.settings.extensions.empty.plugins.title": "Ҳоло ягон плагинҳо нест",
   "project.settings.extensions.empty.plugins.description":
-    "Васлкунакҳои дастрас барои OpenCode дар ин ҷо пайдо мешаванд",
+    "Васлкунакҳои дастрас барои HyperCode дар ин ҷо пайдо мешаванд",
   "project.settings.extensions.empty.skills.title": "Ҳанӯз малака нест",
-  "project.settings.extensions.empty.skills.description": "Малакаҳои дастрас барои OpenCode дар ин ҷо пайдо мешаванд",
+  "project.settings.extensions.empty.skills.description": "Малакаҳои дастрас барои HyperCode дар ин ҷо пайдо мешаванд",
   "project.settings.extensions.lsp.configured": "Серверҳои забонҳои танзимшуда",
   "project.settings.extensions.lsp.status.enabled": "Дар конфигуратсия фаъол карда шудааст",
   "project.settings.extensions.lsp.status.disabled": "Дар конфигуратсия ғайрифаъол",
@@ -804,7 +804,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} фурӯ рехт",
   "session.new.workspace.search.empty": "Дарахти мувофиқ нест",
   "settings.workspaces.description": "Дарахтони корро аз назар гузаронед ва истифодаи дискро идора кунед",
-  "settings.workspaces.empty.description": "Дарахтҳои кории дар OpenCode сохташуда дар ин ҷо пайдо мешаванд",
+  "settings.workspaces.empty.description": "Дарахтҳои кории дар HyperCode сохташуда дар ин ҷо пайдо мешаванд",
   "settings.workspaces.sessions.filtered.one": "{{count}} сессия",
   "settings.workspaces.sessions.filtered.other": "{{count}} сессия",
   "settings.workspaces.deleteAll.confirm.one": "Ин {{count}} дарахти кории интихобшударо ба таври доимӣ нест мекунад.",
@@ -842,22 +842,22 @@ export const dict = {
   "voice.captions.hide": "Пинҳон кардани субтитрҳо",
   "voice.connecting": "Пайвастшавӣ…",
   "voice.you": "Шумо:",
-  "voice.assistant": "OpenCode:",
+  "voice.assistant": "HyperCode:",
   "voice.failure.unavailable": "Барои зангҳои овозӣ дар ин сервер калиди API-и OpenAI лозим аст.",
   "voice.failure.microphone": "Барои занг задан дастрасӣ ба микрофон лозим аст.",
   "voice.failure.dropped": "Занг қатъ шуд.",
   "voice.failure.connection": "Зангро пайваст карда натавонист.",
-  "desktop.microphoneUsage": "OpenCode микрофони шуморо барои зангҳои овозӣ истифода мебарад.",
+  "desktop.microphoneUsage": "HyperCode микрофони шуморо барои зангҳои овозӣ истифода мебарад.",
   "desktop.documentsFolderUsage":
-    "OpenCode файлҳои ҷузвдони Documents-и шуморо барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
+    "HyperCode файлҳои ҷузвдони Documents-и шуморо барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
   "desktop.desktopFolderUsage":
-    "OpenCode файлҳои мизи кории шуморо барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
+    "HyperCode файлҳои мизи кории шуморо барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
   "desktop.downloadsFolderUsage":
-    "OpenCode файлҳои ҷузвдони Downloads-и шуморо барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
+    "HyperCode файлҳои ҷузвдони Downloads-и шуморо барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
   "desktop.networkVolumesUsage":
-    "OpenCode файлҳои дискҳои шабакавиро барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
+    "HyperCode файлҳои дискҳои шабакавиро барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
   "desktop.removableVolumesUsage":
-    "OpenCode файлҳои дискҳои ҷудошавандаро барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
+    "HyperCode файлҳои дискҳои ҷудошавандаро барои лоиҳаҳое, ки мекушоед, ва фармонҳое, ки дар он ҷо иҷро мекунед, истифода мебарад.",
   "desktop.contextMenu.spellcheck": "Санҷиши имло",
   "desktop.contextMenu.spellcheckLanguages": "Забонҳои санҷиши имло",
   "session.location.unavailable": "Ҷойгиршавии сессия дастрас нест",
@@ -870,7 +870,7 @@ export const dict = {
   "session.location.moving": "Сессия гузаронида мешавад…",
   "session.location.moveFailed": "Гузаронидани сессия муяссар нашуд",
   "server.thisComputer": "Ин компютер",
-  "command.provider.connect.description": "Ба OpenCode Go, OpenCode Console ё провайдери дигари модел ворид шавед",
+  "command.provider.connect.description": "Ба HyperCode Go, HyperCode Console ё провайдери дигари модел ворид шавед",
   "command.config.reload": "Аз нав бор кардани конфигуратсия",
   "command.config.reload.description":
     "Агентҳо, фармонҳо, малакаҳо, серверҳои MCP ва плагинҳоро аз конфигуратсияи худ аз нав бор кунед",
@@ -878,7 +878,7 @@ export const dict = {
   "command.config.reload.done": "Конфигуратсия аз нав бор карда шуд",
   "command.config.reload.failed": "Конфигуратсияро аз нав бор карда натавонист",
   "command.usage.view": "Дидани истифода",
-  "command.usage.view.description": "Лимити OpenCode Go ва буҷаҳои Console-ро бинед",
+  "command.usage.view.description": "Лимити HyperCode Go ва буҷаҳои Console-ро бинед",
   "command.session.branch.choose": "Интихоби шохаи асосӣ",
   "session.location.toggle": "Иваз кардани ҷойгиршавии сессия",
   "command.commands.search": "Ҷустуҷӯи фармонҳо",
@@ -899,7 +899,7 @@ export const dict = {
   "palette.group.settings": "Танзимот",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Интегратсияҳо",
-  "dialog.provider.description": "Хизматрасониҳоро пайваст кунед, то OpenCode онҳоро истифода барад.",
+  "dialog.provider.description": "Хизматрасониҳоро пайваст кунед, то HyperCode онҳоро истифода барад.",
   "dialog.provider.group.services": "Хизматрасониҳо",
   "dialog.provider.environmentOnly": "Танҳо аз муҳит",
   "dialog.provider.signInRequired": "Воридшавӣ лозим аст →",
@@ -926,11 +926,11 @@ export const dict = {
   "provider.connect.breadcrumb.root": "Пайвастшавӣ",
   "provider.connect.breadcrumb.label": "Қадамҳои пайвастшавӣ",
   "provider.connect.methods.description": "Тарзи пайваст кардани {{provider}}-ро интихоб кунед.",
-  "provider.connect.opencode.name": "OpenCode Console",
-  "provider.connect.opencode.freeName": "OpenCode Free",
+  "provider.connect.opencode.name": "HyperCode Console",
+  "provider.connect.opencode.freeName": "HyperCode Free",
   "provider.connect.console.retry": "Аз нав кӯшиш кунед",
   "provider.connect.console.serviceKeyDescription":
-    "Бо калиди API-и ҳисоби хизматрасонӣ аз OpenCode Console пайваст шавед.",
+    "Бо калиди API-и ҳисоби хизматрасонӣ аз HyperCode Console пайваст шавед.",
   "provider.connect.console.instructions":
     "Дар браузер идома диҳед. Тасдиқ кунед, ки рамзи дар он ҷо нишондодашуда бо рамзи поён мувофиқ аст.",
   "provider.connect.console.deviceCode": "Рамзи дастгоҳ",
@@ -956,7 +956,7 @@ export const dict = {
   "provider.connect.models.available": "Моделҳои дастрас",
   "provider.connect.chatgptWelcome.title": "ChatGPT пайваст шуд",
   "provider.connect.chatgptWelcome.description":
-    "Дархостҳои мувофиқ дар OpenCode метавонанд нақшаи ChatGPT-и шуморо истифода баранд.",
+    "Дархостҳои мувофиқ дар HyperCode метавонанд нақшаи ChatGPT-и шуморо истифода баранд.",
   "provider.connect.chatgptWelcome.usage": "Истифодаро дар танзимоти ChatGPT идора кунед",
   "provider.connect.chatgptWelcome.confirm": "Фаҳмидам",
   "provider.connect.models.list": "Моделҳои дастрас аз {{provider}}",
@@ -966,7 +966,7 @@ export const dict = {
   "provider.connect.chatgptUsageLimit.close": "Пӯшидан",
   "provider.connect.console.refreshFailed":
     "Ҳисоби шумо пайваст аст, аммо моделҳоятонро бор карда натавонистем. Барои навсозии онҳо аз нав кӯшиш кунед.",
-  "provider.connect.console.connected": "OpenCode пайваст шуд",
+  "provider.connect.console.connected": "HyperCode пайваст шуд",
   "provider.connect.console.noModels":
     "Ҳисоби шумо пайваст аст, аммо ин фазои кории Console моделҳои дастрас надорад. Танзимоти онро дар Console санҷед ва баъд навсозӣ кунед.",
   "provider.connect.console.modelsLoading":
@@ -975,7 +975,7 @@ export const dict = {
   "provider.connect.console.openingBrowser": "Браузер кушода мешавад",
   "provider.connect.remote.label": "дар {{server}}",
   "provider.connect.remote.description":
-    "Маълумоти воридшавии OpenCode-и шумо дар ин сервер нигоҳ дошта мешавад. Моделҳо тавассути ин сервер дастрас хоҳанд буд.",
+    "Маълумоти воридшавии HyperCode-и шумо дар ин сервер нигоҳ дошта мешавад. Моделҳо тавассути ин сервер дастрас хоҳанд буд.",
   "provider.connect.claudeAgent.description":
     "Нақшаи Claude ё воридшавии дигари Claude Code-ро истифода баред. Аввал Claude Code-ро насб кунед ва ворид шавед.",
   "provider.connect.claudeAgent.install": "Насб кардани Claude Code",
@@ -1009,7 +1009,7 @@ export const dict = {
     "Браузери шуморо кушода натавонистем. Барои кӯшиши дубора «Кушодани браузер»-ро интихоб кунед.",
   "provider.connect.oauth.paste.toggle": "Аз дастгоҳи дигар ворид мешавед?",
   "provider.connect.oauth.paste.description":
-    "Агар браузери шумо ба мошини иҷрокунандаи OpenCode расида натавонад, URL-еро, ки ба он равона карда шуд, гузоред.",
+    "Агар браузери шумо ба мошини иҷрокунандаи HyperCode расида натавонад, URL-еро, ки ба он равона карда шуд, гузоред.",
   "provider.connect.oauth.expired": "Мӯҳлати иҷозат гузашт",
   "model.details.input.text": "Матн",
   "model.details.input.image": "Тасвир",
@@ -1046,7 +1046,7 @@ export const dict = {
   "dialog.mcp.signIn": "Ворид шудан",
   "dialog.mcp.signIn.open": "Ворид шудан ба {{name}}",
   "dialog.mcp.signIn.description":
-    "Браузери шумо кушода мешавад, то ба {{name}} ворид шавед. Агар он ба мошини иҷрокунандаи OpenCode расида натавонад, URL-еро, ки ба он равона карда шуд, дар поён гузоред.",
+    "Браузери шумо кушода мешавад, то ба {{name}} ворид шавед. Агар он ба мошини иҷрокунандаи HyperCode расида натавонад, URL-еро, ки ба он равона карда шуд, дар поён гузоред.",
   "dialog.mcp.signIn.syncFailed": "Ворид шудед, аммо {{name}}-ро навсозӣ карда натавонист: {{error}}",
   "dialog.mcp.error.details":
     "Сервери MCP: {{name}}\nҲолат: ноком\nКонфигуратсия: mcp.servers.{{name}}\nХатогӣ: {{error}}",
@@ -1088,7 +1088,7 @@ export const dict = {
   "server.connect.link.unreachable":
     "Ба {{url}} расида натавонист. Санҷед, ки ин дастгоҳ ба сервер дастрасӣ дорад, баъд аз нав кӯшиш кунед.",
   "server.connect.link.legacy":
-    "Ин рамзи ҷуфткунӣ аз версияи кӯҳнаи OpenCode аст. OpenCode-ро дар сервер навсозӣ кунед, баъд opencode pair-ро аз нав иҷро кунед.",
+    "Ин рамзи ҷуфткунӣ аз версияи кӯҳнаи HyperCode аст. HyperCode-ро дар сервер навсозӣ кунед, баъд opencode pair-ро аз нав иҷро кунед.",
   "server.connect.camera.native":
     "Ин саҳифа камераро тавассути HTTP истифода бурда наметавонад. Пайванди ҷуфткуниро дар боло гузоред.",
   "dialog.server.signedOut":
@@ -1111,7 +1111,7 @@ export const dict = {
   "home.sessions.load.timeout": "Сервер хеле дер ҷавоб дод",
   "tips.browse.title": "Браузери худро идора кунед",
   "tips.browse.description":
-    "Ба OpenCode иҷозат диҳед, ки дар браузери шумо бо варақаҳо, воридшавиҳо ва васеъкуниҳоятон кор кунад.",
+    "Ба HyperCode иҷозат диҳед, ки дар браузери шумо бо варақаҳо, воридшавиҳо ва васеъкуниҳоятон кор кунад.",
   "tips.browse.install": "Насб кардан",
   "tips.hex.title": "Овози худро истифода баред",
   "tips.hex.description":
@@ -1300,10 +1300,10 @@ export const dict = {
   "settings.plugins.part.server": "Сервер",
   "settings.plugins.part.tui": "TUI",
   "settings.plugins.parts.note":
-    'Гузарандаҳо танҳо интерфейси мизи кории плагинро хомӯш мекунанд. Барои хомӯш кардани қисми сервери он "-<id>"-ро ба plugins дар opencode.json-и глобалии худ илова кунед, ё барои хомӯш кардани қисми TUI "-" ва ID-и плагини TUI-и онро ба plugins дар cli.json илова кунед.',
+    'Гузарандаҳо танҳо интерфейси мизи кории плагинро хомӯш мекунанд. Барои хомӯш кардани қисми сервери он "-<id>"-ро ба plugins дар hypercode.json-и глобалии худ илова кунед, ё барои хомӯш кардани қисми TUI "-" ва ID-и плагини TUI-и онро ба plugins дар cli.json илова кунед.',
   "settings.about.copyVersionFailed": "Нусхабардории версия муяссар нашуд",
   "settings.about.notices.title": "Огоҳиномаҳои тарафи сеюм",
-  "settings.about.notices.description": "OpenCode нармафзори кушодаасоси зеринро дар бар мегирад.",
+  "settings.about.notices.description": "HyperCode нармафзори кушодаасоси зеринро дар бар мегирад.",
   "settings.about.notices.license": "Матни иҷозатнома",
   "settings.about.notices.fonts.title": "Ҳуруфҳо дар пешнамоишҳои Office",
   "settings.about.notices.fonts.description":
@@ -1345,7 +1345,7 @@ export const dict = {
   "settings.extensions.sources.loadFailed": "Манбаъҳои васеъкуниро бор карда натавонист",
   "settings.extensions.console.temporary":
     "Гузарандаҳо пайвастҳои MCP-ро барои лоиҳаи ҷорӣ муваққатан идора мекунанд, на афзалиятҳои Console-и шуморо. Тағйироти конфигуратсияи сервер метавонад онҳоро аз нав пайваст кунад.",
-  "settings.extensions.console.replaced": "Ҷойи OpenCode Console-ро мегирад",
+  "settings.extensions.console.replaced": "Ҷойи HyperCode Console-ро мегирад",
   "settings.extensions.console.connect": "Пайваст кардани {{name}} дар Console",
   "settings.extensions.console.manage": "Идораи {{name}} дар Console",
   "project.settings.autoAccept.description": "Дархостҳои иҷозати ин лоиҳаро бе пурсиш тасдиқ кунед",
@@ -1425,8 +1425,8 @@ export const dict = {
   "lab.noControls": "Ин story идоракунӣ надорад",
   "lab.grid": "Тӯр",
   "usage.title": "Истифода",
-  "usage.section.go": "OpenCode Go",
-  "usage.section.console": "OpenCode Console",
+  "usage.section.go": "HyperCode Go",
+  "usage.section.console": "HyperCode Console",
   "usage.workspace.fallback": "фазои кории шумо",
   "usage.time": "{{date}} соати {{time}} ({{zone}})",
   "usage.go.rolling": "Лағзанда",
@@ -1489,8 +1489,8 @@ export const dict = {
   "usage.footer.budgetsReset": "Буҷаҳо {{time}} барқарор мешаванд",
   "usage.footer.creditsOnly": "Хароҷот танҳо бо кредитҳои {{workspace}} маҳдуд аст",
   "usage.footer.details": "Дидани тафсилот",
-  "usage.signedOut.title": "Ба OpenCode Console ворид нашудаед",
-  "usage.signedOut.body": "Барои дидани буҷаҳои фазои корӣ ва истифодаи Go OpenCode Console-ро пайваст кунед.",
+  "usage.signedOut.title": "Ба HyperCode Console ворид нашудаед",
+  "usage.signedOut.body": "Барои дидани буҷаҳои фазои корӣ ва истифодаи Go HyperCode Console-ро пайваст кунед.",
   "usage.error": "Ҳадҳои истифодаро бор карда натавонист.",
   "usage.retry": "Аз нав кӯшиш кунед",
 }

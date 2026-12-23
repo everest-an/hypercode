@@ -267,9 +267,9 @@ export const dict = {
     "Modellfíggjarætlanin er nátt · hetta modellið er steðgað til hon verður nullstillað",
   "ui.sessionTurn.budgetLimit.useFreeModel": "Brúka eitt ókeypis modell",
   "ui.sessionTurn.budgetLimit.switchModel": "Skift modell",
-  "ui.sessionTurn.goLimit.title": "Tú hevur nátt nýtslumarkið hjá OpenCode Go.",
+  "ui.sessionTurn.goLimit.title": "Tú hevur nátt nýtslumarkið hjá HyperCode Go.",
   "ui.sessionTurn.goLimit.lineReset":
-    "Tú hevur nátt nýtslumarkið hjá OpenCode Go. Tað verður nullstillað kl. {{time}}.",
+    "Tú hevur nátt nýtslumarkið hjá HyperCode Go. Tað verður nullstillað kl. {{time}}.",
   "dialog.usageExceeded.freeTier.reset": "Ókeypis boðini verða nullstillað kl. {{time}}.",
   "ui.messagePart.compaction.queued": "Samanpakking av setu er í bíðirøð",
   "ui.messagePart.compaction.done": "Samanpakkað",

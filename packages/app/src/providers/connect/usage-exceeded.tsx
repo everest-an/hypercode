@@ -3,7 +3,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { Button } from "@opencode/ui/button"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { Dialog, DialogBody, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
-import { children, JSX } from "solid-js"
+import { children, JSX, Show } from "solid-js"
 
 export type DialogGoUpsellProps = {
   title: string
@@ -12,6 +12,9 @@ export type DialogGoUpsellProps = {
   actionLabel: string
   /** Art above the title, under the close button. */
   hero?: JSX.Element
+  /** Shown as a secondary button when provided: guide the user to bring their own API key. */
+  configureKeyLabel?: string
+  onConfigureKey?: () => void
   onClose?: (dontShowAgain?: boolean) => void
 }
 
@@ -30,6 +33,11 @@ export function DialogUsageExceeded(props: DialogGoUpsellProps) {
   const dismiss = () => {
     props.onClose?.(true)
     dialog.close()
+  }
+
+  const configureKey = () => {
+    dialog.close()
+    props.onConfigureKey?.()
   }
 
   return (
@@ -51,6 +59,11 @@ export function DialogUsageExceeded(props: DialogGoUpsellProps) {
             <Button variant="ghost" size="large" onClick={dismiss}>
               {language.t("dialog.usageExceeded.dontShowAgain")}
             </Button>
+            <Show when={props.configureKeyLabel}>
+              <Button variant="neutral" size="large" onClick={configureKey}>
+                {props.configureKeyLabel}
+              </Button>
+            </Show>
             <Button variant="contrast" size="large" onClick={runAction}>
               {props.actionLabel}
             </Button>

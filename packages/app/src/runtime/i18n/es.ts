@@ -26,7 +26,7 @@ export const dict = {
   "server.connect.scan": "Escanea el código QR",
   "server.connect.scan.description": "Apunte su cámara al código QR mostrado por opencode pair.",
   "server.connect.scan.invalid":
-    "Este no es un código de emparejamiento OpenCode. Escanea el código mostrado por opencode pair.",
+    "Este no es un código de emparejamiento HyperCode. Escanea el código mostrado por opencode pair.",
   "server.connect.camera": "Emparejamiento de cámara",
   "server.connect.camera.starting": "Abriendo cámara...",
   "server.connect.mixedContent":
@@ -62,7 +62,7 @@ export const dict = {
     "Seleccione el proveedor de búsqueda que utilizan los agentes para buscar en la web",
   "settings.projects.search.placeholder": "Buscar proyectos",
   "project.settings.name.title": "Nombre del proyecto",
-  "project.settings.name.description": "El nombre que se muestra para este proyecto en todo OpenCode.",
+  "project.settings.name.description": "El nombre que se muestra para este proyecto en todo HyperCode.",
   "project.settings.icon.description": "Recomendado: 128×128px. Haga clic o arrastre para cargar una imagen.",
   "project.settings.color.description":
     "Se utiliza para el icono del proyecto cuando no se establece ninguna imagen personalizada.",
@@ -70,11 +70,11 @@ export const dict = {
   "project.settings.worktree.startup.hint.base": "Utilice $OPENCODE_WORKTREE_BASE para el espacio de trabajo base.",
   "project.settings.worktree.startup.hint.new": "Utilice $OPENCODE_WORKTREE_PATH para el nuevo espacio de trabajo.",
   "project.settings.extensions.empty.mcps.title": "Aún no hay MCPs",
-  "project.settings.extensions.empty.mcps.description": "MCPs disponible para OpenCode aparecerá aquí",
+  "project.settings.extensions.empty.mcps.description": "MCPs disponible para HyperCode aparecerá aquí",
   "project.settings.extensions.empty.plugins.title": "Aún no hay complementos",
-  "project.settings.extensions.empty.plugins.description": "Los complementos disponibles para OpenCode aparecerán aquí",
+  "project.settings.extensions.empty.plugins.description": "Los complementos disponibles para HyperCode aparecerán aquí",
   "project.settings.extensions.empty.skills.title": "Aún no hay habilidades",
-  "project.settings.extensions.empty.skills.description": "Las habilidades disponibles para OpenCode aparecerán aquí",
+  "project.settings.extensions.empty.skills.description": "Las habilidades disponibles para HyperCode aparecerán aquí",
   "project.settings.extensions.lsp.configured": "Servidores de idiomas configurados",
   "project.settings.extensions.lsp.status.enabled": "Habilitado en la configuración",
   "project.settings.extensions.lsp.status.disabled": "Deshabilitado en la configuración",
@@ -96,7 +96,7 @@ export const dict = {
   "settings.timeline.collapsed.label": "{{activity}} colapsó",
   "session.new.workspace.search.empty": "No hay espacios de trabajo coincidentes",
   "settings.workspaces.description": "Revisar espacios de trabajo y administrar el uso del disco",
-  "settings.workspaces.empty.description": "Los espacios de trabajo creados en OpenCode aparecerán aquí",
+  "settings.workspaces.empty.description": "Los espacios de trabajo creados en HyperCode aparecerán aquí",
   "settings.workspaces.sessions.filtered.one": "Sesión {{count}}",
   "settings.workspaces.sessions.filtered.other": "Sesiones {{count}}",
   "settings.workspaces.deleteAll.confirm.one":
@@ -155,9 +155,9 @@ export const dict = {
   "settings.about.otherContributor.other": "{{count}} más",
   "settings.about.firstPublished": "Publicado por primera vez en Misuri, EE. UU.",
   "settings.about.firstIllustrated": "Ilustrado por primera vez en Londres, Inglaterra",
-  "settings.about.website": "www.opencode.ai",
-  "settings.about.description": "OpenCode, el agente de programación de código abierto",
-  "settings.about.trademark": "OpenCode es una marca registrada de Anomaly Innovations, Inc.",
+  "settings.about.website": "awareliquid.ai/hypercode",
+  "settings.about.description": "HyperCode, el agente de programación de código abierto",
+  "settings.about.trademark": "HyperCode es una marca registrada de Anomaly Innovations, Inc.",
   "settings.about.typeset": "Compuesto con Inter e IBM Plex Mono",
   "settings.about.tagline": "La IA no puede crear software excelente sin ti",
   "settings.about.copyright": "© Anomaly Innovations, Inc.",
@@ -214,7 +214,7 @@ export const dict = {
     "Elige si poner los seguimientos en cola u orientar el turno actual. Usa {{keybind}} para cambiar.",
   "settings.general.row.followUpBehavior.queue": "Poner en cola",
   "settings.general.row.followUpBehavior.steer": "Orientar",
-  "desktop.menu.app": "OpenCode",
+  "desktop.menu.app": "HyperCode",
   "desktop.menu.file": "Archivo",
   "desktop.menu.edit": "Editar",
   "desktop.menu.view": "Ver",
@@ -253,19 +253,19 @@ export const dict = {
   "desktop.menu.nextProject": "Siguiente proyecto",
   "desktop.menu.minimize": "Minimizar",
   "desktop.menu.maximize": "Maximizar",
-  "desktop.menu.documentation": "Documentación de OpenCode",
+  "desktop.menu.documentation": "Documentación de HyperCode",
   "desktop.menu.supportForum": "Foro de asistencia",
   "desktop.menu.shareFeedback": "Enviar comentarios",
   "desktop.menu.reportBug": "Informar de un error",
-  "desktop.menu.ariaLabel": "Menú de OpenCode",
+  "desktop.menu.ariaLabel": "Menú de HyperCode",
 
   "desktop.recovery.action.relaunch": "Volver a iniciar",
   "desktop.recovery.action.exportLogs": "Exportar registros",
   "desktop.recovery.action.keepWaiting": "Seguir esperando",
   "desktop.recovery.action.quit": "Salir",
-  "desktop.recovery.loadFailed": "No se pudo cargar OpenCode",
-  "desktop.recovery.terminated": "La ventana de OpenCode se cerró de forma inesperada",
-  "desktop.recovery.unresponsive": "OpenCode no responde",
+  "desktop.recovery.loadFailed": "No se pudo cargar HyperCode",
+  "desktop.recovery.terminated": "La ventana de HyperCode se cerró de forma inesperada",
+  "desktop.recovery.unresponsive": "HyperCode no responde",
   "desktop.recovery.unresponsive.detail":
     "Puedes volver a iniciar la aplicación, abrir los registros o seguir esperando.",
   "desktop.recovery.loadFailed.detail": "Ventana: {{window}}\nURL: {{url}}\nError: {{code}} {{description}}",
@@ -370,7 +370,7 @@ export const dict = {
   "dialog.model.manage": "Gestionar modelos",
   "dialog.model.manage.description": "Personalizar qué modelos aparecen en el selector de modelos.",
 
-  "dialog.model.unpaid.freeModels.title": "Modelos gratuitos proporcionados por OpenCode",
+  "dialog.model.unpaid.freeModels.title": "Modelos gratuitos proporcionados por HyperCode",
   "dialog.model.unpaid.addMore.title": "Añadir más modelos de proveedores populares",
   "dialog.model.unpaid.viewMoreProviders": "Ver más de 70 proveedores",
 
@@ -382,7 +382,7 @@ export const dict = {
   "provider.connect.status.waiting": "Esperando autorización",
   "provider.connect.status.failed": "Autorización fallida: {{error}}",
   "provider.connect.apiKey.description":
-    "Introduce tu clave API de {{provider}} para conectar tu cuenta y usar modelos de {{provider}} en OpenCode.",
+    "Introduce tu clave API de {{provider}} para conectar tu cuenta y usar modelos de {{provider}} en HyperCode.",
   "provider.connect.apiKey.label": "Clave API de {{provider}}",
   "provider.connect.apiKey.placeholder": "Clave API",
   "provider.connect.apiKey.required": "La clave API es obligatoria",
@@ -511,7 +511,7 @@ export const dict = {
   "error.page.action.checking": "Comprobando…",
   "error.page.action.checkUpdates": "Buscar actualizaciones",
   "error.page.action.updateTo": "Actualizar a {{version}}",
-  "error.page.report.prefix": "Informa de este error al equipo de OpenCode",
+  "error.page.report.prefix": "Informa de este error al equipo de HyperCode",
   "error.page.report.discord": "en Discord",
   "error.page.version": "Versión: {{version}}",
 
@@ -528,8 +528,8 @@ export const dict = {
   "error.chain.responseBody": "Cuerpo de la respuesta:\n{{body}}",
   "error.chain.didYouMean": "¿Quizá quisiste decir {{suggestions}}?",
   "error.chain.modelNotFound": "Modelo no encontrado: {{provider}}/{{model}}",
-  "error.chain.checkConfig": "Comprueba los nombres de proveedor/modelo en tu configuración (opencode.json)",
-  "error.chain.mcpFailed": 'El servidor MCP "{{name}}" falló. Nota: OpenCode aún no admite la autenticación MCP.',
+  "error.chain.checkConfig": "Comprueba los nombres de proveedor/modelo en tu configuración (hypercode.json)",
+  "error.chain.mcpFailed": 'El servidor MCP "{{name}}" falló. Nota: HyperCode aún no admite la autenticación MCP.',
   "error.chain.providerAuthFailed": "Autenticación de proveedor fallida ({{provider}}): {{message}}",
   "error.chain.providerInitFailed":
     'Fallo al inicializar proveedor "{{provider}}". Comprueba credenciales y configuración.',
@@ -622,15 +622,15 @@ export const dict = {
   "settings.general.section.sounds": "Efectos de sonido",
 
   "settings.general.row.language.title": "Idioma",
-  "settings.general.row.language.description": "Cambiar el idioma de visualización para OpenCode",
+  "settings.general.row.language.description": "Cambiar el idioma de visualización para HyperCode",
   "settings.general.row.shell.title": "Shell del terminal",
   "settings.general.row.shell.description": "Shell que usan el terminal y las herramientas del agente",
   "settings.general.row.shell.autoDefault": "Automático (predeterminado)",
   "settings.general.row.shell.terminalOnly": "solo en el terminal",
   "settings.general.row.colorScheme.title": "Esquema de color",
-  "settings.general.row.colorScheme.description": "Elige si OpenCode sigue el tema del sistema, claro u oscuro",
+  "settings.general.row.colorScheme.description": "Elige si HyperCode sigue el tema del sistema, claro u oscuro",
   "settings.general.row.theme.title": "Tema",
-  "settings.general.row.theme.description": "Personaliza el tema de OpenCode.",
+  "settings.general.row.theme.description": "Personaliza el tema de HyperCode.",
   "settings.general.row.font.title": "Fuente de código",
   "settings.general.row.font.description": "Personaliza la fuente usada en bloques de código",
   "settings.general.row.terminalFont.title": "Fuente del terminal",
@@ -841,7 +841,7 @@ export const dict = {
   "settings.extensions.tab.mcps": "MCP",
   "settings.extensions.tab.skills": "Habilidades",
   "settings.extensions.availableAll": "Disponible para todos los proyectos",
-  "settings.extensions.manageConfig": "Administrar en opencode.json",
+  "settings.extensions.manageConfig": "Administrar en hypercode.json",
   "settings.extensions.addSkills": "Cómo agregar habilidades",
   "project.settings.extensions.description": "Ver extensiones disponibles para este proyecto",
   "project.settings.extensions.tab.lsps": "LSP",
@@ -888,7 +888,7 @@ export const dict = {
   "command.project.copyID": "Copiar ID del proyecto",
   "command.session.copyID": "Copiar ID de la sesión",
   "server.row.incompatible":
-    "Este servidor ejecuta OpenCode {{version}}, que no es compatible con esta aplicación. Actualízalo a OpenCode V2 para continuar.",
+    "Este servidor ejecuta HyperCode {{version}}, que no es compatible con esta aplicación. Actualízalo a HyperCode V2 para continuar.",
   "toast.session.copyID.failed.title": "No se pudo copiar el ID de la sesión",
   "toast.session.copyID.failed.description": "Ocurrió un error al copiar el ID de la sesión",
   "toast.project.copyID.failed.title": "No se pudo copiar el ID del proyecto",
@@ -898,7 +898,7 @@ export const dict = {
   "error.page.action.reload": "Volver a cargar",
   "session.error.incompatible": "Esta versión del servidor no es compatible",
   "session.error.incompatible.description":
-    "{{server}} ejecuta OpenCode {{version}}, que no es compatible con esta aplicación. Actualiza el servidor a OpenCode V2 para continuar.",
+    "{{server}} ejecuta HyperCode {{version}}, que no es compatible con esta aplicación. Actualiza el servidor a HyperCode V2 para continuar.",
   "session.background.moveInline": "Pulsa {{keybind}} para pasar el trabajo en curso a segundo plano",
   "session.background.runningCount.many": "{{count}} de elementos en curso en segundo plano",
   "command.session.location.cycle": "Cambiar la ubicación de la sesión",
@@ -918,22 +918,22 @@ export const dict = {
   "voice.captions.hide": "Ocultar subtítulos",
   "voice.connecting": "Conectando…",
   "voice.you": "Tú:",
-  "voice.assistant": "OpenCode:",
+  "voice.assistant": "HyperCode:",
   "voice.failure.unavailable": "Las llamadas de voz necesitan una clave API de OpenAI en este servidor.",
   "voice.failure.microphone": "Se necesita acceso al micrófono para llamar.",
   "voice.failure.dropped": "La llamada se desconectó.",
   "voice.failure.connection": "No se pudo conectar la llamada.",
-  "desktop.microphoneUsage": "OpenCode usa tu micrófono para las llamadas de voz.",
+  "desktop.microphoneUsage": "HyperCode usa tu micrófono para las llamadas de voz.",
   "desktop.documentsFolderUsage":
-    "OpenCode usa archivos de tu carpeta Documentos para los proyectos que abres y los comandos que ejecutas en ellos.",
+    "HyperCode usa archivos de tu carpeta Documentos para los proyectos que abres y los comandos que ejecutas en ellos.",
   "desktop.desktopFolderUsage":
-    "OpenCode usa archivos de tu Escritorio para los proyectos que abres y los comandos que ejecutas en ellos.",
+    "HyperCode usa archivos de tu Escritorio para los proyectos que abres y los comandos que ejecutas en ellos.",
   "desktop.downloadsFolderUsage":
-    "OpenCode usa archivos de tu carpeta Descargas para los proyectos que abres y los comandos que ejecutas en ellos.",
+    "HyperCode usa archivos de tu carpeta Descargas para los proyectos que abres y los comandos que ejecutas en ellos.",
   "desktop.networkVolumesUsage":
-    "OpenCode usa archivos de volúmenes de red para los proyectos que abres y los comandos que ejecutas en ellos.",
+    "HyperCode usa archivos de volúmenes de red para los proyectos que abres y los comandos que ejecutas en ellos.",
   "desktop.removableVolumesUsage":
-    "OpenCode usa archivos de volúmenes extraíbles para los proyectos que abres y los comandos que ejecutas en ellos.",
+    "HyperCode usa archivos de volúmenes extraíbles para los proyectos que abres y los comandos que ejecutas en ellos.",
   "desktop.contextMenu.spellcheck": "Revisión ortográfica",
   "desktop.contextMenu.spellcheckLanguages": "Idiomas de revisión ortográfica",
   "session.location.unavailable": "Ubicación de la sesión no disponible",
@@ -946,7 +946,7 @@ export const dict = {
   "session.location.moving": "Moviendo sesión…",
   "session.location.moveFailed": "No se pudo mover la sesión",
   "server.thisComputer": "Este equipo",
-  "command.provider.connect.description": "Inicia sesión en OpenCode Go, OpenCode Console u otro proveedor de modelos",
+  "command.provider.connect.description": "Inicia sesión en HyperCode Go, HyperCode Console u otro proveedor de modelos",
   "command.config.reload": "Recargar configuración",
   "command.config.reload.description":
     "Recargar agentes, comandos, habilidades, servidores MCP y plugins desde tu configuración",
@@ -954,7 +954,7 @@ export const dict = {
   "command.config.reload.done": "Configuración recargada",
   "command.config.reload.failed": "No se pudo recargar la configuración",
   "command.usage.view": "Ver uso",
-  "command.usage.view.description": "Consulta tu cuota de OpenCode Go y tus presupuestos de Console",
+  "command.usage.view.description": "Consulta tu cuota de HyperCode Go y tus presupuestos de Console",
   "command.session.branch.choose": "Elegir rama base",
   "session.location.toggle": "Mostrar u ocultar ubicación de la sesión",
   "command.commands.search": "Buscar comandos",
@@ -975,7 +975,7 @@ export const dict = {
   "palette.group.settings": "Ajustes",
   "palette.session.location": "{{project}} · {{server}}",
   "dialog.provider.title": "Integraciones",
-  "dialog.provider.description": "Conecta servicios para que OpenCode pueda usarlos.",
+  "dialog.provider.description": "Conecta servicios para que HyperCode pueda usarlos.",
   "dialog.provider.group.services": "Servicios",
   "dialog.provider.environmentOnly": "Solo entorno",
   "dialog.provider.signInRequired": "Inicio de sesión requerido →",
@@ -1002,11 +1002,11 @@ export const dict = {
   "provider.connect.breadcrumb.root": "Conectar",
   "provider.connect.breadcrumb.label": "Pasos de conexión",
   "provider.connect.methods.description": "Elige cómo conectar {{provider}}.",
-  "provider.connect.opencode.name": "OpenCode Console",
-  "provider.connect.opencode.freeName": "OpenCode Free",
+  "provider.connect.opencode.name": "HyperCode Console",
+  "provider.connect.opencode.freeName": "HyperCode Free",
   "provider.connect.console.retry": "Intentar de nuevo",
   "provider.connect.console.serviceKeyDescription":
-    "Conéctate con una clave API de cuenta de servicio de OpenCode Console.",
+    "Conéctate con una clave API de cuenta de servicio de HyperCode Console.",
   "provider.connect.console.instructions":
     "Continúa en tu navegador. Confirma que el código que aparece allí coincide con el de abajo.",
   "provider.connect.console.deviceCode": "Código del dispositivo",
@@ -1032,7 +1032,7 @@ export const dict = {
   "provider.connect.models.available": "Modelos disponibles",
   "provider.connect.chatgptWelcome.title": "ChatGPT conectado",
   "provider.connect.chatgptWelcome.description":
-    "Las solicitudes compatibles en OpenCode pueden usar tu plan de ChatGPT.",
+    "Las solicitudes compatibles en HyperCode pueden usar tu plan de ChatGPT.",
   "provider.connect.chatgptWelcome.usage": "Administra el uso en los ajustes de ChatGPT",
   "provider.connect.chatgptWelcome.confirm": "Entendido",
   "provider.connect.models.list": "Modelos disponibles de {{provider}}",
@@ -1042,7 +1042,7 @@ export const dict = {
   "provider.connect.chatgptUsageLimit.close": "Cerrar",
   "provider.connect.console.refreshFailed":
     "Tu cuenta está conectada, pero no pudimos cargar tus modelos. Inténtalo de nuevo para actualizarlos.",
-  "provider.connect.console.connected": "OpenCode conectado",
+  "provider.connect.console.connected": "HyperCode conectado",
   "provider.connect.console.noModels":
     "Tu cuenta está conectada, pero este espacio de trabajo de Console no tiene modelos disponibles. Revisa su configuración en Console y luego actualiza.",
   "provider.connect.console.modelsLoading": "Tus modelos aún se están cargando. Actualiza para volver a comprobarlo.",
@@ -1050,7 +1050,7 @@ export const dict = {
   "provider.connect.console.openingBrowser": "Abriendo el navegador",
   "provider.connect.remote.label": "en {{server}}",
   "provider.connect.remote.description":
-    "Tus credenciales de OpenCode se guardarán en este servidor. Los modelos estarán disponibles a través de este servidor.",
+    "Tus credenciales de HyperCode se guardarán en este servidor. Los modelos estarán disponibles a través de este servidor.",
   "provider.connect.claudeAgent.description":
     "Usa tu plan de Claude u otro inicio de sesión de Claude Code. Primero instala Claude Code e inicia sesión.",
   "provider.connect.claudeAgent.install": "Instalar Claude Code",
@@ -1084,7 +1084,7 @@ export const dict = {
     "No pudimos abrir tu navegador. Selecciona Abrir navegador para intentarlo de nuevo.",
   "provider.connect.oauth.paste.toggle": "¿Inicias sesión desde otro dispositivo?",
   "provider.connect.oauth.paste.description":
-    "Si tu navegador no puede acceder al equipo que ejecuta OpenCode, pega la URL a la que fue redirigido.",
+    "Si tu navegador no puede acceder al equipo que ejecuta HyperCode, pega la URL a la que fue redirigido.",
   "provider.connect.oauth.expired": "La autorización caducó",
   "model.details.input.text": "Texto",
   "model.details.input.image": "Imagen",
@@ -1121,7 +1121,7 @@ export const dict = {
   "dialog.mcp.signIn": "Iniciar sesión",
   "dialog.mcp.signIn.open": "Iniciar sesión en {{name}}",
   "dialog.mcp.signIn.description":
-    "Se abrirá tu navegador para que inicies sesión en {{name}}. Si no puede acceder al equipo que ejecuta OpenCode, pega abajo la URL a la que fue redirigido.",
+    "Se abrirá tu navegador para que inicies sesión en {{name}}. Si no puede acceder al equipo que ejecuta HyperCode, pega abajo la URL a la que fue redirigido.",
   "dialog.mcp.signIn.syncFailed": "Sesión iniciada, pero no se pudo actualizar {{name}}: {{error}}",
   "dialog.mcp.error.details":
     "Servidor MCP: {{name}}\nEstado: fallido\nConfiguración: mcp.servers.{{name}}\nError: {{error}}",
@@ -1164,7 +1164,7 @@ export const dict = {
   "server.connect.link.unreachable":
     "No se pudo acceder a {{url}}. Comprueba que este dispositivo puede acceder al servidor e inténtalo de nuevo.",
   "server.connect.link.legacy":
-    "Este código de emparejamiento es de una versión anterior de OpenCode. Actualiza OpenCode en el servidor y vuelve a ejecutar opencode pair.",
+    "Este código de emparejamiento es de una versión anterior de HyperCode. Actualiza HyperCode en el servidor y vuelve a ejecutar opencode pair.",
   "server.connect.camera.native":
     "Esta página no puede usar la cámara a través de HTTP. Pega el enlace de emparejamiento arriba.",
   "dialog.server.signedOut":
@@ -1187,7 +1187,7 @@ export const dict = {
   "home.sessions.load.timeout": "El servidor tardó demasiado en responder",
   "tips.browse.title": "Controla tu navegador",
   "tips.browse.description":
-    "Deja que OpenCode trabaje en tu navegador con tus pestañas, inicios de sesión y extensiones.",
+    "Deja que HyperCode trabaje en tu navegador con tus pestañas, inicios de sesión y extensiones.",
   "tips.browse.install": "Instalar",
   "tips.hex.title": "Usa tu voz",
   "tips.hex.description":
@@ -1374,10 +1374,10 @@ export const dict = {
   "settings.plugins.part.server": "Servidor",
   "settings.plugins.part.tui": "TUI",
   "settings.plugins.parts.note":
-    'Los interruptores solo desactivan la interfaz de escritorio de un plugin. Añade "-<id>" a plugins en tu opencode.json global para desactivar su parte de servidor, o "-" seguido del ID de su plugin de TUI a plugins en cli.json para desactivar su parte de TUI.',
+    'Los interruptores solo desactivan la interfaz de escritorio de un plugin. Añade "-<id>" a plugins en tu hypercode.json global para desactivar su parte de servidor, o "-" seguido del ID de su plugin de TUI a plugins en cli.json para desactivar su parte de TUI.',
   "settings.about.copyVersionFailed": "No se pudo copiar la versión",
   "settings.about.notices.title": "Avisos de terceros",
-  "settings.about.notices.description": "OpenCode incluye el siguiente software de código abierto.",
+  "settings.about.notices.description": "HyperCode incluye el siguiente software de código abierto.",
   "settings.about.notices.license": "Texto de la licencia",
   "settings.about.notices.fonts.title": "Fuentes de las vistas previas de Office",
   "settings.about.notices.fonts.description":
@@ -1419,7 +1419,7 @@ export const dict = {
   "settings.extensions.sources.loadFailed": "No se pudieron cargar los orígenes de extensiones",
   "settings.extensions.console.temporary":
     "Los interruptores controlan temporalmente las conexiones MCP del proyecto actual, no tus preferencias de Console. Los cambios en la configuración del servidor pueden volver a conectarlas.",
-  "settings.extensions.console.replaced": "Reemplaza a OpenCode Console",
+  "settings.extensions.console.replaced": "Reemplaza a HyperCode Console",
   "settings.extensions.console.connect": "Conectar {{name}} en Console",
   "settings.extensions.console.manage": "Administrar {{name}} en Console",
   "project.settings.autoAccept.description": "Aprobar las solicitudes de permisos de este proyecto sin preguntar",
@@ -1500,8 +1500,8 @@ export const dict = {
   "lab.noControls": "Esta historia no tiene controles",
   "lab.grid": "Cuadrícula",
   "usage.title": "Uso",
-  "usage.section.go": "OpenCode Go",
-  "usage.section.console": "OpenCode Console",
+  "usage.section.go": "HyperCode Go",
+  "usage.section.console": "HyperCode Console",
   "usage.workspace.fallback": "tu espacio de trabajo",
   "usage.time": "{{date}} a las {{time}} ({{zone}})",
   "usage.go.rolling": "Continuo",
@@ -1564,8 +1564,8 @@ export const dict = {
   "usage.footer.budgetsReset": "Los presupuestos se restablecen {{time}}",
   "usage.footer.creditsOnly": "El gasto solo está limitado por los créditos de {{workspace}}",
   "usage.footer.details": "Ver detalles",
-  "usage.signedOut.title": "No has iniciado sesión en OpenCode Console",
-  "usage.signedOut.body": "Conecta OpenCode Console para ver los presupuestos de tu espacio de trabajo y tu uso de Go.",
+  "usage.signedOut.title": "No has iniciado sesión en HyperCode Console",
+  "usage.signedOut.body": "Conecta HyperCode Console para ver los presupuestos de tu espacio de trabajo y tu uso de Go.",
   "usage.error": "No se pudieron cargar los límites de uso.",
   "usage.retry": "Intentar de nuevo",
   "dialog.provider.connections.count.many": "{{count}} conexiones",

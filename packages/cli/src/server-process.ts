@@ -19,6 +19,9 @@ import { ServiceRegistration } from "./services/service-registration"
 import { RemoteTunnel } from "./services/remote-tunnel"
 import { WebUi } from "./services/web-ui"
 import { databasePath } from "./database-path"
+import { migrateLegacyHypercodeRoots } from "./legacy-roots"
+
+migrateLegacyHypercodeRoots()
 
 export type Mode = "default" | "service" | "stdio"
 
