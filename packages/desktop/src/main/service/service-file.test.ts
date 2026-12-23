@@ -1,15 +1,32 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
-import { serviceFile } from "./service-file"
+import { migrateLegacyServiceFiles, serviceFile } from "./service-file"
 
 const env = { ...process.env }
+const dirs: string[] = []
 
 afterEach(() => {
-  for (const key of ["XDG_STATE_HOME", "OPENCODE_DESKTOP_SERVER_CHANNEL", "OPENCODE_DESKTOP_REUSE_SERVICE_FILE"]) {
+  dirs.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }))
+  for (const key of [
+    "XDG_STATE_HOME",
+    "XDG_CONFIG_HOME",
+    "OPENCODE_CONFIG_DIR",
+    "OPENCODE_DESKTOP_SERVER_CHANNEL",
+    "OPENCODE_DESKTOP_REUSE_SERVICE_FILE",
+    "OPENCODE_DESKTOP_REUSE_SERVER",
+  ]) {
     if (env[key] === undefined) delete process.env[key]
     else process.env[key] = env[key]
   }
 })
+
+function tempRoot() {
+  const root = mkdtempSync(path.join(tmpdir(), "hypercode-service-files-"))
+  dirs.push(root)
+  return root
+}
 
 describe("serviceFile", () => {
   test("matches the bundled CLI registration name for each channel", () => {
@@ -34,5 +51,45 @@ describe("serviceFile", () => {
     expect(serviceFile("prod", true)).toBe("/custom/service.json")
     delete process.env.OPENCODE_DESKTOP_REUSE_SERVICE_FILE
     expect(serviceFile("prod", true)).toBeUndefined()
+  })
+
+  test("migrates legacy opencode registrations and service configs without overwriting current files", () => {
+    const root = tempRoot()
+    process.env.XDG_STATE_HOME = path.join(root, "state")
+    process.env.XDG_CONFIG_HOME = path.join(root, "config")
+    delete process.env.OPENCODE_CONFIG_DIR
+    delete process.env.OPENCODE_DESKTOP_REUSE_SERVER
+
+    const legacyState = path.join(root, "state", "opencode")
+    const currentState = path.join(root, "state", "hypercode")
+    const legacyConfig = path.join(root, "config", "opencode")
+    const currentConfig = path.join(root, "config", "hypercode")
+    for (const dir of [legacyState, currentState, legacyConfig, currentConfig]) mkdirSync(dir, { recursive: true })
+
+    writeFileSync(path.join(legacyState, "service-prod.json"), JSON.stringify({ pid: 42 }))
+    writeFileSync(path.join(legacyState, "service.json"), JSON.stringify({ pid: 43 }))
+    writeFileSync(path.join(currentState, "service-prod.json"), JSON.stringify({ pid: 7 }))
+    writeFileSync(path.join(legacyState, "other.json"), JSON.stringify({ keep: false }))
+    writeFileSync(path.join(legacyConfig, "service-prod.json"), JSON.stringify({ port: 13420 }))
+
+    migrateLegacyServiceFiles()
+
+    expect(readFileSync(path.join(currentState, "service-prod.json"), "utf8")).toBe(JSON.stringify({ pid: 7 }))
+    expect(readFileSync(path.join(currentState, "service.json"), "utf8")).toBe(JSON.stringify({ pid: 43 }))
+    expect(readFileSync(path.join(currentConfig, "service-prod.json"), "utf8")).toBe(JSON.stringify({ port: 13420 }))
+    expect(() => readFileSync(path.join(currentState, "other.json"), "utf8")).toThrow()
+  })
+
+  test("does not migrate while reusing a development server", () => {
+    const root = tempRoot()
+    process.env.XDG_STATE_HOME = path.join(root, "state")
+    process.env.OPENCODE_DESKTOP_REUSE_SERVER = "1"
+    const legacyState = path.join(root, "state", "opencode")
+    mkdirSync(legacyState, { recursive: true })
+    writeFileSync(path.join(legacyState, "service-prod.json"), JSON.stringify({ pid: 42 }))
+
+    migrateLegacyServiceFiles()
+
+    expect(() => readFileSync(path.join(root, "state", "hypercode", "service-prod.json"), "utf8")).toThrow()
   })
 })

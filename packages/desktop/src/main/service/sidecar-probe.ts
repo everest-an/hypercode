@@ -3,7 +3,7 @@ import path from "node:path"
 import { app } from "electron"
 import type { Endpoint } from "@opencode/client/service"
 import { CHANNEL } from "../constants"
-import { serviceFile } from "./service-file"
+import { migrateLegacyServiceFiles, serviceFile } from "./service-file"
 
 // The main thread idles between showing the first window and evaluating the main bundle, waiting
 // for the renderer's asset requests. That slot is long enough to find out whether a compatible
@@ -14,6 +14,7 @@ let probe: Promise<Endpoint | undefined> | undefined
 
 export function startSidecarProbe() {
   if (!app.isPackaged) return
+  migrateLegacyServiceFiles()
   const version = CHANNEL === "beta" ? undefined : bundledVersion()
 
   if (version === "") return

@@ -13,8 +13,9 @@ import { cleanStages } from "./cli-stages"
 import { keptStages, serviceVersion, shouldRetryEnsure } from "./cli-version"
 import { DesktopCli } from "./desktop-cli"
 import { getKeepServiceRunning } from "./keep-running"
+import { errorMessage, recoverManagedPortConflict } from "./port-conflict"
 import { ServiceOptions } from "./service-options"
-import { serviceFile } from "./service-file"
+import { migrateLegacyServiceFiles, serviceFile } from "./service-file"
 import { SidecarCredentials } from "./sidecar-credentials"
 import { takeSidecarProbe } from "./sidecar-probe"
 
@@ -95,13 +96,26 @@ const ensure = Effect.fn("BackgroundService.ensure")(function* (mode: Background
       }),
     )
 
-  const service = yield* Effect.tryPromise(() =>
-    run().catch((error) => {
-      if (!shouldRetryEnsure(setup.version, error instanceof Error ? error.message : String(error))) throw error
+  const attempt = async (version = setup.version) => {
+    try {
+      return await run(version)
+    } catch (error) {
+      if (await recoverManagedPortConflict(error, { file: setup.file, userData: app.getPath("userData") })) {
+        return run(version)
+      }
+      throw error
+    }
+  }
 
-      return run(setup.cli.version)
-    }),
-  )
+  const service = yield* Effect.tryPromise(async () => {
+    try {
+      return await attempt()
+    } catch (error) {
+      if (!shouldRetryEnsure(setup.version, errorMessage(error))) throw error
+
+      return attempt(setup.cli.version)
+    }
+  })
 
   const ready = yield* adopt(setup, service, false)
 
@@ -141,6 +155,7 @@ const prepare = Effect.fn("BackgroundService.prepare")(function* (mode: Backgrou
   if (isolated) process.env.XDG_STATE_HOME = app.getPath("userData")
   const client = yield* Effect.promise(() => import("@opencode/client/service"))
 
+  migrateLegacyServiceFiles()
   const file = serviceFile(CHANNEL, reuse)
   const env = yield* ServiceOptions.env(file ?? client.fallback())
 
