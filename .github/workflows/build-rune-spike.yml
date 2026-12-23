@@ -15,6 +15,11 @@ jobs:
   build-windows:
     runs-on: windows-latest
     timeout-minutes: 90
+    env:
+      OPENCODE_RUNE_WINDOW_TITLE: HyperCode
+      OPENCODE_RUNE_BUNDLE_ID: ai.awareliquid.hypercode
+      OPENCODE_RUNE_URL_SCHEME: opencode
+      OPENCODE_RUNE_VERSION: "2.6.7"
     defaults:
       run:
         working-directory: packages/desktop

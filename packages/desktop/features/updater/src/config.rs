@@ -19,9 +19,9 @@ use crate::config_os::{linux_package_name, linux_wm_class};
 
 /// Channel bundle IDs eligible for macOS team updates (`packages/desktop/src/main/identity.ts`).
 pub const TEAM_BUNDLE_ID: &str = match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
-    Some(ch) if matches!(ch.as_bytes(), b"stable") => "ai.opencode.desktop",
-    Some(ch) if matches!(ch.as_bytes(), b"beta") => "anomaly.opencode-rune.beta",
-    _ => "ai.opencode.desktop.dev",
+    Some(ch) if matches!(ch.as_bytes(), b"stable") => "ai.awareliquid.hypercode",
+    Some(ch) if matches!(ch.as_bytes(), b"beta") => "ai.awareliquid.hypercode.beta",
+    _ => "ai.awareliquid.hypercode.dev",
 };
 
 const MAC_SIGNING_TEAM: &str = "5NZ4Q7NXJ4";

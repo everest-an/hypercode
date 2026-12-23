@@ -12,15 +12,16 @@ pub const EXE: &str = "opencode-desktop.exe";
 /// The app's packaged library beside [`EXE`] (`apps/desktop-thin` + `apps/desktop-library`).
 pub const DLL: &str = "opencode-desktop.dll";
 /// Display publisher name shown in Apps & features and PE `CompanyName`.
-pub const PUBLISHER: &str = "OpenCode";
-pub const HOMEPAGE: &str = "https://opencode.ai";
+pub const PUBLISHER: &str = "Shenzhen San Ti An Yuan Technology Co., Ltd.";
+pub const HOMEPAGE: &str = "https://awareliquid.ai";
 /// The official scheme and channel app IDs from `packages/desktop/electron-builder.config.ts`.
 pub const OPENCODE_SCHEME: &str = "opencode";
-pub const STABLE_ID: &str = "ai.opencode.desktop";
-pub const DEV_ID: &str = "ai.opencode.desktop.dev";
-pub const LOCAL_ID: &str = "ai.opencode.desktop.local";
+pub const STABLE_ID: &str = "ai.awareliquid.hypercode";
+pub const DEV_ID: &str = "ai.awareliquid.hypercode.dev";
+pub const LOCAL_ID: &str = "ai.awareliquid.hypercode.local";
+pub const BETA_ID: &str = "ai.awareliquid.hypercode.beta";
 /// Internal single-instance lock namespace shared across upgrades.
-pub(crate) const FAMILY: &str = "anomaly.opencode-rune";
+pub(crate) const FAMILY: &str = "ai.awareliquid.hypercode";
 /// Pre-consolidation Windows Rune dev uninstall/registration ID, retained for migration.
 #[cfg(feature = "runtime")]
 pub(crate) const LEGACY_RUNE_ID: &str = "anomaly.opencode-rune";
@@ -38,16 +39,16 @@ pub fn side_by_side(channel: Option<&str>) -> Option<&'static str> {
 /// The name a build of `channel` shows when its title isn't set.
 pub fn default_name(channel: Option<&str>) -> &'static str {
     match side_by_side(channel) {
-        Some("stable") => "OpenCode",
-        Some(_) => "OpenCode (Rune) Beta",
-        None => "OpenCode Dev",
+        Some("stable") => "HyperCode",
+        Some(_) => "HyperCode Beta",
+        None => "HyperCode Dev",
     }
 }
 
 fn default_id(channel: Option<&str>) -> &'static str {
     match channel {
         Some("stable") => STABLE_ID,
-        Some("beta") => "anomaly.opencode-rune.beta",
+        Some("beta") => BETA_ID,
         Some("dev") => DEV_ID,
         _ => LOCAL_ID,
     }
@@ -57,7 +58,7 @@ fn default_linux_id(channel: Option<&str>) -> &'static str {
     match channel {
         Some("stable") => STABLE_ID,
         Some("dev") => DEV_ID,
-        Some("beta") => "opencode-rune",
+        Some("beta") => BETA_ID,
         _ => LOCAL_ID,
     }
 }

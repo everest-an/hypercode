@@ -66,36 +66,36 @@ ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 # Squirrel.framework ShipIt relaunch shim for the one-time Electron -> Rune cutover.
 case "$OPENCODE_RUNE_BUILD_CHANNEL" in
   stable)
-    PRODUCT_NAME=OpenCode
-    DEFAULT_EXE_NAME=OpenCode
-    DEFAULT_BUNDLE_ID=ai.opencode.desktop
+    PRODUCT_NAME=HyperCode
+    DEFAULT_EXE_NAME=HyperCode
+    DEFAULT_BUNDLE_ID=ai.awareliquid.hypercode
     DEFAULT_URL_SCHEME=opencode
     ICON_DIR=$ROOT/apps/desktop/assets/icon-prod
     DEFAULT_SQUIRREL_BRIDGE=1
     DEFAULT_LEGACY_MACOS_TRAMPOLINE=0
     ;;
   dev)
-    PRODUCT_NAME="OpenCode Dev"
-    DEFAULT_EXE_NAME="OpenCode Dev"
-    DEFAULT_BUNDLE_ID=ai.opencode.desktop.dev
+    PRODUCT_NAME="HyperCode Dev"
+    DEFAULT_EXE_NAME="HyperCode Dev"
+    DEFAULT_BUNDLE_ID=ai.awareliquid.hypercode.dev
     DEFAULT_URL_SCHEME=opencode
     ICON_DIR=$ROOT/apps/desktop/assets/icon-dev
     DEFAULT_SQUIRREL_BRIDGE=1
     DEFAULT_LEGACY_MACOS_TRAMPOLINE=1
     ;;
   beta)
-    PRODUCT_NAME="OpenCode (Rune) Beta"
+    PRODUCT_NAME="HyperCode Beta"
     DEFAULT_EXE_NAME=opencode-desktop
-    DEFAULT_BUNDLE_ID=anomaly.opencode-rune.beta
+    DEFAULT_BUNDLE_ID=ai.awareliquid.hypercode.beta
     DEFAULT_URL_SCHEME=opencode-rune-beta
-    ICON_DIR=$ROOT/apps/desktop/assets
+    ICON_DIR=$ROOT/apps/desktop/assets/icon-prod
     DEFAULT_SQUIRREL_BRIDGE=0
     DEFAULT_LEGACY_MACOS_TRAMPOLINE=0
     ;;
   *)
-    PRODUCT_NAME="OpenCode Dev"
+    PRODUCT_NAME="HyperCode Dev"
     DEFAULT_EXE_NAME=opencode-desktop
-    DEFAULT_BUNDLE_ID=ai.opencode.desktop.local
+    DEFAULT_BUNDLE_ID=ai.awareliquid.hypercode.local
     DEFAULT_URL_SCHEME=opencode-local
     ICON_DIR=$ROOT/apps/desktop/assets/icon-dev
     DEFAULT_SQUIRREL_BRIDGE=0

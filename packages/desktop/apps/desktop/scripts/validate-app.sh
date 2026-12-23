@@ -11,33 +11,33 @@ version=$2
 channel=$3
 case "$channel" in
   stable)
-    default_name=OpenCode
-    default_exe=OpenCode
-    default_id=ai.opencode.desktop
+    default_name=HyperCode
+    default_exe=HyperCode
+    default_id=ai.awareliquid.hypercode
     default_scheme=opencode
     default_squirrel=1
     default_legacy_trampoline=0
     ;;
   dev)
-    default_name="OpenCode Dev"
-    default_exe="OpenCode Dev"
-    default_id=ai.opencode.desktop.dev
+    default_name="HyperCode Dev"
+    default_exe="HyperCode Dev"
+    default_id=ai.awareliquid.hypercode.dev
     default_scheme=opencode
     default_squirrel=1
     default_legacy_trampoline=1
     ;;
   beta)
-    default_name="OpenCode (Rune) Beta"
+    default_name="HyperCode Beta"
     default_exe=opencode-desktop
-    default_id=anomaly.opencode-rune.beta
+    default_id=ai.awareliquid.hypercode.beta
     default_scheme=opencode-rune-beta
     default_squirrel=0
     default_legacy_trampoline=0
     ;;
   *)
-    default_name="OpenCode Dev"
+    default_name="HyperCode Dev"
     default_exe=opencode-desktop
-    default_id=ai.opencode.desktop.local
+    default_id=ai.awareliquid.hypercode.local
     default_scheme=opencode-local
     default_squirrel=0
     default_legacy_trampoline=0
