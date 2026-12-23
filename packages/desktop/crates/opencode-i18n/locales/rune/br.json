@@ -515,7 +515,7 @@
   "rune.sendFailed.reason.couldNotSave": "Não foi possível salvar a mensagem",
   "rune.sendFailed.reason.noAnswerInTime": "o servidor não respondeu a tempo",
   "rune.sendFailed.reason.noReceipt": "sem confirmação de entrega",
-  "rune.sendFailed.reason.notHyperCode": "a resposta não veio do HyperCode",
+  "rune.sendFailed.reason.notOpenCode": "a resposta não veio do HyperCode",
   "rune.sendFailed.reason.permissionDenied": "permissão negada",
   "rune.sendFailed.reason.readyToEdit": "Pronto para editar",
   "rune.sendFailed.reason.rejected": "o HyperCode rejeitou esta mensagem",

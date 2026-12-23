@@ -484,7 +484,7 @@
   "rune.sendFailed.reason.couldNotSave": "Ur nezmir ara ad nsekles izen",
   "rune.sendFailed.reason.noAnswerInTime": "ur d-yerri ara uqeddac deg wakud",
   "rune.sendFailed.reason.noReceipt": "ulac asentem n urmas",
-  "rune.sendFailed.reason.notHyperCode": "tiririt ur d-tekki ara seg HyperCode",
+  "rune.sendFailed.reason.notOpenCode": "tiririt ur d-tekki ara seg HyperCode",
   "rune.sendFailed.reason.permissionDenied": "tettwagdel tsiregt",
   "rune.sendFailed.reason.readyToEdit": "Tzemreḍ ad t-teẓrgeḍ",
   "rune.sendFailed.reason.rejected": "Yugi HyperCode izen-a",

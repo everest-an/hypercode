@@ -493,7 +493,7 @@
   "rune.sendFailed.reason.couldNotSave": "Couldn't save message",
   "rune.sendFailed.reason.noAnswerInTime": "server didn't answer in time",
   "rune.sendFailed.reason.noReceipt": "no delivery receipt",
-  "rune.sendFailed.reason.notHyperCode": "the answer didn't come from HyperCode",
+  "rune.sendFailed.reason.notOpenCode": "the answer didn't come from HyperCode",
   "rune.sendFailed.reason.permissionDenied": "permission denied",
   "rune.sendFailed.reason.readyToEdit": "Ready to edit",
   "rune.sendFailed.reason.rejected": "HyperCode rejected this message",
