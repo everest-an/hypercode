@@ -4,7 +4,7 @@ import { extname, join } from "node:path";
 import type { Artifact } from "../../../packages/domain/src/index.ts";
 import { fillPdf, inspectPdf } from "../../../packages/integrations/src/pdf.ts";
 import type { Auth } from "./auth.ts";
-import type { Config } from "./config.ts";
+import { storageLimitFor, type Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 
@@ -99,6 +99,7 @@ export class Files {
   ): Promise<Artifact> {
     if (bytes.length > MAX_FILE_BYTES)
       throw new AppError("Files must be 10 MB or smaller", 413);
+    await this.assertStorage(owner, bytes.length);
     const safeName = safeFileName(name, pdfOnly ? "document.pdf" : "file");
     const pdf = pdfOnly || isPdf(safeName, mimeType, bytes);
     if (pdfOnly && !pdf) throw new AppError("Choose a PDF file", 422);
@@ -155,6 +156,36 @@ export class Files {
   }
   async list(owner: string) {
     return (await this.db.list<Artifact>(owner, "files")).map((file) => this.signed(owner, file));
+  }
+  async records(owner: string) {
+    return this.db.list<Artifact>(owner, "files");
+  }
+  async storage(owner: string) {
+    let quota = await this.db.getQuota(owner);
+    // Dedicated single-tenant deployments can record the plan on the quota
+    // owner while the access key writes files under its own hashed owner.
+    if (quota.plan !== "paid") {
+      const fallback = (process.env.LLM_DEFAULT_OWNER || "tenant").trim();
+      if (fallback && fallback !== owner) {
+        const tenantQuota = await this.db.getQuota(fallback);
+        if (tenantQuota.plan === "paid") quota = tenantQuota;
+      }
+    }
+    const usedBytes = await this.db.storageBytes(owner);
+    const limitBytes = storageLimitFor(quota.plan, this.config);
+    return { usedBytes, limitBytes, exceeded: usedBytes >= limitBytes };
+  }
+  async assertStorage(owner: string, additionalBytes: number) {
+    if (!Number.isFinite(additionalBytes) || additionalBytes < 0)
+      throw new AppError("Invalid file size", 422);
+    const status = await this.storage(owner);
+    if (status.usedBytes + additionalBytes > status.limitBytes) {
+      const limit = Math.ceil(status.limitBytes / (1024 * 1024));
+      throw new AppError(
+        `Storage limit reached (${limit} MB on your plan). Delete files or upgrade your plan.`,
+        413,
+      );
+    }
   }
   /** Remove every stored file belonging to an owner before the account row is deleted. */
   async removeOwner(owner: string) {

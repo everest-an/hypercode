@@ -75,6 +75,14 @@ export class Store {
     );
     return result.rows.map((row) => row.data as { owner: string; value: T });
   }
+  /** Bytes occupied by an owner's Files/Documents artifacts. */
+  async storageBytes(owner: string): Promise<number> {
+    const result = await this.db.query(
+      "SELECT coalesce(sum((data->>'size')::bigint),0)::bigint AS data FROM records WHERE owner=$1 AND kind='files'",
+      [owner],
+    );
+    return Number(result.rows[0]?.data ?? 0);
+  }
   /**
    * Everything a person can reasonably receive as their own data. Session IDs,
    * OAuth verifiers, provider credentials and inbox cursors are deliberately

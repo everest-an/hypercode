@@ -76,7 +76,19 @@ export interface Config {
   computerEnabled?: boolean;
   computerImage?: string;
   computerDeploymentId?: string;
+  /** Per-owner Files/Documents storage limits. Defaults: 1 GiB free, 10 GiB paid. */
+  freeStorageBytes?: number;
+  paidStorageBytes?: number;
   allowedOrigins: string[];
+}
+
+export const DEFAULT_FREE_STORAGE_BYTES = 1024 ** 3;
+export const DEFAULT_PAID_STORAGE_BYTES = 10 * 1024 ** 3;
+
+export function storageLimitFor(plan: string, config: Pick<Config, "freeStorageBytes" | "paidStorageBytes">) {
+  return plan === "paid"
+    ? (config.paidStorageBytes ?? DEFAULT_PAID_STORAGE_BYTES)
+    : (config.freeStorageBytes ?? DEFAULT_FREE_STORAGE_BYTES);
 }
 
 export const intelligenceKeyRequiredMessage =
@@ -125,6 +137,12 @@ export function readConfig(): Config {
     throw new Error("Live workspaces cannot use the sample agent");
   const port = Number(process.env.PORT ?? 8787);
   const publicUrl = process.env.PUBLIC_API_URL ?? `http://localhost:${port}`;
+  const storageBytes = (name: string, fallback: number) => {
+    const raw = process.env[name];
+    if (!raw) return fallback;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? Math.trunc(value) : fallback;
+  };
   const config: Config = {
     mode,
     port,
@@ -178,6 +196,8 @@ export function readConfig(): Config {
     computerEnabled: process.env.COMPUTER_ENABLED === "true",
     computerImage: process.env.COMPUTER_IMAGE ?? "hypercode-computer:local",
     computerDeploymentId: process.env.COMPUTER_DEPLOYMENT_ID,
+    freeStorageBytes: storageBytes("FREE_STORAGE_BYTES", DEFAULT_FREE_STORAGE_BYTES),
+    paidStorageBytes: storageBytes("PAID_STORAGE_BYTES", DEFAULT_PAID_STORAGE_BYTES),
     allowedOrigins: (
       process.env.ALLOWED_ORIGINS ?? "http://localhost:8081,http://127.0.0.1:8081"
     ).split(","),

@@ -10,7 +10,9 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import { emailDraftSchema, proposalSchema } from "../../../packages/domain/src/index.ts";
+import { emailDraftSchema, proposalSchema, type Artifact } from "../../../packages/domain/src/index.ts";
+import { createBundleStream, gunzipBody, parseBundle } from "./bundle.ts";
+import { storageLimitFor } from "./config.ts";
 import { ActionService } from "./actions.ts";
 import { agentConfigured, makeRuntime } from "./agent.ts";
 import { createAuth } from "./auth.ts";
@@ -206,13 +208,15 @@ export async function createApp(
       credentials: true,
     }),
   );
-  app.use(
-    "*",
-    bodyLimit({
-      maxSize: 12 * 1024 * 1024,
-      onError: (c) => c.json({ error: "Request is too large; PDFs must be 10 MB or smaller" }, 413),
-    }),
-  );
+  const defaultBodyLimit = bodyLimit({
+    maxSize: 12 * 1024 * 1024,
+    onError: (c) => c.json({ error: "Request is too large; PDFs must be 10 MB or smaller" }, 413),
+  });
+  app.use("*", async (c, next) => {
+    // The import route streams its own gzip tar and enforces per-file and account quotas while reading.
+    if (c.req.path === "/api/account/import/bundle") return next();
+    return defaultBodyLimit(c, next);
+  });
   app.onError((error, c) => {
     if (error instanceof z.ZodError)
       return c.json({ error: error.issues.map((i) => i.message).join("; ") }, 422);
@@ -350,6 +354,11 @@ export async function createApp(
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
     const status = await db.quotaStatus(owner, periodStart);
+    const storageOwner = config.sharedAccounts
+      ? owner
+      : await auth.owner(c.req.header("authorization")).then((sessionOwner) => sessionOwner).catch(() => owner);
+    const storageUsed = await db.storageBytes(storageOwner);
+    const storageLimit = storageLimitFor(status.plan, config);
     return c.json({
       owner,
       plan: status.plan,
@@ -360,6 +369,11 @@ export async function createApp(
       remaining: {
         requests: Math.max(0, status.limitRequests - status.usedRequests),
         tokens: Math.max(0, status.limitTokens - status.usedTokens),
+      },
+      storage: {
+        usedBytes: storageUsed,
+        limitBytes: storageLimit,
+        exceeded: storageUsed >= storageLimit,
       },
       exceeded: status.exceeded,
       upgradeUrl: process.env.UPGRADE_URL || "",
@@ -380,6 +394,80 @@ export async function createApp(
       `attachment; filename="hypercode-export-${Date.now()}.json"`,
     );
     return c.json(data);
+  });
+
+  app.get("/api/account/export/bundle", async (c) => {
+    const owner = await auth.owner(c.req.header("authorization"));
+    const manifest = await db.exportOwner(owner);
+    const artifacts = await db.list<Artifact>(owner, "files");
+    c.header("Content-Type", "application/gzip");
+    c.header(
+      "Content-Disposition",
+      `attachment; filename="hypercode-files-${Date.now()}.tar.gz"`,
+    );
+    const stream = createBundleStream({
+      manifest,
+      files: artifacts.map((artifact) => ({
+        id: artifact.id,
+        read: () => files.bytes(owner, artifact.id),
+      })),
+    });
+    return c.body(stream as never);
+  });
+
+  app.post("/api/account/import/bundle", async (c) => {
+    const owner = await auth.owner(c.req.header("authorization"));
+    const raw = c.req.raw.body;
+    if (!raw) throw new AppError("Choose a HyperCode export bundle", 400);
+    let manifestSeen = false;
+    let manifestFiles: Map<string, Record<string, unknown>> | null = null;
+    let imported = 0;
+    let importedBytes = 0;
+    try {
+      for await (const entry of parseBundle(gunzipBody(raw as ReadableStream<Uint8Array>))) {
+        if (entry.name === "export.json") {
+          const manifest = JSON.parse(new TextDecoder().decode(entry.bytes)) as {
+            format?: string;
+            records?: { files?: Array<Record<string, unknown>> };
+          };
+          if (manifest.format !== "hypercode-export/v1") {
+            throw new AppError("Unsupported export bundle", 422);
+          }
+          manifestFiles = new Map(
+            (manifest.records?.files ?? [])
+              .filter((file) => typeof file.id === "string")
+              .map((file) => [String(file.id), file]),
+          );
+          const declared = [...manifestFiles.values()].reduce(
+            (sum, file) => sum + Math.max(0, Number(file.size ?? 0)),
+            0,
+          );
+          await files.assertStorage(owner, declared);
+          manifestSeen = true;
+          continue;
+        }
+        if (!manifestSeen || !manifestFiles) {
+          throw new AppError("Bundle manifest must come before files", 422);
+        }
+        const id = entry.name.slice("files/".length);
+        const meta = manifestFiles.get(id);
+        if (!meta) throw new AppError("Bundle file is missing from the manifest", 422);
+        await files.importUpload(
+          owner,
+          typeof meta.name === "string" && meta.name ? meta.name : "file",
+          typeof meta.mimeType === "string" ? meta.mimeType : "application/octet-stream",
+          entry.bytes,
+          "Imported bundle",
+        );
+        imported += 1;
+        importedBytes += entry.bytes.length;
+      }
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      throw new AppError("Invalid HyperCode export bundle", 422);
+    }
+    if (!manifestSeen) throw new AppError("Bundle is missing export.json", 422);
+    return c.json({ format: "hypercode-export/v1", files: imported, bytes: importedBytes });
   });
 
   // ---- 计费回调（trust3 -> HyperCode）：只接受带密钥的服务端调用 ----

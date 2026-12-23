@@ -1254,6 +1254,16 @@ export function ActivityScreen() {
     </View>
   );
 }
+function formatStorageBytes(value: number) {
+  if (value >= 1024 ** 3) {
+    const amount = value / 1024 ** 3;
+    return `${Number.isInteger(amount) ? amount : amount.toFixed(1)} GB`;
+  }
+  if (value >= 1024 ** 2) return `${Math.round(value / 1024 ** 2)} MB`;
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`;
+  return `${value} B`;
+}
+
 /** 账户与用量：数据来自 /api/account（与计量同源，不另记一套账） */
 function AccountCard() {
   const { api } = useWorkspace();
@@ -1262,6 +1272,7 @@ function AccountCard() {
     used: { requests: number; tokens: number };
     limits: { requests: number; tokens: number };
     remaining: { requests: number; tokens: number };
+    storage?: { usedBytes: number; limitBytes: number; exceeded: boolean };
     periodEnd: string;
     exceeded: boolean;
     upgradeUrl: string;
@@ -1380,6 +1391,13 @@ function AccountCard() {
               {Math.round(account.used.tokens / 1000)}k / {Math.round(account.limits.tokens / 1000)}k tokens
               {" · "}resets {new Date(account.periodEnd).toLocaleDateString()}
             </Text>
+            {account.storage ? (
+              <Text style={s.muted}>
+                Files storage: {formatStorageBytes(account.storage.usedBytes)} /{" "}
+                {formatStorageBytes(account.storage.limitBytes)}
+                {account.storage.exceeded ? " · limit reached" : ""}
+              </Text>
+            ) : null}
             {Platform.OS === "ios" ? (
               account.plan === "paid" ? (
                 <Pressable
@@ -1559,12 +1577,14 @@ function AccountCard() {
 }
 
 function DeleteAccountCard() {
-  const { api, email, provisionUrl, serverUrl, disconnect } = useWorkspace();
+  const { api, email, provisionUrl, serverUrl, disconnect, refresh } = useWorkspace();
   const [open, setOpen] = useState(false);
   const [accountEmail, setAccountEmail] = useState(email ?? "");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleNotice, setBundleNotice] = useState("");
   const [error, setError] = useState("");
 
   // Older saved sessions predate `provisionUrl`; a shared workspace URL still
@@ -1643,6 +1663,101 @@ function DeleteAccountCard() {
     }
   };
 
+  const exportBundle = async () => {
+    setBundleBusy(true);
+    setError("");
+    setBundleNotice("");
+    try {
+      const filename = `hypercode-files-${Date.now()}.tar.gz`;
+      if (Platform.OS === "web") {
+        const response = await fetch(api.url("/api/account/export/bundle"), {
+          headers: { Authorization: `Bearer ${api.token}` },
+        });
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as { error?: string };
+          throw new Error(payload.error || `Export failed (${response.status})`);
+        }
+        const href = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a");
+        link.href = href;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(href);
+        return;
+      }
+      const target = `${FileSystem.cacheDirectory}${filename}`;
+      const result = await FileSystem.downloadAsync(api.url("/api/account/export/bundle"), target, {
+        headers: { Authorization: `Bearer ${api.token}` },
+      });
+      if (result.status < 200 || result.status >= 300) throw new Error("Export failed");
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(target, {
+          mimeType: "application/gzip",
+          dialogTitle: "Export HyperCode files",
+        });
+      } else {
+        setBundleNotice(`Export saved to ${target}`);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBundleBusy(false);
+    }
+  };
+
+  const importBundle = async () => {
+    setBundleBusy(true);
+    setError("");
+    setBundleNotice("");
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["application/gzip", "application/x-gzip", "application/octet-stream", "*/*"],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled) return;
+      const asset = picked.assets[0];
+      let payload: { files?: number; error?: string } = {};
+      if (Platform.OS === "web") {
+        const bundle = asset.file ?? (await (await fetch(asset.uri)).blob());
+        const response = await fetch(api.url("/api/account/import/bundle"), {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${api.token}`,
+            "Content-Type": "application/gzip",
+          },
+          body: bundle,
+        });
+        payload = (await response.json().catch(() => ({}))) as { files?: number; error?: string };
+        if (!response.ok) {
+          throw new Error(payload.error || `Import failed (${response.status})`);
+        }
+      } else {
+        const result = await FileSystem.uploadAsync(
+          api.url("/api/account/import/bundle"),
+          asset.uri,
+          {
+            httpMethod: "POST",
+            uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+            headers: {
+              Authorization: `Bearer ${api.token}`,
+              "Content-Type": "application/gzip",
+            },
+          },
+        );
+        payload = JSON.parse(result.body || "{}") as { files?: number; error?: string };
+        if (result.status < 200 || result.status >= 300) {
+          throw new Error(payload.error || "Import failed");
+        }
+      }
+      setBundleNotice(`Imported ${payload.files ?? 0} file(s).`);
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBundleBusy(false);
+    }
+  };
+
   return (
     <View style={{ gap: 8 }}>
       <Text style={[s.small, { marginLeft: 12 }]}>Account</Text>
@@ -1677,6 +1792,30 @@ function DeleteAccountCard() {
           </Text>
           <ChevronRight size={18} color="#A4A7AA" />
         </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Export files bundle"
+          disabled={bundleBusy}
+          onPress={() => void exportBundle()}
+          style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+        >
+          <Text style={[s.text, { flex: 1 }]}>
+            {bundleBusy ? "Working..." : "Export files bundle (.tar.gz)"}
+          </Text>
+          <ChevronRight size={18} color="#A4A7AA" />
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Import files bundle"
+          disabled={bundleBusy}
+          onPress={() => void importBundle()}
+          style={[s.row, { minHeight: 54, borderTopWidth: 1, borderTopColor: colors.line }]}
+        >
+          <Text style={[s.text, { flex: 1 }]}>
+            {bundleBusy ? "Working..." : "Import files bundle (.tar.gz)"}
+          </Text>
+          <ChevronRight size={18} color="#A4A7AA" />
+        </Pressable>
         {origin && (
           <Pressable
             accessibilityRole="button"
@@ -1694,6 +1833,11 @@ function DeleteAccountCard() {
       </View>
       {error ? (
         <Text style={[s.small, { color: colors.danger, marginHorizontal: 12 }]}>{error}</Text>
+      ) : null}
+      {bundleNotice ? (
+        <Text style={[s.small, { color: colors.blueDark, marginHorizontal: 12 }]}>
+          {bundleNotice}
+        </Text>
       ) : null}
       {open && (
         <Sheet
