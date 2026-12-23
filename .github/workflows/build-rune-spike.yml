@@ -1,0 +1,47 @@
+name: build-rune-spike
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: packages/desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - name: Build Rune desktop (dev-fast spike)
+        shell: bash
+        run: cargo build --locked --profile dev-fast -p opencode-desktop --no-default-features --features knobs
+
+      - name: Smoke version
+        shell: bash
+        run: ./target/dev-fast/opencode-desktop.exe --version
+
+      - name: Collect build info
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cp target/dev-fast/opencode-desktop.exe "$RUNNER_TEMP/out/"
+          ./target/dev-fast/opencode-desktop.exe --version > "$RUNNER_TEMP/out/version.txt" 2>&1 || true
+          git -C "$GITHUB_WORKSPACE" log -1 --format='%H %s' > "$RUNNER_TEMP/out/commit.txt"
+          ls -lh "$RUNNER_TEMP/out"
+
+      - name: Upload spike artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rune-2.6.7-windows-dev-fast
+          path: ${{ runner.temp }}/out/*
+          if-no-files-found: error
