@@ -149,6 +149,10 @@ The API needs access to the Docker CLI and engine. Commands run in a nonroot con
 
 By default, embedded PGlite, documents and the signing key live in `.hypercode/`; browser profiles live in `.hypercode/browser-profiles/`. Keep that directory private and back it up. The API hosts the task worker. The host must remain running for background work.
 
+Files and Documents have a per-owner storage quota (default 1 GiB on the free plan and 10 GiB on paid; override with `FREE_STORAGE_BYTES` / `PAID_STORAGE_BYTES`). `GET /api/account` reports `storage.usedBytes`, `storage.limitBytes` and `storage.exceeded`; every upload, PDF fill, mail/browser import and computer PDF export checks the quota before writing.
+
+`GET /api/account/export` returns the metadata JSON only. `GET /api/account/export/bundle` streams a `.tar.gz` containing `export.json` plus every file at `files/<id>`; `POST /api/account/import/bundle` takes that gzip tar body (same bearer token) and restores the files through the normal upload limits and quota. The import route is the only API route that bypasses the 12 MB HTTP body cap, so the proxy in front of a cloud deployment must also allow large bundle uploads (or move large imports to a streaming/chunked upload service).
+
 For a separate task worker, configure the same `DATABASE_URL`, secrets and shared `DATA_DIR` for both processes, then set `TASK_WORKER_ENABLED=false` on the API and run `pnpm dev:worker`. PGlite cannot be opened by separate processes. Production commands are `pnpm build:server`, `pnpm start` and `pnpm start:worker`. Run one API instance; task workers coordinate through SQL leases.
 
 No hidden retry occurs after an uncertain external write. Review its provider outcome before creating a replacement. Pausing/cancelling prevents subsequent task steps; an already approved in-flight provider request may finish.
