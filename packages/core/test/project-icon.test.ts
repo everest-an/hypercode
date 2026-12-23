@@ -207,6 +207,29 @@ const tinyPng = Buffer.from(
   "base64",
 )
 
+it.live("skips a git symlink placeholder masquerading as a png icon", () =>
+  Effect.gen(function* () {
+    const tmp = yield* tmpdirScoped()
+    const root = path.join(tmp.path, "project")
+    const filesystem = yield* FSUtil.Service
+    const db = (yield* Database.Service).db
+    const id = Project.ID.make("icon-symlink-placeholder")
+    yield* Effect.promise(() =>
+      Bun.write(
+        path.join(root, "packages/app/public/apple-touch-icon.png"),
+        "../../ui/src/assets/favicon/apple-touch-icon.png\n",
+      ),
+    )
+    yield* Effect.promise(() => Bun.write(path.join(root, "packages/ui/src/assets/favicon/apple-touch-icon.png"), tinyPng))
+    yield* db
+      .insert(ProjectTable)
+      .values({ id, worktree: AbsolutePath.make(root), sandboxes: [] })
+      .run()
+    const row = yield* ProjectIcon.refresh(filesystem, db, id)
+    expect(row?.icon_url ?? null).toBeNull()
+  }),
+)
+
 function makePng(width: number, height: number, transparent = false) {
   const pixels = new Uint8Array(width * height * 4)
   for (let y = 0; y < height; y++) {

@@ -817,6 +817,7 @@ const fitImageBytes = Effect.fnUntraced(function* (
   maxUrlBytes: number,
   state: ScanState,
 ) {
+  if (!validImageBytes(ext, bytes)) return undefined
   const direct = dataURL(mime, bytes)
   if (direct.length <= maxUrlBytes) return direct
   if (!RASTERS.has(ext)) return undefined
@@ -894,6 +895,17 @@ function pngDimensions(bytes: Buffer): Dimensions | undefined {
   const width = bytes.readUInt32BE(16)
   const height = bytes.readUInt32BE(20)
   return width > 0 && height > 0 ? { width, height } : undefined
+}
+
+function validImageBytes(ext: string, bytes: Buffer) {
+  if (ext === ".png") return bytes.length >= 8 && bytes.subarray(0, 8).equals(PNG_SIGNATURE)
+  if (ext === ".jpg" || ext === ".jpeg") return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+  if (ext === ".webp") {
+    return bytes.length >= 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP"
+  }
+  if (ext === ".ico") return bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 0 && bytes[2] === 1 && bytes[3] === 0
+  if (ext === ".svg") return /<svg[\s>]/i.test(bytes.toString("utf8"))
+  return true
 }
 
 function mimeFor(file: string) {
