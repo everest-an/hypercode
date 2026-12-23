@@ -16,17 +16,17 @@ describe("serviceFile", () => {
     process.env.XDG_STATE_HOME = "/state"
     delete process.env.OPENCODE_DESKTOP_SERVER_CHANNEL
 
-    expect(serviceFile("prod")).toBe(path.join("/state", "opencode", "service-prod.json"))
-    expect(serviceFile("local")).toBe(path.join("/state", "opencode", "service-local.json"))
-    expect(serviceFile("dev")).toBe(path.join("/state", "opencode", "service.json"))
-    expect(serviceFile("beta")).toBe(path.join("/state", "opencode", "service.json"))
+    expect(serviceFile("prod")).toBe(path.join("/state", "hypercode", "service-prod.json"))
+    expect(serviceFile("local")).toBe(path.join("/state", "hypercode", "service-local.json"))
+    expect(serviceFile("dev")).toBe(path.join("/state", "hypercode", "service.json"))
+    expect(serviceFile("beta")).toBe(path.join("/state", "hypercode", "service.json"))
   })
 
   test("local server channel overrides the desktop channel", () => {
     process.env.XDG_STATE_HOME = "/state"
     process.env.OPENCODE_DESKTOP_SERVER_CHANNEL = "local"
 
-    expect(serviceFile("prod")).toBe(path.join("/state", "opencode", "service-local.json"))
+    expect(serviceFile("prod")).toBe(path.join("/state", "hypercode", "service-local.json"))
   })
 
   test("reused development servers use the configured registration file", () => {

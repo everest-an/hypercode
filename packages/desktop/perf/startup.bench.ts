@@ -141,7 +141,7 @@ export default bench({
   // that holds its registration.
   async teardown() {
     if (!devHome) return
-    await Service.stop({ file: join(devHome, "desktop", "opencode", "service-local.json") })
+    await Service.stop({ file: join(devHome, "desktop", "hypercode", "service-local.json") })
     devHome = undefined
   },
 })
@@ -172,7 +172,7 @@ function skipOnboarding(ctx: LaunchContext<unknown>) {
 const services = new Map<string, number>()
 
 async function warmService(ctx: LaunchContext<unknown>) {
-  const registration = join(ctx.home!, ".local", "state", "opencode", "service.json")
+  const registration = join(ctx.home!, ".local", "state", "hypercode", "service.json")
 
   if (await answers(registration)) return
 

@@ -14,5 +14,5 @@ export function serviceFile(channel: string, reuse = false) {
       : channel === "prod" || channel === "local"
         ? `service-${channel}.json`
         : "service.json"
-  return path.join(stateHome, "opencode", name)
+  return path.join(stateHome, "hypercode", name)
 }

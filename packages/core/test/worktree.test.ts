@@ -972,7 +972,7 @@ describe.concurrent("Worktree", () => {
         yield* config.setEntries([
           new Document({
             type: "document",
-            path: abs(path.join(home, ".config/opencode/opencode.json")),
+            path: abs(path.join(home, ".config/hypercode/opencode.json")),
             info: new Info({ worktree: { directory } }),
           }),
         ])

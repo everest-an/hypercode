@@ -6,14 +6,14 @@ import { connectGateway } from "./gateway-connect"
 
 function configDir() {
   return process.env.XDG_CONFIG_HOME
-    ? path.join(process.env.XDG_CONFIG_HOME, "opencode")
-    : path.join(os.homedir(), ".config", "opencode")
+    ? path.join(process.env.XDG_CONFIG_HOME, "hypercode")
+    : path.join(os.homedir(), ".config", "hypercode")
 }
 
 function dataDir() {
   return process.env.XDG_DATA_HOME
-    ? path.join(process.env.XDG_DATA_HOME, "opencode")
-    : path.join(os.homedir(), ".local", "share", "opencode")
+    ? path.join(process.env.XDG_DATA_HOME, "hypercode")
+    : path.join(os.homedir(), ".local", "share", "hypercode")
 }
 
 let registered = false

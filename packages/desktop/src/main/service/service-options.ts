@@ -48,5 +48,5 @@ export const env = Effect.fn("ServiceOptions.env")(function* (registration: stri
 })
 
 export function configDirectory(env: NodeJS.ProcessEnv = process.env, home = os.homedir()) {
-  return env.OPENCODE_CONFIG_DIR ?? path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "opencode")
+  return env.OPENCODE_CONFIG_DIR ?? path.join(env.XDG_CONFIG_HOME || path.join(home, ".config"), "hypercode")
 }

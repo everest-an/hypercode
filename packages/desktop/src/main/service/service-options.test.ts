@@ -62,9 +62,9 @@ describe("service options", () => {
     expect(ServiceOptions.configDirectory({ OPENCODE_CONFIG_DIR: "/custom", XDG_CONFIG_HOME: "/xdg" }, "/home/u")).toBe(
       "/custom",
     )
-    expect(ServiceOptions.configDirectory({ XDG_CONFIG_HOME: "/xdg" }, "/home/u")).toBe(path.join("/xdg", "opencode"))
+    expect(ServiceOptions.configDirectory({ XDG_CONFIG_HOME: "/xdg" }, "/home/u")).toBe(path.join("/xdg", "hypercode"))
     expect(ServiceOptions.configDirectory({ XDG_CONFIG_HOME: "" }, "/home/u")).toBe(
-      path.join("/home/u", ".config", "opencode"),
+      path.join("/home/u", ".config", "hypercode"),
     )
   })
 
