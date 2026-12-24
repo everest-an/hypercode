@@ -15,6 +15,11 @@ export type HypercodeGatewayResult =
   | { status: "expired" }
   | { status: "cancelled"; reason: string }
 
+export type HypercodePairingCode = {
+  userCode: string
+  expiresIn: number
+}
+
 export type HypercodeGatewayBalance = {
   status: "funded" | "unfunded" | "unconfigured" | "unreachable" | "invalid"
   balance?: number
@@ -48,7 +53,9 @@ export type HypercodeDesktopBridge = {
   }
   gateway?: {
     connect(): Promise<HypercodeGatewayResult>
+    cancel?(): Promise<{ cancelled: boolean }>
     balance?(options?: { detail?: boolean }): Promise<HypercodeGatewayBalance>
+    onCode?(listener: (code: HypercodePairingCode) => void): () => void
   }
   openExternal?: (url: string) => Promise<void>
 }

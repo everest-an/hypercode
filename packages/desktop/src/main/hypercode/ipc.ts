@@ -20,6 +20,21 @@ function dataDir() {
     : path.join(os.homedir(), ".local", "share", "hypercode")
 }
 
+function waitOrAbort(ms: number, signal: AbortSignal) {
+  if (signal.aborted) return Promise.resolve()
+
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      signal.removeEventListener("abort", done)
+      resolve()
+    }
+
+    const timer = setTimeout(done, ms)
+    signal.addEventListener("abort", done, { once: true })
+  })
+}
+
 async function readPairedGatewayKey() {
   const raw = await readFile(path.join(dataDir(), "auth.json"), "utf8").catch(() => undefined)
 
@@ -37,6 +52,8 @@ async function readPairedGatewayKey() {
 
 let registered = false
 
+let activeGatewayConnect: AbortController | undefined
+
 export function registerHypercodeIpc() {
   if (registered) return
   registered = true
@@ -45,19 +62,44 @@ export function registerHypercodeIpc() {
   ipcMain.handle("hypercode-license-activate", (_event, key: unknown) => activateLicenseKey(String(key ?? "")))
   ipcMain.handle("hypercode-license-clear", () => clearLicenseKey())
 
-  ipcMain.handle("hypercode-gateway-connect", async () => {
+  ipcMain.handle("hypercode-gateway-connect", async (event) => {
+    activeGatewayConnect?.abort()
+    const controller = new AbortController()
+    activeGatewayConnect = controller
+    const abort = () => controller.abort()
+    event.sender.once("destroyed", abort)
+
     try {
+      const gatewayFetch = ((
+        url: string,
+        init?: { method?: string; headers?: Record<string, string>; body?: string },
+      ) => {
+        if (controller.signal.aborted) return Promise.reject(new Error("pairing cancelled"))
+
+        return fetch(url, { ...init, signal: controller.signal })
+      }) as any
+
       const result = await connectGateway({
-        fetchImpl: ((url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) =>
-          fetch(url, init) as any) as any,
+        fetchImpl: gatewayFetch,
         configDir: configDir(),
         dataDir: dataDir(),
         openExternal: (url: string) => shell.openExternal(url),
+        onCode: (code) => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send("hypercode-gateway-code", {
+              userCode: code.userCode,
+              expiresIn: code.expiresIn,
+            })
+          }
+        },
+        sleep: (ms) => waitOrAbort(ms, controller.signal),
         log: {
           log: (message: string, extra?: unknown) => console.log("[hypercode]", message, extra ?? ""),
           warn: (message: string, extra?: unknown) => console.warn("[hypercode]", message, extra ?? ""),
         },
       })
+
+      if (controller.signal.aborted) return { status: "cancelled", reason: "cancelled" }
 
       if (result.status !== "connected") return result
       const apiKey = await readPairedGatewayKey()
@@ -66,10 +108,21 @@ export function registerHypercodeIpc() {
 
       return { status: "connected", apiKey }
     } catch (error) {
+      if (controller.signal.aborted) return { status: "cancelled", reason: "cancelled" }
       console.warn("[hypercode] gateway connect failed", error)
 
       return { status: "cancelled", reason: "request-failed" }
+    } finally {
+      event.sender.removeListener("destroyed", abort)
+
+      if (activeGatewayConnect === controller) activeGatewayConnect = undefined
     }
+  })
+
+  ipcMain.handle("hypercode-gateway-cancel", () => {
+    activeGatewayConnect?.abort()
+
+    return { cancelled: true }
   })
 
   ipcMain.handle("hypercode-gateway-balance", (_event, options: unknown) => {

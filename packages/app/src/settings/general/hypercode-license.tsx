@@ -91,6 +91,12 @@ export const HypercodeLicenseSettings: Component = () => {
   })
 
   const gatewayDetail = createMemo(() => {
+    const code = account.pairingCode()
+
+    if (code && account.action() === "connecting") {
+      return language.t("settings.hypercode.gateway.pairingCode", { code })
+    }
+
     const statusText = gatewayBalanceText(account.balance(), language)
 
     return account.message() ?? statusText ?? language.t("settings.hypercode.gateway.description")
@@ -175,6 +181,16 @@ export const HypercodeLicenseSettings: Component = () => {
           <Show when={!!api?.gateway}>
             <SettingsRow title={language.t("settings.hypercode.gateway.title")} description={gatewayDetail()}>
               <div class="flex flex-wrap items-center justify-end gap-2">
+                <Show when={account.action() === "connecting" || account.action() === "waiting"}>
+                  <Button
+                    size="small"
+                    variant="ghost-muted"
+                    data-action="settings-gateway-cancel"
+                    onClick={() => void account.cancel()}
+                  >
+                    {language.t("settings.hypercode.gateway.cancel")}
+                  </Button>
+                </Show>
                 <Button
                   size="small"
                   variant={gatewayNeedsAttention() ? "neutral" : "contrast"}

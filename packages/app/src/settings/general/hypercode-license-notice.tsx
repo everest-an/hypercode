@@ -141,9 +141,35 @@ export const HypercodeLicenseNotice: Component = () => {
     else void account.startTopUp()
   }
 
+  const gatewayBusy = () => account.action() === "connecting" || account.action() === "waiting"
+
+  const waitingBannerText = createMemo(() => {
+    if (account.action() === "waiting") return language.t("license.gateway.topUpBanner")
+
+    const code = account.pairingCode()
+
+    if (account.action() === "connecting" && code) {
+      return language.t("license.gateway.pairingBanner", { code })
+    }
+
+    return undefined
+  })
+
   return (
     <>
-      <Show when={enabled() && notice().kind !== "none" && !dismissed()}>
+      <Show when={!!waitingBannerText()}>
+        <div
+          data-floating-overlay
+          role="status"
+          class="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-border-weak-base bg-surface-raised-base px-4 py-2.5 shadow-lg"
+        >
+          <span class="text-12-regular whitespace-nowrap text-text-strong">{waitingBannerText()}</span>
+          <Button size="small" variant="contrast" onClick={() => void account.cancel()}>
+            {language.t("settings.hypercode.gateway.cancel")}
+          </Button>
+        </div>
+      </Show>
+      <Show when={enabled() && notice().kind !== "none" && !dismissed() && !gatewayBusy()}>
         <div
           data-floating-overlay
           role="status"
@@ -176,7 +202,11 @@ export const HypercodeLicenseNotice: Component = () => {
           </button>
         </div>
       </Show>
-      <Show when={balanceEnabled() && notice().kind === "none" && !!balanceBannerText() && !balanceDismissed()}>
+      <Show
+        when={
+          balanceEnabled() && notice().kind === "none" && !gatewayBusy() && !!balanceBannerText() && !balanceDismissed()
+        }
+      >
         <div
           data-floating-overlay
           role="status"
@@ -248,7 +278,7 @@ const DialogGatewayNotice: Component<{ kind: "unfunded" | "invalid" }> = (props)
             props.kind === "invalid" ? "license.balance.dialog.invalidBody" : "license.balance.dialog.body",
           )}
         </span>
-        <Show when={gatewayBalanceText(account.balance(), language)}>
+        <Show when={props.kind === "unfunded" ? gatewayBalanceText(account.balance(), language) : undefined}>
           {(text) => <span class="text-12-regular text-text-muted">{text()}</span>}
         </Show>
       </DialogBody>

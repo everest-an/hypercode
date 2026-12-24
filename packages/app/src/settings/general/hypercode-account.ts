@@ -24,15 +24,27 @@ const [action, setAction] = createSignal<HypercodeAccountAction>("idle")
 
 const [message, setMessage] = createSignal<string | null>(null)
 
+const [pairingCode, setPairingCode] = createSignal<string | undefined>()
+
 let lastBalanceAt = 0
 
 let topUpTimer: ReturnType<typeof setInterval> | undefined
+
+let actionEpoch = 0
+
+let stopCodeListener: (() => void) | undefined
 
 type Language = ReturnType<typeof useLanguage>
 
 function stopTopUpTimer() {
   if (topUpTimer !== undefined) clearInterval(topUpTimer)
   topUpTimer = undefined
+}
+
+function clearPairingListener() {
+  stopCodeListener?.()
+  stopCodeListener = undefined
+  setPairingCode(undefined)
 }
 
 function balanceAmount(value: HypercodeGatewayBalance | undefined) {
@@ -109,15 +121,23 @@ export function useHypercodeAccount() {
     return refreshBalance(true)
   }
 
-  const connectInternal = async (): Promise<HypercodeGatewayResult | undefined> => {
+  const connectInternal = async (epoch: number): Promise<HypercodeGatewayResult | undefined> => {
     if (!api?.gateway) {
-      setAction("idle")
+      if (epoch === actionEpoch) setAction("idle")
 
       return undefined
     }
 
+    clearPairingListener()
+    stopCodeListener = api.gateway.onCode?.((code) => {
+      if (epoch !== actionEpoch) return
+      setPairingCode(code.userCode)
+    })
+
     try {
       const result = await api.gateway.connect()
+
+      if (epoch !== actionEpoch) return result
 
       if (result.status === "expired") {
         setMessage(language.t("settings.hypercode.gateway.expired"))
@@ -151,6 +171,8 @@ export function useHypercodeAccount() {
       })
       await context.sdk.api.location.reload().catch(() => undefined)
       const next = await refreshBalance(true)
+
+      if (epoch !== actionEpoch) return result
       setAction("idle")
       setMessage(
         gatewayBalanceText(next, language) ??
@@ -159,34 +181,60 @@ export function useHypercodeAccount() {
 
       return result
     } catch (error) {
-      console.warn("[hypercode] gateway connect failed", error)
-      setMessage(language.t("settings.hypercode.gateway.failed"))
-      setAction("idle")
+      if (epoch === actionEpoch) {
+        console.warn("[hypercode] gateway connect failed", error)
+        setMessage(language.t("settings.hypercode.gateway.failed"))
+        setAction("idle")
+      }
 
       return { status: "cancelled", reason: "credential-save-failed" }
+    } finally {
+      if (epoch === actionEpoch) clearPairingListener()
     }
   }
 
   const connect = async () => {
     if (!api?.gateway || action() === "connecting" || action() === "waiting") return undefined
+    const epoch = ++actionEpoch
     setAction("connecting")
     setMessage(null)
+    setPairingCode(undefined)
 
-    return connectInternal()
+    return connectInternal(epoch)
+  }
+
+  const cancel = async () => {
+    const current = action()
+
+    if (current !== "connecting" && current !== "waiting") return
+    ++actionEpoch
+    const pendingConnection = current === "connecting"
+    stopTopUpTimer()
+    clearPairingListener()
+    setAction("idle")
+    setMessage(null)
+
+    if (pendingConnection) await api?.gateway?.cancel?.().catch(() => undefined)
   }
 
   const startTopUp = async () => {
     if (!api?.gateway || action() === "connecting" || action() === "waiting") return
+    const epoch = ++actionEpoch
     setAction("connecting")
     setMessage(null)
+    setPairingCode(undefined)
 
     let current = await refreshBalance(true)
 
-    if (!current || current.status === "unconfigured" || current.status === "invalid") {
-      const connected = await connectInternal()
+    if (epoch !== actionEpoch) return
 
-      if (!connected || connected.status !== "connected") return
+    if (!current || current.status === "unconfigured" || current.status === "invalid") {
+      const connected = await connectInternal(epoch)
+
+      if (epoch !== actionEpoch || !connected || connected.status !== "connected") return
       current = balance() ?? (await refreshBalance(true))
+
+      if (epoch !== actionEpoch) return
     }
 
     if (!current) {
@@ -202,57 +250,76 @@ export function useHypercodeAccount() {
     try {
       await api.openExternal?.(HYPERCODE_PURCHASE_URL)
     } catch {
-      setAction("idle")
-      setMessage(language.t("settings.hypercode.gateway.failed"))
+      if (epoch === actionEpoch) {
+        setAction("idle")
+        setMessage(language.t("settings.hypercode.gateway.failed"))
+      }
 
       return
     }
 
+    if (epoch !== actionEpoch) return
+
     setAction("waiting")
     const deadline = Date.now() + TOP_UP_DEADLINE_MS
     stopTopUpTimer()
+    let checking = false
     topUpTimer = setInterval(async () => {
-      if (action() !== "waiting") return stopTopUpTimer()
-      const next = await refreshBalance(true)
+      if (action() !== "waiting" || epoch !== actionEpoch) return stopTopUpTimer()
 
-      if (!next) return
+      if (checking) return
+      checking = true
 
-      if (next.status === "invalid") {
-        stopTopUpTimer()
-        setAction("idle")
-        setMessage(language.t("settings.hypercode.gateway.invalid"))
+      try {
+        const next = await refreshBalance(true)
 
-        return
-      }
+        if (epoch !== actionEpoch || action() !== "waiting") return stopTopUpTimer()
 
-      const now = balanceAmount(next)
+        if (!next) return
 
-      const credited =
-        next.status === "funded" &&
-        (wasUnfunded
-          ? now === undefined || now > 0
-          : baseline === undefined || now === undefined || now > baseline + 0.000001)
+        if (next.status === "invalid") {
+          stopTopUpTimer()
+          setAction("idle")
+          setMessage(language.t("settings.hypercode.gateway.invalid"))
 
-      if (credited) {
-        stopTopUpTimer()
-        setAction("done")
-        const detailed = await refreshBalance(true)
-        const text = gatewayBalanceText(detailed ?? next, language)
-        setMessage(text ?? language.t("settings.hypercode.gateway.connected"))
-        await reloadServer()
-        showToast({
-          variant: "success",
-          title: language.t("settings.hypercode.topUpDone"),
-          description: text,
-        })
+          return
+        }
 
-        return
-      }
+        const now = balanceAmount(next)
 
-      if (Date.now() > deadline) {
-        stopTopUpTimer()
-        setAction("idle")
-        setMessage(language.t("settings.hypercode.topUpExpired"))
+        const credited =
+          next.status === "funded" &&
+          (wasUnfunded
+            ? now === undefined || now > 0
+            : baseline === undefined || now === undefined || now > baseline + 0.000001)
+
+        if (credited) {
+          stopTopUpTimer()
+          setAction("done")
+          const detailed = await refreshBalance(true)
+
+          if (epoch !== actionEpoch) return
+          const text = gatewayBalanceText(detailed ?? next, language)
+          setMessage(text ?? language.t("settings.hypercode.gateway.connected"))
+          await reloadServer()
+
+          if (epoch !== actionEpoch) return
+          showToast({
+            variant: "success",
+            title: language.t("settings.hypercode.topUpDone"),
+            description: text,
+          })
+
+          return
+        }
+
+        if (Date.now() > deadline) {
+          stopTopUpTimer()
+          setAction("idle")
+          setMessage(language.t("settings.hypercode.topUpExpired"))
+        }
+      } finally {
+        checking = false
       }
     }, TOP_UP_POLL_MS)
   }
@@ -262,7 +329,9 @@ export function useHypercodeAccount() {
     balance,
     action,
     message,
+    pairingCode,
     connect,
+    cancel,
     startTopUp,
     refreshBalance,
     refreshBalanceIfStale,

@@ -178,8 +178,15 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
     return language.t("settings.hypercode.topUp")
   }
 
-  const hypercodeTopUpTip = () =>
-    gatewayBalanceText(hypercode.balance(), language) ?? language.t("settings.hypercode.gateway.description")
+  const hypercodeTopUpTip = () => {
+    const code = hypercode.pairingCode()
+
+    if (code && hypercode.action() === "connecting") {
+      return language.t("settings.hypercode.gateway.pairingCode", { code })
+    }
+
+    return gatewayBalanceText(hypercode.balance(), language) ?? language.t("settings.hypercode.gateway.description")
+  }
 
   const topUpButton = (vertical = false) => (
     <Show when={hypercode.available()}>

@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer, webUtils } from "electron"
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from "electron"
+import type { HypercodePairingCode } from "./types"
 import {
   DragCancelEvent,
   IpcTransportPort,
@@ -36,7 +37,14 @@ contextBridge.exposeInMainWorld("electron", {
   },
   gateway: {
     connect: () => ipcRenderer.invoke("hypercode-gateway-connect"),
+    cancel: () => ipcRenderer.invoke("hypercode-gateway-cancel"),
     balance: (options?: { detail?: boolean }) => ipcRenderer.invoke("hypercode-gateway-balance", options),
+    onCode: (listener: (code: HypercodePairingCode) => void) => {
+      const onCode = (_event: IpcRendererEvent, code: HypercodePairingCode) => listener(code)
+      ipcRenderer.on("hypercode-gateway-code", onCode)
+
+      return () => ipcRenderer.removeListener("hypercode-gateway-code", onCode)
+    },
   },
   openExternal: (url: string) => ipcRenderer.invoke("hypercode-open-external", url),
 })

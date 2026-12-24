@@ -2025,6 +2025,9 @@ export const dict = {
     "Connect your HyperCode account to use its balance without copying an API key, and top up at any time.",
   "settings.hypercode.gateway.connect": "Connect account",
   "settings.hypercode.gateway.reconnect": "Reconnect account",
+  "settings.hypercode.gateway.cancel": "Cancel",
+  "settings.hypercode.gateway.pairingCode":
+    "Sign in and approve in your browser. Pairing code: {{code}} (valid for 10 minutes).",
   "settings.hypercode.gateway.waiting": "Waiting for browser confirmation...",
   "settings.hypercode.gateway.connected": "Connected — this app can now use your account balance.",
   "settings.hypercode.gateway.expired": "The connection request expired. Please try again.",
@@ -2074,6 +2077,8 @@ export const dict = {
   "license.balance.dialog.invalidTitle": "Account connection expired",
   "license.balance.dialog.invalidBody":
     "HyperCode can no longer use the saved account credential. Reconnect your account, or top up if the balance is also low.",
+  "license.gateway.pairingBanner": "Approve HyperCode in your browser. Pairing code: {{code}}",
+  "license.gateway.topUpBanner": "Waiting for your top-up to arrive. It syncs automatically once paid.",
 
   "dialog.provider.deepseek.note": "Use DeepSeek models with your own API key",
   "dialog.provider.deepseek.tagline": "DeepSeek official API · bring your own key",

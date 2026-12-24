@@ -1521,6 +1521,8 @@ export const dict = {
   "settings.hypercode.gateway.description": "连接你的 HyperCode 账号，无需复制 API 密钥即可使用账号余额，并可随时充值。",
   "settings.hypercode.gateway.connect": "连接账号",
   "settings.hypercode.gateway.reconnect": "重新连接账号",
+  "settings.hypercode.gateway.cancel": "取消",
+  "settings.hypercode.gateway.pairingCode": "请在浏览器中登录并授权，配对码：{{code}}（10 分钟内有效）。",
   "settings.hypercode.gateway.waiting": "等待浏览器确认...",
   "settings.hypercode.gateway.connected": "已连接 — 本应用现在可以使用账号余额。",
   "settings.hypercode.gateway.expired": "连接请求已过期，请重试。",
@@ -1553,6 +1555,8 @@ export const dict = {
   "license.balance.dialog.body": "HyperCode 账号余额已用完。点击充值会在浏览器打开 Trust3，付款后自动同步到账，无需重启即可继续使用。",
   "license.balance.dialog.invalidTitle": "账号连接已失效",
   "license.balance.dialog.invalidBody": "HyperCode 已无法使用当前保存的账号凭据。请重新连接账号；如果余额也已用完，可以同时充值。",
+  "license.gateway.pairingBanner": "请在浏览器中授权 HyperCode，配对码：{{code}}",
+  "license.gateway.topUpBanner": "等待充值到账，付款后会自动同步。",
 
   "dialog.provider.deepseek.note": "使用自己的 API 密钥接入 DeepSeek 模型",
   "dialog.provider.deepseek.tagline": "DeepSeek 官方 API · 自带密钥",
