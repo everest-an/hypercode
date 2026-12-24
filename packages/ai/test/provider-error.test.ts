@@ -520,6 +520,27 @@ describe("provider error classification", () => {
     ).toEqual(Array(8).fill("QuotaExceeded"))
   })
 
+  test("classifies Trust3 balance and usage-limit refusals as quota rather than authentication", () => {
+    const cases: ReadonlyArray<[number, string, string, "QuotaExceeded" | "Authentication"]> = [
+      [403, "INSUFFICIENT_BALANCE", "Insufficient account balance. Please top up at https://www.trust3.pro/purchase", "QuotaExceeded"],
+      [429, "API_KEY_QUOTA_EXHAUSTED", "API key quota exhausted", "QuotaExceeded"],
+      [429, "USAGE_LIMIT_EXCEEDED", "Daily usage limit exceeded", "QuotaExceeded"],
+      [403, "SUBSCRIPTION_NOT_FOUND", "No active subscription found for this group", "QuotaExceeded"],
+      [403, "API_KEY_EXPIRED", "API key expired", "Authentication"],
+      [401, "INVALID_API_KEY", "Invalid API key", "Authentication"],
+    ]
+    expect(
+      cases.map(
+        ([status, code, message]) =>
+          classifyProviderFailure({
+            message,
+            status,
+            rawBody: JSON.stringify({ code, message }),
+          })._tag,
+      ),
+    ).toEqual(cases.map(([, , , expected]) => expected))
+  })
+
   test("classifies Z.ai plan and balance limits as quota rather than throttling", () => {
     const zai = (code: string, message: string) => ({ error: { code, message } })
     const cases = [

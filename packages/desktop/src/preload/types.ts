@@ -15,7 +15,7 @@ export type HypercodeLicenseStatus = {
 }
 
 export type HypercodeGatewayResult =
-  | { status: "connected" }
+  | { status: "connected"; apiKey: string }
   | { status: "expired" }
   | { status: "cancelled"; reason: string }
 

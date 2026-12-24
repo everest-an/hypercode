@@ -14,6 +14,7 @@ import workspaceNameMigration from "@opencode/core/database/migration/2026041017
 import { Database } from "@opencode/core/database/database"
 import { tmpdir } from "./fixture/tmpdir"
 import legacyCredentialsMigration from "@opencode/core/database/migration/20260805200742_import_legacy_credentials"
+import legacyCredentialsRecoveryMigration from "@opencode/core/database/migration/20261224120000_import_legacy_credentials_recovery_auth_sync"
 import worktreeMigration from "@opencode/core/database/migration/20260812213948_worktree"
 import previousV2Migration from "@opencode/core/database/migration/20260804233008_loose_psylocke"
 import workspaceMigration from "@opencode/core/database/migration/20260808023530_workspace_domain"
@@ -704,6 +705,39 @@ describe("DatabaseMigration", () => {
     )
 
     expect(await Bun.file(source).text()).toBe(content)
+  })
+
+  test("imports a paired trust3 key written to auth.json after the earlier credential import", async () => {
+    await using tmp = await tmpdir()
+    await run(
+      Effect.gen(function* () {
+        const db = yield* makeDb
+        yield* DatabaseMigration.apply(db)
+        yield* db.run(sql`DELETE FROM migration WHERE id = ${legacyCredentialsRecoveryMigration.id}`)
+        yield* Effect.promise(() =>
+          Bun.write(
+            path.join(tmp.path, "auth.json"),
+            JSON.stringify({
+              trust3: { type: "api", key: "paired-key" },
+              deepseek: { type: "api", key: "existing-key" },
+            }),
+          ),
+        )
+        yield* db.run(sql`
+          INSERT INTO credential (id, integration_id, label, value, time_created, time_updated)
+          VALUES ('existing', 'deepseek', 'Existing', ${JSON.stringify({ type: "key", key: "existing-key" })}, 1, 1)
+        `)
+
+        yield* DatabaseMigration.applyOnly(db, [legacyCredentialsRecoveryMigration])
+        yield* DatabaseMigration.applyOnly(db, [legacyCredentialsRecoveryMigration])
+
+        expect(yield* db.all(sql`SELECT integration_id, value FROM credential ORDER BY integration_id`)).toEqual([
+          { integration_id: "deepseek", value: JSON.stringify({ type: "key", key: "existing-key" }) },
+          { integration_id: "trust3", value: JSON.stringify({ type: "key", key: "paired-key" }) },
+        ])
+      }),
+      Global.make({ data: tmp.path }),
+    )
   })
 
   test("imports legacy credentials when bootstrapping a fresh database", async () => {

@@ -10,6 +10,7 @@ import { DialogUsageExceeded } from "@/providers/connect/usage-exceeded"
 import { GoUpsellHero } from "@/providers/connect/go-upsell-hero"
 import { useLocal, type ModelSelection } from "@/providers/models/selection"
 import { HYPERCODE_PURCHASE_URL } from "@/settings/general/hypercode-bridge"
+import { useHypercodeAccount } from "@/settings/general/hypercode-account"
 
 const GO_UPSELL_FREE_TIER_LAST_SEEN_AT = "go_upsell_last_seen_at"
 
@@ -73,6 +74,7 @@ export function useUsageExceededDialogs(input?: { selection?: () => ModelSelecti
   const local = useLocal()
   const { params } = useSessionLayout()
   const { t, locale } = useI18n()
+  const account = useHypercodeAccount()
 
   const [goUpsellState, setGoUpsellState, goUpsellInit, goUpsellReady] = persisted(
     Persist.global("go-upsell"),
@@ -101,6 +103,7 @@ export function useUsageExceededDialogs(input?: { selection?: () => ModelSelecti
   const openConnect = (provider?: string) => {
     void import("@/providers/connect/dialog").then((x) => {
       const controller = x.useProviderConnectController()
+
       if (provider) controller.select(provider)
       void dialog.show(() => (
         <x.DialogConnectProvider
@@ -146,28 +149,73 @@ export function useUsageExceededDialogs(input?: { selection?: () => ModelSelecti
     ))
   }
 
+  const currentProviderID = () =>
+    input?.selection?.()?.current()?.provider.id ?? local.model.current()?.provider.id
+
+  const isGateway = (providerID = currentProviderID()) =>
+    providerID === "trust3" || providerID === "hypercode"
+
   const showQuotaDialog = (evt: SessionStepFailed) => {
     if (evt.data.sessionID !== params.id || dialog.active) return
+
     if (quotaState.dontShow) return
     const seen = quotaState.lastSeenAt
+
     if (seen && Date.now() - seen < QUOTA_EXCEEDED_WINDOW) return
 
     // Counted when shown, so dismissing with Escape or the backdrop also waits out the window.
     setQuotaState("lastSeenAt", Date.now())
 
-    const providerID = input?.selection?.()?.current()?.provider.id
-    const gateway = providerID === "hypercode" || providerID === "trust3"
+    const gateway = isGateway()
+
+    const quotaKeys = gateway
+      ? ({
+          title: "dialog.usageExceeded.quota.title",
+          description: "dialog.usageExceeded.quota.descriptionSync",
+          actionLabel: "dialog.usageExceeded.quota.actionLabel",
+        } as const)
+      : ({
+          title: "dialog.usageExceeded.accountRateLimit.title",
+          description: "dialog.usageExceeded.accountRateLimit.description",
+          actionLabel: "dialog.usageExceeded.accountRateLimit.actionLabel",
+        } as const)
 
     dialog.show(() => (
       <DialogUsageExceeded
-        title={t(gateway ? "dialog.usageExceeded.quota.title" : "dialog.usageExceeded.accountRateLimit.title")}
-        description={t(
-          gateway ? "dialog.usageExceeded.quota.description" : "dialog.usageExceeded.accountRateLimit.description",
-        )}
-        actionLabel={t(
-          gateway ? "dialog.usageExceeded.quota.actionLabel" : "dialog.usageExceeded.accountRateLimit.actionLabel",
-        )}
+        title={t(quotaKeys.title)}
+        description={t(quotaKeys.description)}
+        actionLabel={t(quotaKeys.actionLabel)}
         link={gateway ? TOP_UP_URL : "https://awareliquid.ai"}
+        onAction={gateway ? () => void account.startTopUp() : undefined}
+        secondaryActionLabel={gateway ? t("settings.hypercode.gateway.reconnect") : undefined}
+        onSecondaryAction={gateway ? () => void account.connect() : undefined}
+        configureKeyLabel={t("dialog.usageExceeded.configureKey")}
+        onConfigureKey={() => openConnect("deepseek")}
+        onClose={(dontShowAgain) => {
+          if (dontShowAgain) setQuotaState("dontShow", Date.now())
+        }}
+      />
+    ))
+  }
+
+  const showGatewayAuthDialog = (evt: SessionStepFailed) => {
+    if (evt.data.sessionID !== params.id || dialog.active) return
+
+    if (quotaState.dontShow) return
+    const seen = quotaState.lastSeenAt
+
+    if (seen && Date.now() - seen < QUOTA_EXCEEDED_WINDOW) return
+
+    setQuotaState("lastSeenAt", Date.now())
+
+    dialog.show(() => (
+      <DialogUsageExceeded
+        title={t("dialog.usageExceeded.auth.title")}
+        description={t("dialog.usageExceeded.auth.description")}
+        actionLabel={t("dialog.usageExceeded.auth.actionLabel")}
+        onAction={() => void account.connect()}
+        secondaryActionLabel={t("dialog.usageExceeded.quota.actionLabel")}
+        onSecondaryAction={() => void account.startTopUp()}
         configureKeyLabel={t("dialog.usageExceeded.configureKey")}
         onConfigureKey={() => openConnect("deepseek")}
         onClose={(dontShowAgain) => {
@@ -193,7 +241,10 @@ export function useUsageExceededDialogs(input?: { selection?: () => ModelSelecti
       const error = evt.data.error
 
       if (error.type === "provider.free-limit") return whenGoUpsellReady(showFreeLimitDialog, evt)
+
       if (error.type === "provider.quota") return whenQuotaReady(showQuotaDialog, evt)
+
+      if (error.type === "provider.auth" && isGateway()) return whenQuotaReady(showGatewayAuthDialog, evt)
 
       if (error.type !== "provider.chatgpt-limit" && error.type !== "provider.chatgpt-workspace-limit") return
 

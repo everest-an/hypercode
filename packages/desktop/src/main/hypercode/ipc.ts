@@ -1,4 +1,8 @@
+// Electron IPC messages and the legacy auth.json file are untyped boundary inputs; this module validates
+// them defensively before handing typed values to the rest of main.
+/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type, anti-slop/no-unknown-parameters, anti-slop/require-safety-comment-for-type-assertion */
 import { app, ipcMain, shell } from "electron"
+import { readFile } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { activateLicenseKey, clearLicenseKey, getLicenseStatus } from "./license-state"
@@ -16,6 +20,21 @@ function dataDir() {
     : path.join(os.homedir(), ".local", "share", "hypercode")
 }
 
+async function readPairedGatewayKey() {
+  const raw = await readFile(path.join(dataDir(), "auth.json"), "utf8").catch(() => undefined)
+
+  if (!raw) return undefined
+  const parsed: unknown = JSON.parse(raw)
+
+  if (typeof parsed !== "object" || parsed === null) return undefined
+  const entry = (parsed as Record<string, unknown>).trust3
+
+  if (typeof entry !== "object" || entry === null) return undefined
+  const key = (entry as Record<string, unknown>).key
+
+  return typeof key === "string" && key.length > 0 ? key : undefined
+}
+
 let registered = false
 
 export function registerHypercodeIpc() {
@@ -28,7 +47,7 @@ export function registerHypercodeIpc() {
 
   ipcMain.handle("hypercode-gateway-connect", async () => {
     try {
-      return await connectGateway({
+      const result = await connectGateway({
         fetchImpl: ((url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) =>
           fetch(url, init) as any) as any,
         configDir: configDir(),
@@ -39,8 +58,16 @@ export function registerHypercodeIpc() {
           warn: (message: string, extra?: unknown) => console.warn("[hypercode]", message, extra ?? ""),
         },
       })
+
+      if (result.status !== "connected") return result
+      const apiKey = await readPairedGatewayKey()
+
+      if (!apiKey) return { status: "cancelled", reason: "credential-not-saved" }
+
+      return { status: "connected", apiKey }
     } catch (error) {
       console.warn("[hypercode] gateway connect failed", error)
+
       return { status: "cancelled", reason: "request-failed" }
     }
   })
@@ -51,6 +78,7 @@ export function registerHypercodeIpc() {
       options !== null &&
       (options as { detail?: unknown }).detail === false
     )
+
     return checkGatewayBalance({
       dataDir: dataDir(),
       fetchImpl: ((url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) =>
@@ -61,6 +89,7 @@ export function registerHypercodeIpc() {
 
   ipcMain.handle("hypercode-open-external", async (_event, url: unknown) => {
     const value = String(url ?? "")
+
     if (/^https?:\/\//i.test(value)) await shell.openExternal(value)
   })
 

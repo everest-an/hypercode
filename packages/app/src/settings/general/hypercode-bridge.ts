@@ -11,7 +11,7 @@ export type HypercodeLicenseStatus = {
 }
 
 export type HypercodeGatewayResult =
-  | { status: "connected" }
+  | { status: "connected"; apiKey: string }
   | { status: "expired" }
   | { status: "cancelled"; reason: string }
 
@@ -55,5 +55,7 @@ export type HypercodeDesktopBridge = {
 
 export function hypercodeBridge(): HypercodeDesktopBridge | undefined {
   if (typeof window === "undefined") return undefined
-  return (window as unknown as { electron?: HypercodeDesktopBridge }).electron
+
+  // SAFETY: Desktop preload exposes this optional bridge on window; web builds leave it undefined.
+  return (window as Window & { electron?: HypercodeDesktopBridge }).electron
 }

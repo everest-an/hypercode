@@ -50,6 +50,7 @@ import { ActivityRing } from "@opencode/ui/activity-ring"
 import { RecentlyClosedTabsMenu } from "./recently-closed-tabs-menu"
 import { SidebarAction, useSidebarHomeLabel } from "./sidebar-action"
 import { useSettingsCommand, useSettingsDialog } from "@/settings/command"
+import { gatewayBalanceText, useHypercodeAccount } from "@/settings/general/hypercode-account"
 import { TitlebarItems, useTitlebarItems } from "@/runtime/plugin/titlebar-items"
 import { createRouteTabSync } from "./route-sync"
 import { createAutoTabSections } from "./auto-tab-sections"
@@ -163,8 +164,51 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
   const path = () => `${location.pathname}${location.search}${location.hash}`
 
   const titlebarItems = useTitlebarItems()
+  const hypercode = useHypercodeAccount()
   const hideVerticalTitlebar = createMemo(() => !!props.verticalTabs && !windows())
   const actionInSidebarHeader = () => !windows() && !macTrafficLights() && !linux()
+
+  const hypercodeTopUpLabel = () => {
+    const action = hypercode.action()
+
+    if (action === "waiting") return language.t("settings.hypercode.topUpWaiting")
+
+    if (action === "connecting") return language.t("settings.hypercode.gateway.waiting")
+
+    return language.t("settings.hypercode.topUp")
+  }
+
+  const hypercodeTopUpTip = () =>
+    gatewayBalanceText(hypercode.balance(), language) ?? language.t("settings.hypercode.gateway.description")
+
+  const topUpButton = (vertical = false) => (
+    <Show when={hypercode.available()}>
+      <Show
+        when={vertical}
+        fallback={
+          <Tooltip placement="bottom" value={hypercodeTopUpTip()}>
+            <button
+              type="button"
+              data-action="titlebar-topup"
+              class="flex h-7 shrink-0 items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-[530] leading-[var(--line-height-compact)] text-v2-text-text-muted hover:bg-v2-overlay-simple-overlay-hover hover:text-v2-text-text-base [app-region:no-drag]"
+              onClick={() => void hypercode.startTopUp()}
+            >
+              <Icon name="credit-card" class="shrink-0" />
+              <span class="min-w-0 truncate">{hypercodeTopUpLabel()}</span>
+            </button>
+          </Tooltip>
+        }
+      >
+        <SidebarAction
+          action="vertical-tabs-topup"
+          icon="credit-card"
+          label={hypercodeTopUpLabel()}
+          keybind={[]}
+          onClick={() => void hypercode.startTopUp()}
+        />
+      </Show>
+    </Show>
+  )
 
   command.register(() => [
     {
@@ -540,6 +584,20 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                   onClick={toggleAutomations}
                 />
               </Show>
+            )
+
+            command.register("titlebar-topup", () =>
+              hypercode.available()
+                ? [
+                    {
+                      id: "account.topUp",
+                      title: language.t("command.account.topUp"),
+                      description: language.t("command.account.topUp.description"),
+                      category: language.t("command.category.settings"),
+                      onSelect: () => void hypercode.startTopUp(),
+                    },
+                  ]
+                : [],
             )
 
             command.register("titlebar-home", () => [
@@ -1084,6 +1142,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                               {searchButton(true)}
                                               {vaultButton(true)}
                                               {automationsButton(true)}
+                                              {topUpButton(true)}
                                               <Show when={projectNavigation()} fallback={newSessionButton()}>
                                                 {settingsButton()}
                                               </Show>
@@ -1093,6 +1152,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                                           {homeButton(true)}
                                           {vaultButton(true)}
                                           {automationsButton(true)}
+                                          {topUpButton(true)}
                                           {settingsButton()}
                                         </Show>
                                       </div>
@@ -1172,6 +1232,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                         </Show>
                         <Show when={!props.verticalTabs}>
                           <div class="relative z-20 flex shrink-0 items-center justify-end gap-0 overflow-visible">
+                            {topUpButton()}
                             <TitlebarItems items={titlebarItems} />
                           </div>
                         </Show>

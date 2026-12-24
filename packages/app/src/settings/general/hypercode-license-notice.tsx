@@ -1,40 +1,39 @@
-import { Show, createMemo, createSignal, onCleanup, onMount, type Component } from "solid-js"
+import { Show, createEffect, createMemo, createSignal, onCleanup, onMount, type Component } from "solid-js"
 import { Button } from "@opencode/ui/button"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { Dialog, DialogBody, DialogFooter, DialogHeader, DialogTitleGroup } from "@opencode/ui/dialog"
 import { TextInput } from "@opencode/ui/text-input"
 import { useLanguage } from "@/runtime/i18n/language"
-import {
-  HYPERCODE_PURCHASE_URL,
-  hypercodeBridge,
-  type HypercodeGatewayBalance,
-  type HypercodeLicenseStatus,
-} from "./hypercode-bridge"
+import { HYPERCODE_PURCHASE_URL, hypercodeBridge, type HypercodeLicenseStatus } from "./hypercode-bridge"
+import { gatewayBalanceText, useHypercodeAccount } from "./hypercode-account"
 
 type LicenseNotice = { kind: "none" } | { kind: "expiring"; daysLeft: number } | { kind: "expired" }
 
 function resolveLicenseNotice(status: HypercodeLicenseStatus | undefined): LicenseNotice {
   if (!status || !status.needsAttention) return { kind: "none" }
+
   if (status.decision.mode === "expired") return { kind: "expired" }
+
   if (status.decision.mode === "trial") {
     return status.decision.daysLeft > 0 ? { kind: "expiring", daysLeft: status.decision.daysLeft } : { kind: "expired" }
   }
+
   return { kind: "none" }
 }
 
-/** Trial-ending banner and launch dialog, desktop only. Prompts only; usage is never blocked. */
+/** Trial-ending banner, launch dialog, and automatic top-up/reconnect prompts. Desktop only. */
 export const HypercodeLicenseNotice: Component = () => {
   const api = hypercodeBridge()
   const language = useLanguage()
   const dialog = useDialog()
+  const account = useHypercodeAccount()
   const [status, setStatus] = createSignal<HypercodeLicenseStatus | undefined>()
   const [dismissed, setDismissed] = createSignal(false)
-  const [balance, setBalance] = createSignal<HypercodeGatewayBalance | undefined>()
   const [balanceDismissed, setBalanceDismissed] = createSignal(false)
   const notice = createMemo(() => resolveLicenseNotice(status()))
   const enabled = () => typeof window !== "undefined" && !!api?.license
   const balanceEnabled = () => typeof window !== "undefined" && !!api?.gateway?.balance
-  let lastBalanceAt = 0
+  const balance = account.balance
 
   const refresh = () => {
     void api?.license
@@ -43,31 +42,52 @@ export const HypercodeLicenseNotice: Component = () => {
       .catch(() => undefined)
   }
 
-  const refreshBalance = (force: boolean) => {
-    if (!balanceEnabled()) return
-    if (!force && Date.now() - lastBalanceAt < 60_000) return
-    lastBalanceAt = Date.now()
-    void api?.gateway
-      ?.balance?.()
-      .then(setBalance)
-      .catch(() => undefined)
-  }
+  let licensePrompted = false
+  const balancePrompted = new Set<string>()
+
+  createEffect(() => {
+    const current = notice()
+
+    if (!enabled() || current.kind !== "expired" || licensePrompted) return
+    licensePrompted = true
+    setTimeout(() => {
+      if (!dialog.active) void dialog.show(() => <DialogLicenseNotice onLicensed={refresh} />)
+    }, 600)
+  })
+
+  createEffect(() => {
+    const current = balance()
+
+    if (!balanceEnabled() || notice().kind !== "none" || !current) return
+
+    if (current.status !== "unfunded" && current.status !== "invalid") return
+
+    if (balancePrompted.has(current.status)) return
+    balancePrompted.add(current.status)
+    const kind = current.status
+    setTimeout(() => {
+      if (dialog.active) {
+        balancePrompted.delete(kind)
+
+        return
+      }
+
+      void dialog.show(() => <DialogGatewayNotice kind={kind} />)
+    }, 800)
+  })
 
   onMount(() => {
-    if (!enabled()) return
-    refresh()
-    refreshBalance(true)
-    let shown = false
-    const timer = setTimeout(() => {
-      if (shown || notice().kind !== "expired") return
-      shown = true
-      dialog.show(() => <DialogLicenseNotice onLicensed={refresh} />)
-    }, 600)
-    const interval = setInterval(() => refreshBalance(false), 5 * 60_000)
-    const onFocus = () => refreshBalance(false)
+    if (enabled()) refresh()
+
+    if (balanceEnabled()) void account.refreshBalance(true)
+    const interval = setInterval(() => void account.refreshBalanceIfStale(), 30_000)
+
+    const onFocus = () => {
+      if (balanceEnabled()) void account.refreshBalance(true)
+    }
+
     window.addEventListener("focus", onFocus)
     onCleanup(() => {
-      clearTimeout(timer)
       clearInterval(interval)
       window.removeEventListener("focus", onFocus)
     })
@@ -75,24 +95,51 @@ export const HypercodeLicenseNotice: Component = () => {
 
   const bannerText = createMemo(() => {
     const current = notice()
+
     if (current.kind === "expiring") return language.t("license.notice.banner.expiring", { days: current.daysLeft })
+
     if (current.kind === "expired") return language.t("license.notice.banner.expired")
+
     return ""
   })
 
   const balanceBannerText = createMemo(() => {
     const current = balance()
+
     if (!current) return undefined
+
     if (current.status === "funded" && current.low) {
       const remaining = current.remaining ?? current.balance ?? 0
+
       return language.t("license.balance.low", {
         remaining: new Intl.NumberFormat(language.locale(), { maximumFractionDigits: 2 }).format(remaining),
         unit: current.unit ?? "USD",
       })
     }
+
     if (current.status === "unfunded") return language.t("license.balance.empty")
+
+    if (current.status === "invalid") return language.t("license.balance.invalid")
+
     return undefined
   })
+
+  const balanceActionLabel = createMemo(() => {
+    if (balance()?.status === "invalid") return language.t("settings.hypercode.gateway.reconnect")
+
+    if (account.action() === "waiting") return language.t("settings.hypercode.topUpWaiting")
+
+    if (account.action() === "done") return language.t("settings.hypercode.topUpDone")
+
+    if (account.action() === "connecting") return language.t("settings.hypercode.gateway.waiting")
+
+    return language.t("settings.hypercode.topUp")
+  })
+
+  const balanceAction = () => {
+    if (balance()?.status === "invalid") void account.connect()
+    else void account.startTopUp()
+  }
 
   return (
     <>
@@ -136,8 +183,13 @@ export const HypercodeLicenseNotice: Component = () => {
           class="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-border-weak-base bg-surface-raised-base px-4 py-2.5 shadow-lg"
         >
           <span class="text-12-regular whitespace-nowrap text-text-strong">{balanceBannerText()}</span>
-          <Button size="small" variant="contrast" onClick={() => void api?.openExternal?.(HYPERCODE_PURCHASE_URL)}>
-            {language.t("settings.hypercode.topUp")}
+          <Button
+            size="small"
+            variant="contrast"
+            disabled={account.action() === "connecting" || account.action() === "waiting"}
+            onClick={balanceAction}
+          >
+            {balanceActionLabel()}
           </Button>
           <button
             type="button"
@@ -166,6 +218,65 @@ export const HypercodeLicenseNotice: Component = () => {
   )
 }
 
+const DialogGatewayNotice: Component<{ kind: "unfunded" | "invalid" }> = (props) => {
+  const language = useLanguage()
+  const dialog = useDialog()
+  const account = useHypercodeAccount()
+
+  const reconnect = () => {
+    dialog.close()
+    void account.connect()
+  }
+
+  const topUp = () => {
+    dialog.close()
+    void account.startTopUp()
+  }
+
+  return (
+    <Dialog fit class="w-[min(calc(100vw-40px),480px)]">
+      <DialogHeader hideClose>
+        <DialogTitleGroup
+          title={language.t(
+            props.kind === "invalid" ? "license.balance.dialog.invalidTitle" : "license.balance.dialog.title",
+          )}
+        />
+      </DialogHeader>
+      <DialogBody class="flex w-full min-w-0 flex-col gap-3 px-4 pb-2">
+        <span class="text-14-regular text-text-base">
+          {language.t(
+            props.kind === "invalid" ? "license.balance.dialog.invalidBody" : "license.balance.dialog.body",
+          )}
+        </span>
+        <Show when={gatewayBalanceText(account.balance(), language)}>
+          {(text) => <span class="text-12-regular text-text-muted">{text()}</span>}
+        </Show>
+      </DialogBody>
+      <DialogFooter>
+        <Button variant="ghost-muted" onClick={() => dialog.close()}>
+          {language.t("license.notice.dialog.later")}
+        </Button>
+        <Show when={props.kind === "unfunded"}>
+          <Button variant="neutral" onClick={reconnect}>
+            {language.t("settings.hypercode.gateway.reconnect")}
+          </Button>
+          <Button variant="contrast" onClick={topUp}>
+            {language.t("settings.hypercode.topUp")}
+          </Button>
+        </Show>
+        <Show when={props.kind === "invalid"}>
+          <Button variant="neutral" onClick={topUp}>
+            {language.t("settings.hypercode.topUp")}
+          </Button>
+          <Button variant="contrast" onClick={reconnect}>
+            {language.t("settings.hypercode.gateway.reconnect")}
+          </Button>
+        </Show>
+      </DialogFooter>
+    </Dialog>
+  )
+}
+
 const DialogLicenseNotice: Component<{ onLicensed?: () => void }> = (props) => {
   const api = hypercodeBridge()
   const dialog = useDialog()
@@ -182,11 +293,14 @@ const DialogLicenseNotice: Component<{ onLicensed?: () => void }> = (props) => {
 
   const activate = async () => {
     const value = key().trim()
+
     if (!api?.license || !value || busy()) return
     setBusy(true)
     setError(null)
+
     try {
       const next = await api.license.activate(value)
+
       if (next.decision.mode === "licensed") {
         props.onLicensed?.()
         dialog.close()

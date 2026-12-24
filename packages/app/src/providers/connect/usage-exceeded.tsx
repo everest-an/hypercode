@@ -12,6 +12,11 @@ export type DialogGoUpsellProps = {
   actionLabel: string
   /** Art above the title, under the close button. */
   hero?: JSX.Element
+  /** Runs instead of opening `link`, for actions that also poll or reconnect before leaving the dialog. */
+  onAction?: () => void
+  /** A second action beside the primary one, such as reconnecting the account or opening top-up. */
+  secondaryActionLabel?: string
+  onSecondaryAction?: () => void
   /** Shown as a secondary button when provided: guide the user to bring their own API key. */
   configureKeyLabel?: string
   onConfigureKey?: () => void
@@ -25,9 +30,17 @@ export function DialogUsageExceeded(props: DialogGoUpsellProps) {
   const hero = children(() => props.hero)
 
   const runAction = () => {
-    if (props.link) platform.openExternal(props.link)
     props.onClose?.()
     dialog.close()
+
+    if (props.onAction) return props.onAction()
+
+    if (props.link) platform.openExternal(props.link)
+  }
+
+  const runSecondary = () => {
+    dialog.close()
+    props.onSecondaryAction?.()
   }
 
   const dismiss = () => {
@@ -59,6 +72,11 @@ export function DialogUsageExceeded(props: DialogGoUpsellProps) {
             <Button variant="ghost" size="large" onClick={dismiss}>
               {language.t("dialog.usageExceeded.dontShowAgain")}
             </Button>
+            <Show when={props.secondaryActionLabel}>
+              <Button variant="neutral" size="large" onClick={runSecondary}>
+                {props.secondaryActionLabel}
+              </Button>
+            </Show>
             <Show when={props.configureKeyLabel}>
               <Button variant="neutral" size="large" onClick={configureKey}>
                 {props.configureKeyLabel}

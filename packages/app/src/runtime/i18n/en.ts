@@ -2008,7 +2008,7 @@ export const dict = {
   "settings.secrets.error.emptyValue": "Enter a secret value.",
   "settings.secrets.error.missingProject": "Select a project for project-scoped secrets.",
 
-  "settings.hypercode.section": "License",
+  "settings.hypercode.section": "Account, top-up & license",
   "settings.hypercode.status.notActivated": "Not activated",
   "settings.hypercode.status.proActive": "HyperCode Pro active",
   "settings.hypercode.status.trial": "{{days}} days left in trial",
@@ -2020,15 +2020,19 @@ export const dict = {
   "settings.hypercode.key.placeholder": "HC-XXXX-XXXX-XXXX-XXXX",
   "settings.hypercode.activate": "Activate",
   "settings.hypercode.activate.error": "That key could not be activated. Check it and try again.",
-  "settings.hypercode.gateway.title": "Compute gateway",
+  "settings.hypercode.gateway.title": "HyperCode account & top-up",
   "settings.hypercode.gateway.description":
-    "Connect your HyperCode account so this app can use your balance without copying an API key.",
-  "settings.hypercode.gateway.connect": "Connect with one click",
+    "Connect your HyperCode account to use its balance without copying an API key, and top up at any time.",
+  "settings.hypercode.gateway.connect": "Connect account",
+  "settings.hypercode.gateway.reconnect": "Reconnect account",
   "settings.hypercode.gateway.waiting": "Waiting for browser confirmation...",
   "settings.hypercode.gateway.connected": "Connected — this app can now use your account balance.",
   "settings.hypercode.gateway.expired": "The connection request expired. Please try again.",
   "settings.hypercode.gateway.failed": "Connection failed. Please try again.",
   "settings.hypercode.topUp": "Top up",
+  "settings.hypercode.topUpExpired": "Top-up was not detected in time. Try again after paying.",
+  "command.account.topUp": "Top up HyperCode balance",
+  "command.account.topUp.description": "Open Trust3 checkout and sync the balance automatically",
   "vault.open": "Knowledge graph",
   "vault.graph": "Graph",
   "vault.preview": "Preview",
@@ -2063,6 +2067,13 @@ export const dict = {
   "settings.hypercode.gateway.invalid": "Connection expired — reconnect your HyperCode account.",
   "license.balance.low": "Account balance is low: {{remaining}} {{unit}} left. Top up soon.",
   "license.balance.empty": "Your HyperCode balance is used up. Top up to continue.",
+  "license.balance.invalid": "Your HyperCode account connection expired. Reconnect to continue.",
+  "license.balance.dialog.title": "Top up to continue",
+  "license.balance.dialog.body":
+    "Your HyperCode balance is used up. Top up in the browser; HyperCode automatically syncs the payment and you can continue without restarting the app.",
+  "license.balance.dialog.invalidTitle": "Account connection expired",
+  "license.balance.dialog.invalidBody":
+    "HyperCode can no longer use the saved account credential. Reconnect your account, or top up if the balance is also low.",
 
   "dialog.provider.deepseek.note": "Use DeepSeek models with your own API key",
   "dialog.provider.deepseek.tagline": "DeepSeek official API · bring your own key",
@@ -2071,7 +2082,13 @@ export const dict = {
   "dialog.usageExceeded.quota.title": "Balance used up",
   "dialog.usageExceeded.quota.description":
     "Your HyperCode balance is used up. Top up your account to continue, or configure your own DeepSeek API key.",
+  "dialog.usageExceeded.quota.descriptionSync":
+    "Your HyperCode balance is used up. Top up in the browser and HyperCode will sync the credit automatically so you can continue without restarting; you can also reconnect your account or use your own API key.",
   "dialog.usageExceeded.quota.actionLabel": "Top up",
+  "dialog.usageExceeded.auth.title": "Account connection expired",
+  "dialog.usageExceeded.auth.description":
+    "HyperCode can no longer use your saved account credential. Reconnect your account, or top up if your balance is used up, or switch to your own API key.",
+  "dialog.usageExceeded.auth.actionLabel": "Reconnect account",
   "dialog.usageExceeded.accountRateLimit.title": "Usage limit reached",
   "dialog.usageExceeded.accountRateLimit.description":
     "Your provider usage limit has been reached. Enable usage from your available balance in your provider dashboard, or bring your own API key.",

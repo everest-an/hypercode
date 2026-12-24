@@ -32,6 +32,21 @@ const metainfoFpm = (appId: string) =>
 // compresses the payload about 3x faster than the deb default (-3) and 5x faster than the rpm default (-9).
 const previewCompressionFpm = (target: "deb" | "rpm") => [`--${target}-compression-level`, "1"]
 
+function winSigningOptions() {
+  const certificateSha1 = process.env.WIN_CSC_SHA1
+
+  if (!certificateSha1) return {}
+
+  return {
+    signtoolOptions: {
+      certificateSha1,
+      // RFC 3161 SHA-256 only: legacy SHA-1 /t requests are rejected by DigiCert's timestamp service.
+      signingHashAlgorithms: ["sha256"],
+      rfc3161TimeStampServer: "http://timestamp.digicert.com",
+    },
+  }
+}
+
 function resolveChannel() {
   const raw = process.env.OPENCODE_CHANNEL
 
@@ -221,6 +236,7 @@ const getBase = (appId: string): Configuration => {
       icon: `resources/icons/icon.ico`,
       target: ["nsis"],
       verifyUpdateCodeSignature: false,
+      ...winSigningOptions(),
     },
     nsis: {
       include: path.join(packageDir, "resources", "windows", "installer.nsh"),

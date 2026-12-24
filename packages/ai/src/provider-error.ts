@@ -101,6 +101,7 @@ const isMediaLimit = (message: string) => mediaLimitPatterns.some((pattern) => p
 // OpenCode Zen reports account caps as typed 429/402 errors that are not throttles.
 const QUOTA_CODES = new Set([
   "insufficient_quota",
+  "insufficient_balance",
   "usage_not_included",
   "billing_error",
   "gousagelimiterror",
@@ -108,6 +109,10 @@ const QUOTA_CODES = new Set([
   "freeusagelimiterror",
   "freelimitgoactiveerror",
   "creditlimitexceeded",
+  "api_key_quota_exhausted",
+  "usage_limit_exceeded",
+  "subscription_not_found",
+  "subscription_invalid",
 ])
 // Google reports an invalid API key as HTTP 400 INVALID_ARGUMENT with this `details[].reason`.
 // Z.ai's Responses API reports account and plan rejections mid-stream as `permission_denied`.
