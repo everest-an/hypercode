@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
-  AwarenessClient,
-  AwarenessConnector,
-  AwarenessRuntime,
   type AwarenessAgent,
   type AwarenessAgentTarget,
+  AwarenessClient,
   type AwarenessConfig,
+  AwarenessConnector,
+  AwarenessRuntime,
   type AwarenessTrigger,
 } from "../apps/server/src/awareness.ts";
 
@@ -151,9 +151,10 @@ test("cloud connector registers, claims a trigger, runs a HyperCode task and rep
   });
 
   await connector.pollOnce();
+  await connector.whenIdle();
   const claim = calls.find((call) => call.url.endsWith("/agent-triggers/claim"));
   assert.ok(claim);
-  assert.deepEqual(claim.body, { device_id: "hypercode-acme", limit: 1 });
+  assert.deepEqual(claim.body, { device_id: "hypercode-acme", limit: 3 });
   assert.equal(createdKey, "awareness-trigger:trg_1");
   assert.match(createdPrompt, /星云计划将在 2027 年 1 月上线/);
   assert.match(createdPrompt, /whatsapp|wechat|channel/);
@@ -162,7 +163,9 @@ test("cloud connector registers, claims a trigger, runs a HyperCode task and rep
   const progress = calls.filter((call) => call.url.endsWith("/agent-triggers/trg_1/progress"));
   assert.ok(progress.length >= 2);
   assert.equal((progress[0].body as { message?: string }).message, "HyperCode cloud task starting");
-  assert.equal((progress.at(-1)?.body as { message?: string }).message, "撰写文案");
+  const lastProgress = progress.at(-1);
+  assert.ok(lastProgress);
+  assert.equal((lastProgress.body as { message?: string }).message, "撰写文案");
 
   const result = calls.find((call) => call.url.endsWith("/agent-triggers/trg_1/result"));
   assert.ok(result);
@@ -172,6 +175,159 @@ test("cloud connector registers, claims a trigger, runs a HyperCode task and rep
   await connector.heartbeat();
   assert.ok(calls.some((call) => call.url.endsWith("/agent-devices/register")));
   assert.ok(calls.some((call) => call.url.endsWith("/agent-devices/hypercode-acme/heartbeat")));
+  await connector.stop();
+});
+
+test("cloud connector claims up to its concurrency limit and runs triggers in parallel", async () => {
+  const calls: RecordedCall[] = [];
+  const triggers: AwarenessTrigger[] = [
+    { id: "trg_a", prompt: "task a", title: "A" },
+    { id: "trg_b", prompt: "task b", title: "B" },
+  ];
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/agent-triggers/claim")) return { triggers: triggers.splice(0) };
+    if (call.url.includes("/agent-triggers/")) return { ok: true };
+    return {};
+  }, calls);
+  const client = new AwarenessClient(
+    { ...baseConfig, apiKey: "aw_test_key", memoryId: "mem_test" },
+    fetchImpl,
+  );
+  const created: string[] = [];
+  let resolveBoth: () => void = () => undefined;
+  const bothCreated = new Promise<void>((resolve) => {
+    resolveBoth = resolve;
+  });
+  let concurrentObserved = false;
+  const agent: AwarenessAgent = {
+    async createTask(_owner, _raw, idempotencyKey) {
+      created.push(String(idempotencyKey ?? ""));
+      if (created.length === 2) resolveBoth();
+      return { id: `task_${created.length}` };
+    },
+    async getTask(_owner, id) {
+      await Promise.race([bothCreated, new Promise((resolve) => setTimeout(resolve, 600))]);
+      if (created.length === 2) concurrentObserved = true;
+      return { id, status: "succeeded", result: `done:${id}` };
+    },
+  };
+  const connector = new AwarenessConnector(client, agent, "u-owner", {
+    logger: { log: () => undefined, warn: () => undefined },
+    pollTaskMs: 1,
+    maxConcurrent: 2,
+  });
+  await connector.pollOnce();
+  await connector.whenIdle();
+  const claim = calls.find((call) => call.url.endsWith("/agent-triggers/claim"));
+  assert.deepEqual(claim?.body, { device_id: "hypercode-acme", limit: 2 });
+  assert.equal(concurrentObserved, true);
+  assert.deepEqual(created.sort(), ["awareness-trigger:trg_a", "awareness-trigger:trg_b"]);
+  const results = calls.filter((call) => call.url.endsWith("/result"));
+  assert.equal(results.length, 2);
+  assert.ok(results.every((call) => (call.body as { status: string }).status === "done"));
+  await connector.stop();
+});
+
+test("waiting approval/input keeps the trigger waiting instead of failing, then reports completion", async () => {
+  const calls: RecordedCall[] = [];
+  const trigger: AwarenessTrigger = {
+    id: "trg_wait",
+    prompt: "send the report",
+    title: "Report",
+  };
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/agent-triggers/claim")) return { triggers: [trigger] };
+    if (call.url.includes("/agent-triggers/")) return { ok: true };
+    return {};
+  }, calls);
+  const client = new AwarenessClient(
+    { ...baseConfig, apiKey: "aw_test_key", memoryId: "mem_test" },
+    fetchImpl,
+  );
+  let polls = 0;
+  const agent: AwarenessAgent = {
+    async createTask() {
+      return { id: "task_wait" };
+    },
+    async getTask() {
+      polls += 1;
+      if (polls === 1) {
+        return {
+          id: "task_wait",
+          status: "running",
+          plan: [{ title: "Draft", status: "running" }],
+        };
+      }
+      if (polls <= 3) {
+        return {
+          id: "task_wait",
+          status: "waiting_approval",
+          question: "Approve sending the email?",
+        };
+      }
+      return { id: "task_wait", status: "succeeded", result: "sent after approval" };
+    },
+  };
+  const connector = new AwarenessConnector(client, agent, "u-owner", {
+    logger: { log: () => undefined, warn: () => undefined },
+    pollTaskMs: 1,
+  });
+  await connector.pollOnce();
+  await connector.whenIdle();
+  const resultCalls = calls.filter((call) => call.url.endsWith("/result"));
+  assert.equal(resultCalls.length, 1);
+  assert.equal((resultCalls[0].body as { status: string }).status, "done");
+  assert.equal((resultCalls[0].body as { result: string }).result, "sent after approval");
+  const waiting = calls.filter(
+    (call) =>
+      call.url.endsWith("/progress") && (call.body as { status?: string }).status === "waiting",
+  );
+  assert.equal(waiting.length, 1);
+  assert.equal((waiting[0].body as { message?: string }).message, "Approve sending the email?");
+  const waitingProgress =
+    (waiting[0].body as { progress?: Record<string, unknown> }).progress ?? {};
+  assert.equal(waitingProgress.waiting_for, "approval");
+  assert.equal(waitingProgress.task_status, "waiting_approval");
+  await connector.stop();
+});
+
+test("a task that stays waiting past the waiting budget fails without cancelling it", async () => {
+  const calls: RecordedCall[] = [];
+  const trigger: AwarenessTrigger = { id: "trg_stuck", prompt: "needs input", title: "Stuck" };
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/agent-triggers/claim")) return { triggers: [trigger] };
+    if (call.url.includes("/agent-triggers/")) return { ok: true };
+    return {};
+  }, calls);
+  const client = new AwarenessClient(
+    { ...baseConfig, apiKey: "aw_test_key", memoryId: "mem_test" },
+    fetchImpl,
+  );
+  let controls = 0;
+  const agent: AwarenessAgent = {
+    async createTask() {
+      return { id: "task_stuck" };
+    },
+    async getTask() {
+      return { id: "task_stuck", status: "waiting_input", question: "Which file should I use?" };
+    },
+    async control() {
+      controls += 1;
+      return { ok: true };
+    },
+  };
+  const connector = new AwarenessConnector(client, agent, "u-owner", {
+    logger: { log: () => undefined, warn: () => undefined },
+    pollTaskMs: 1,
+    waitingTimeoutMs: 120,
+  });
+  await connector.pollOnce();
+  await connector.whenIdle();
+  const result = calls.find((call) => call.url.endsWith("/result"));
+  assert.ok(result);
+  assert.equal((result.body as { status: string }).status, "failed");
+  assert.equal((result.body as { error: string }).error, "Which file should I use?");
+  assert.equal(controls, 0);
   await connector.stop();
 });
 

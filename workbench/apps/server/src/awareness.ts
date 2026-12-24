@@ -24,6 +24,10 @@ export interface AwarenessConfig {
   pollIntervalSec: number;
   heartbeatIntervalSec: number;
   triggerTimeoutSec: number;
+  /** How many claimed triggers this workspace runs in parallel (1鈥?0, default 3). */
+  maxConcurrent?: number;
+  /** How long a task waiting for in-app approval/input holds its trigger before failing. */
+  waitingTimeoutSec?: number;
   owner?: string;
 }
 
@@ -289,19 +293,31 @@ export class AwarenessConnector {
   private heartbeatTimer?: ReturnType<typeof setInterval>;
   private polling = false;
   private stopped = false;
-  private busy = new Set<string>();
+  private readonly inFlight = new Map<string, Promise<void>>();
   private registered = false;
   private readonly logger: Pick<Console, "log" | "warn">;
   private readonly pollTaskMs: number;
+  private readonly maxConcurrent: number;
+  private readonly waitingTimeoutMs: number;
 
   constructor(
     readonly client: AwarenessClient,
     private readonly agent: AwarenessAgent,
     private readonly owner: string,
-    options: { logger?: Pick<Console, "log" | "warn">; pollTaskMs?: number } = {},
+    options: {
+      logger?: Pick<Console, "log" | "warn">;
+      pollTaskMs?: number;
+      maxConcurrent?: number;
+      waitingTimeoutMs?: number;
+    } = {},
   ) {
     this.logger = options.logger ?? console;
     this.pollTaskMs = Math.max(1, options.pollTaskMs ?? 1500);
+    const configuredConcurrency = options.maxConcurrent ?? client.config.maxConcurrent ?? 3;
+    this.maxConcurrent = Math.max(1, Math.min(10, Math.trunc(configuredConcurrency) || 3));
+    const configuredWaiting =
+      options.waitingTimeoutMs ?? (client.config.waitingTimeoutSec ?? 1800) * 1000;
+    this.waitingTimeoutMs = Math.max(100, Math.trunc(configuredWaiting));
   }
 
   get deviceId() {
@@ -311,6 +327,18 @@ export class AwarenessConnector {
   /** True once the device is registered and the connector has not been stopped. */
   get active() {
     return this.registered && !this.stopped;
+  }
+
+  /** Number of claimed triggers currently executing (including tasks waiting for review/input). */
+  get activeCount() {
+    return this.inFlight.size;
+  }
+
+  /** Resolves once every claimed trigger handler has finished reporting back. */
+  async whenIdle() {
+    while (this.inFlight.size > 0) {
+      await Promise.allSettled([...this.inFlight.values()]);
+    }
   }
 
   async start(): Promise<boolean> {
@@ -335,7 +363,7 @@ export class AwarenessConnector {
     this.heartbeatTimer.unref?.();
     this.pollTimer.unref?.();
     this.logger.log(
-      `[Awareness] connector started: device=${this.deviceId} memory=${this.client.memoryId || "(pending)"} poll=${pollMs / 1000}s heartbeat=${heartbeatMs / 1000}s`,
+      `[Awareness] connector started: device=${this.deviceId} memory=${this.client.memoryId || "(pending)"} poll=${pollMs / 1000}s heartbeat=${heartbeatMs / 1000}s concurrency=${this.maxConcurrent}`,
     );
     return true;
   }
@@ -378,19 +406,16 @@ export class AwarenessConnector {
   }
 
   async pollOnce() {
-    if (this.stopped || this.polling || this.busy.size > 0 || !this.client.configured) return;
+    if (this.stopped || this.polling || !this.client.configured) return;
+    const slots = this.maxConcurrent - this.inFlight.size;
+    if (slots <= 0) return;
     this.polling = true;
     try {
       if (!this.client.ready) await this.client.resolveCredentials();
-      const triggers = await this.client.claimTriggers(1);
+      const triggers = await this.client.claimTriggers(slots);
       for (const trigger of triggers) {
-        if (!trigger?.id || this.busy.has(trigger.id)) continue;
-        this.busy.add(trigger.id);
-        try {
-          await this.handleTrigger(trigger);
-        } finally {
-          this.busy.delete(trigger.id);
-        }
+        if (!trigger?.id || this.inFlight.has(trigger.id)) continue;
+        this.launch(trigger);
       }
     } catch (error) {
       this.logger.warn(
@@ -399,6 +424,22 @@ export class AwarenessConnector {
     } finally {
       this.polling = false;
     }
+  }
+
+  /** Start one trigger without blocking the poll loop so claimed triggers run in parallel. */
+  private launch(trigger: AwarenessTrigger) {
+    const run = this.handleTrigger(trigger)
+      .catch(async (error) => {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn(`[Awareness] trigger ${trigger.id} crashed: ${message}`);
+        await this.client
+          .reportResult(trigger.id, "failed", { error: message })
+          .catch(() => undefined);
+      })
+      .finally(() => {
+        this.inFlight.delete(trigger.id);
+      });
+    this.inFlight.set(trigger.id, run);
   }
 
   private buildPrompt(trigger: AwarenessTrigger, memory: AwarenessRecallItem[]): string {
@@ -452,10 +493,15 @@ export class AwarenessConnector {
       this.logger.log(`[Awareness] trigger ${trigger.id} -> HyperCode task ${taskId}`);
 
       const timeoutMs = Math.max(30, this.client.config.triggerTimeoutSec || 600) * 1000;
-      const deadline = Date.now() + timeoutMs;
-      let lastMessage = "";
-      while (!this.stopped && Date.now() < deadline) {
+      let remainingMs = timeoutMs;
+      let waitingRemainingMs = this.waitingTimeoutMs;
+      let lastKey = "";
+      let lastTick = Date.now();
+      while (!this.stopped) {
         const current = await this.agent.getTask(this.owner, taskId);
+        const now = Date.now();
+        const elapsed = Math.max(0, now - lastTick);
+        lastTick = now;
         if (TERMINAL_STATUSES.has(current.status)) {
           if (current.status === "succeeded") {
             await this.client.reportResult(trigger.id, "done", {
@@ -476,13 +522,57 @@ export class AwarenessConnector {
           return;
         }
         if (PAUSED_STATUSES.has(current.status)) {
+          // A task waiting for in-app approval/input is not a failure: keep the
+          // trigger alive and surface the question so the user can answer in
+          // HyperCode; the connector resumes reporting once the task continues.
+          waitingRemainingMs -= elapsed;
+          if (waitingRemainingMs <= 0) {
+            await this.client.reportResult(trigger.id, "failed", {
+              result: typeof current.result === "string" ? current.result : undefined,
+              error:
+                current.question ||
+                (current.status === "waiting_approval"
+                  ? "HyperCode task is still waiting for in-app approval"
+                  : "HyperCode task is still waiting for input"),
+            });
+            return;
+          }
+          const question =
+            typeof current.question === "string" && current.question.trim()
+              ? current.question.trim()
+              : "";
+          const message =
+            question ||
+            (current.status === "waiting_approval"
+              ? "Waiting for in-app approval"
+              : "Waiting for your input");
+          const key = `${current.status}:${message}`;
+          if (key !== lastKey) {
+            lastKey = key;
+            await progress({
+              status: "waiting",
+              message,
+              progress: {
+                task_id: taskId,
+                task_status: current.status,
+                waiting_for: current.status === "waiting_approval" ? "approval" : "input",
+                ...(question ? { question } : {}),
+                plan: current.plan ?? [],
+              },
+            });
+          }
+          await sleep(this.pollTaskMs);
+          continue;
+        }
+        remainingMs -= elapsed;
+        if (remainingMs <= 0) {
+          try {
+            await this.agent.control?.(this.owner, taskId, "cancel");
+          } catch {
+            // task may already be terminal
+          }
           await this.client.reportResult(trigger.id, "failed", {
-            result: typeof current.result === "string" ? current.result : undefined,
-            error:
-              current.question ||
-              (current.status === "waiting_approval"
-                ? "HyperCode task is waiting for in-app approval"
-                : "HyperCode task is waiting for input"),
+            error: `HyperCode cloud task timed out after ${Math.round(timeoutMs / 1000)}s`,
           });
           return;
         }
@@ -490,8 +580,9 @@ export class AwarenessConnector {
           current.plan?.find((step) => step.status === "running")?.title ||
           current.plan?.find((step) => step.status === "pending")?.title;
         const message = activeStep || `HyperCode task ${current.status}`;
-        if (message !== lastMessage) {
-          lastMessage = message;
+        const key = `${current.status}:${message}`;
+        if (key !== lastKey) {
+          lastKey = key;
           await progress({
             status: "running",
             message,
@@ -503,16 +594,6 @@ export class AwarenessConnector {
           });
         }
         await sleep(this.pollTaskMs);
-      }
-      if (!this.stopped) {
-        try {
-          await this.agent.control?.(this.owner, taskId, "cancel");
-        } catch {
-          // task may already be terminal
-        }
-        await this.client.reportResult(trigger.id, "failed", {
-          error: `HyperCode cloud task timed out after ${Math.round(timeoutMs / 1000)}s`,
-        });
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -565,10 +646,18 @@ export interface AwarenessRuntimeOptions {
   pollIntervalSec?: number;
   heartbeatIntervalSec?: number;
   triggerTimeoutSec?: number;
+  maxConcurrent?: number;
+  waitingTimeoutSec?: number;
   defaultOwner?: string;
   fetchImpl?: typeof fetch;
   logger?: Pick<Console, "log" | "warn" | "error">;
   pollTaskMs?: number;
+}
+
+function boundedInt(value: unknown, fallback: number, min: number, max: number) {
+  const n = typeof value === "number" ? value : Number.parseInt(String(value ?? ""), 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.trunc(n)));
 }
 
 function errnoCode(error: unknown) {
@@ -621,6 +710,20 @@ export class AwarenessRuntime {
       pollIntervalSec: env?.pollIntervalSec || this.options.pollIntervalSec || 10,
       heartbeatIntervalSec: env?.heartbeatIntervalSec || this.options.heartbeatIntervalSec || 30,
       triggerTimeoutSec: env?.triggerTimeoutSec || this.options.triggerTimeoutSec || 600,
+      maxConcurrent: boundedInt(
+        env?.maxConcurrent ?? this.options.maxConcurrent ?? process.env.AWARENESS_MAX_CONCURRENT,
+        3,
+        1,
+        10,
+      ),
+      waitingTimeoutSec: boundedInt(
+        env?.waitingTimeoutSec ??
+          this.options.waitingTimeoutSec ??
+          process.env.AWARENESS_WAITING_TIMEOUT_SEC,
+        1800,
+        60,
+        86_400,
+      ),
       owner: env?.owner || this.options.defaultOwner,
     };
   }
@@ -638,6 +741,8 @@ export class AwarenessRuntime {
       pollIntervalSec: base.pollIntervalSec,
       heartbeatIntervalSec: base.heartbeatIntervalSec,
       triggerTimeoutSec: base.triggerTimeoutSec,
+      maxConcurrent: base.maxConcurrent,
+      waitingTimeoutSec: base.waitingTimeoutSec,
       owner: base.owner,
       ...(credentials.apiKey ? { apiKey: credentials.apiKey } : {}),
       ...(credentials.connectToken ? { connectToken: credentials.connectToken } : {}),

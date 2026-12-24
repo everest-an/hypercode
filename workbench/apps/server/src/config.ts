@@ -170,6 +170,8 @@ export function readConfig(): Config {
           pollIntervalSec: seconds("AWARENESS_POLL_SEC", 10, 2),
           heartbeatIntervalSec: seconds("AWARENESS_HEARTBEAT_SEC", 30, 10),
           triggerTimeoutSec: seconds("AWARENESS_TRIGGER_TIMEOUT_SEC", 600, 30),
+          maxConcurrent: Math.max(1, Math.min(10, seconds("AWARENESS_MAX_CONCURRENT", 3, 1))),
+          waitingTimeoutSec: seconds("AWARENESS_WAITING_TIMEOUT_SEC", 1800, 60),
           owner: process.env.AWARENESS_HYPERCODE_OWNER?.trim() || undefined,
         }
       : undefined;
