@@ -127,6 +127,99 @@ describe("legacy session migration", () => {
     }
   })
 
+  test("merges legacy auth entries and re-runs a v1 migration when old sessions are missing", async () => {
+    const root = fixture()
+    try {
+      const targetFile = path.join(root.target, "opencode.db")
+      const legacyFile = path.join(root.legacy, "opencode.db")
+      createDb(targetFile, { version: "20261223000000_new", session: "ses_target" })
+      createDb(legacyFile, { version: "20261101000000_old", session: "ses_legacy" })
+      writeFileSync(path.join(root.target, "auth.json"), JSON.stringify({ openai: { type: "api", key: "new" } }))
+      writeFileSync(
+        path.join(root.legacy, "auth.json"),
+        JSON.stringify({
+          openai: { type: "api", key: "old" },
+          deepseek: { type: "api", key: "legacy-deepseek" },
+        }),
+      )
+      writeFileSync(path.join(root.target, ".legacy-opencode-sessions-migrated"), JSON.stringify({ version: 1 }))
+
+      expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "merged", base: "target" })
+      expect(sessionIds(targetFile)).toEqual(["ses_legacy", "ses_target"])
+      expect(JSON.parse(readFileSync(path.join(root.target, "auth.json"), "utf8"))).toEqual({
+        openai: { type: "api", key: "new" },
+        deepseek: { type: "api", key: "legacy-deepseek" },
+      })
+      expect(JSON.parse(readFileSync(path.join(root.target, ".legacy-opencode-sessions-migrated"), "utf8")).version).toBe(2)
+
+      writeFileSync(
+        path.join(root.legacy, "auth.json"),
+        JSON.stringify({ anthropic: { type: "api", key: "legacy-anthropic" } }),
+      )
+      expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({
+        status: "skipped",
+        reason: "already-migrated",
+      })
+      expect(JSON.parse(readFileSync(path.join(root.target, "auth.json"), "utf8"))).toEqual({
+        openai: { type: "api", key: "new" },
+        deepseek: { type: "api", key: "legacy-deepseek" },
+        anthropic: { type: "api", key: "legacy-anthropic" },
+      })
+    } finally {
+      root.cleanup()
+    }
+  })
+
+  test("re-merges when OpenCode later writes new sessions into the legacy database", async () => {
+    const root = fixture()
+    try {
+      const targetFile = path.join(root.target, "opencode.db")
+      const legacyFile = path.join(root.legacy, "opencode.db")
+      createDb(targetFile, { version: "20261223000000_new", session: "ses_target" })
+      createDb(legacyFile, { version: "20261101000000_old", session: "ses_legacy" })
+      expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "merged", base: "target" })
+
+      const legacy = new Database(legacyFile)
+      legacy.run("INSERT INTO session_v2 VALUES (?, ?)", ["ses_opencode_new", "later OpenCode session"])
+      legacy.close()
+
+      expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "merged", base: "target" })
+      expect(sessionIds(targetFile)).toEqual(["ses_legacy", "ses_opencode_new", "ses_target"])
+    } finally {
+      root.cleanup()
+    }
+  })
+
+  test("carries legacy v1 session tables into the current database for the v1 migrator", async () => {
+    const root = fixture()
+    try {
+      const targetFile = path.join(root.target, "opencode.db")
+      const legacyFile = path.join(root.legacy, "opencode.db")
+      createDb(targetFile, { version: "20261223000000_new", session: "ses_target" })
+      mkdirSync(root.legacy, { recursive: true })
+      const legacy = new Database(legacyFile)
+      legacy.run("CREATE TABLE migration (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL)")
+      legacy.run("INSERT INTO migration VALUES (?, 0)", ["20261101000000_old"])
+      legacy.run("CREATE TABLE session (id TEXT PRIMARY KEY, title TEXT)")
+      legacy.run("INSERT INTO session VALUES (?, ?)", ["ses_legacy_v1", "legacy"])
+      legacy.run("CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, data TEXT NOT NULL)")
+      legacy.run("INSERT INTO message VALUES (?, ?, ?)", ["msg_1", "ses_legacy_v1", "{}"])
+      legacy.run("CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, data TEXT NOT NULL)")
+      legacy.run("INSERT INTO part VALUES (?, ?, ?, ?)", ["prt_1", "msg_1", "ses_legacy_v1", "{}"])
+      legacy.close()
+
+      expect(await migrateLegacySessions({ dataDir: root.target })).toEqual({ status: "merged", base: "target" })
+      const target = new Database(targetFile, { readonly: true })
+      expect(target.query("SELECT id FROM session").all()).toEqual([{ id: "ses_legacy_v1" }])
+      expect(target.query("SELECT id FROM message").all()).toEqual([{ id: "msg_1" }])
+      expect(target.query("SELECT id FROM part").all()).toEqual([{ id: "prt_1" }])
+      expect(sessionIds(targetFile)).toEqual(["ses_target"])
+      target.close()
+    } finally {
+      root.cleanup()
+    }
+  })
+
   test("copies a live WAL legacy database without renaming it while another connection holds it open", async () => {
     const root = fixture()
     try {

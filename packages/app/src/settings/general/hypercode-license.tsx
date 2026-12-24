@@ -2,7 +2,8 @@ import { Show, createMemo, createResource, createSignal, onCleanup, onMount, typ
 import { Button } from "@opencode/ui/button"
 import { TextInput } from "@opencode/ui/text-input"
 import { useLanguage } from "@/runtime/i18n/language"
-import { useServerSDK } from "@/runtime/server/client"
+import { ServerConnection, useServers } from "@/runtime/server/registry"
+import { useGlobal } from "@/runtime/server/runtime"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
 import {
@@ -18,7 +19,8 @@ const TOP_UP_DEADLINE_MS = 10 * 60 * 1000
 
 export const HypercodeLicenseSettings: Component = () => {
   const language = useLanguage()
-  const sdk = useServerSDK()
+  const global = useGlobal()
+  const servers = useServers()
   const api = hypercodeBridge()
   const available = typeof window !== "undefined" && !!api?.license
 
@@ -71,8 +73,16 @@ export const HypercodeLicenseSettings: Component = () => {
   }
 
   // The engine caches config and credentials for the process lifetime. Reloading the location makes it
-  // pick up the provider and key pairing/top-up just wrote, without restarting the app.
-  const reloadServer = () => sdk.api.location.reload().catch(() => undefined)
+  // pick up the provider and key pairing/top-up just wrote, without restarting the app. This settings
+  // page is not inside a ServerProvider, so resolve the local server through the global registry.
+  const reloadServer = () => {
+    const connection =
+      servers.list.find((item) => servers.local(item)) ??
+      servers.list.find((item) => servers.current(item)) ??
+      servers.list[0]
+    const context = connection ? global.serverCtx(ServerConnection.key(connection)) : undefined
+    return context?.sdk.api.location.reload().catch(() => undefined) ?? Promise.resolve()
+  }
 
   onMount(() => {
     if (available) void refreshBalance()

@@ -71,12 +71,17 @@ describe("serviceFile", () => {
     writeFileSync(path.join(currentState, "service-prod.json"), JSON.stringify({ pid: 7 }))
     writeFileSync(path.join(legacyState, "other.json"), JSON.stringify({ keep: false }))
     writeFileSync(path.join(legacyConfig, "service-prod.json"), JSON.stringify({ port: 13420 }))
+    writeFileSync(path.join(legacyConfig, "opencode.json"), JSON.stringify({ provider: { deepseek: {} } }))
+    writeFileSync(path.join(currentConfig, "opencode.json"), JSON.stringify({ provider: { keep: {} } }))
+    writeFileSync(path.join(legacyConfig, "opencode.jsonc"), "{ // old provider config\n}")
 
     migrateLegacyServiceFiles()
 
     expect(readFileSync(path.join(currentState, "service-prod.json"), "utf8")).toBe(JSON.stringify({ pid: 7 }))
     expect(readFileSync(path.join(currentState, "service.json"), "utf8")).toBe(JSON.stringify({ pid: 43 }))
     expect(readFileSync(path.join(currentConfig, "service-prod.json"), "utf8")).toBe(JSON.stringify({ port: 13420 }))
+    expect(readFileSync(path.join(currentConfig, "opencode.json"), "utf8")).toBe(JSON.stringify({ provider: { keep: {} } }))
+    expect(readFileSync(path.join(currentConfig, "opencode.jsonc"), "utf8")).toBe("{ // old provider config\n}")
     expect(() => readFileSync(path.join(currentState, "other.json"), "utf8")).toThrow()
   })
 

@@ -31,6 +31,24 @@ export function migrateLegacyServiceFiles() {
   if (process.env.OPENCODE_CONFIG_DIR) return
   const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config")
   migrateServiceDirectory(path.join(configHome, "opencode"), path.join(configHome, "hypercode"))
+  migrateConfigFiles(path.join(configHome, "opencode"), path.join(configHome, "hypercode"))
+}
+
+const CONFIG_FILES = ["opencode.json", "opencode.jsonc", "hypercode.json", "hypercode.jsonc"]
+
+function migrateConfigFiles(from: string, to: string) {
+  for (const name of CONFIG_FILES) {
+    const source = path.join(from, name)
+    const target = path.join(to, name)
+    if (!existsSync(source) || existsSync(target)) continue
+    try {
+      mkdirSync(to, { recursive: true, mode: 0o700 })
+      copyFileSync(source, target)
+      chmodSync(target, 0o600)
+    } catch {
+      // Best effort: a failed copy must not stop the app from starting.
+    }
+  }
 }
 
 function migrateServiceDirectory(from: string, to: string) {
