@@ -469,6 +469,22 @@ export class AwarenessConnector {
         );
       });
     let taskId: string | undefined;
+    const timeline: Array<{ at: string; kind: string; title: string; detail?: string }> = [];
+    const pushTimeline = (kind: string, title: string, detail?: string) => {
+      const last = timeline[timeline.length - 1];
+      const cleanTitle = title.slice(0, 200);
+      const cleanDetail = detail ? detail.slice(0, 400) : undefined;
+      if (last && last.kind === kind && last.title === cleanTitle && last.detail === cleanDetail) {
+        return;
+      }
+      timeline.push({
+        at: new Date().toISOString(),
+        kind,
+        title: cleanTitle,
+        ...(cleanDetail ? { detail: cleanDetail } : {}),
+      });
+      if (timeline.length > 30) timeline.splice(0, timeline.length - 30);
+    };
     try {
       await progress({ status: "running", message: "HyperCode cloud task starting" });
       const memory = await this.client
@@ -490,6 +506,7 @@ export class AwarenessConnector {
         `awareness-trigger:${trigger.id}`,
       );
       taskId = task.id;
+      pushTimeline("task", "HyperCode task created", taskId);
       this.logger.log(`[Awareness] trigger ${trigger.id} -> HyperCode task ${taskId}`);
 
       const timeoutMs = Math.max(30, this.client.config.triggerTimeoutSec || 600) * 1000;
@@ -549,6 +566,7 @@ export class AwarenessConnector {
           const key = `${current.status}:${message}`;
           if (key !== lastKey) {
             lastKey = key;
+            pushTimeline("waiting", message, question || undefined);
             await progress({
               status: "waiting",
               message,
@@ -558,6 +576,7 @@ export class AwarenessConnector {
                 waiting_for: current.status === "waiting_approval" ? "approval" : "input",
                 ...(question ? { question } : {}),
                 plan: current.plan ?? [],
+                timeline: [...timeline],
               },
             });
           }
@@ -583,6 +602,7 @@ export class AwarenessConnector {
         const key = `${current.status}:${message}`;
         if (key !== lastKey) {
           lastKey = key;
+          pushTimeline("step", message, activeStep);
           await progress({
             status: "running",
             message,
@@ -590,6 +610,7 @@ export class AwarenessConnector {
               task_id: taskId,
               task_status: current.status,
               plan: current.plan ?? [],
+              timeline: [...timeline],
             },
           });
         }
