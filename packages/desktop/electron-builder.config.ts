@@ -235,7 +235,9 @@ const getBase = (appId: string): Configuration => {
     win: {
       icon: `resources/icons/icon.ico`,
       target: ["nsis"],
-      verifyUpdateCodeSignature: false,
+      // Keep true so app-update.yml pins the signer's publisherName and electron-updater rejects updates
+      // signed by any other certificate.
+      verifyUpdateCodeSignature: true,
       ...winSigningOptions(),
     },
     nsis: {
