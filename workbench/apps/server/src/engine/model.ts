@@ -52,6 +52,22 @@ export async function executeModelTask(
     );
     return result;
   };
+  const completeTask = async (summary: string) => {
+    const artifact = await service.artifact(
+      owner,
+      task,
+      "report",
+      task.title,
+      summary,
+      { evidence: task.evidence },
+      "final",
+    );
+    task = await ctx.checkpoint({
+      artifactIds: [...new Set([...task.artifactIds, artifact.id])],
+    });
+    outcome = await service.finish(task, ctx, summary);
+    return { complete: true };
+  };
   const tool = <T extends z.ZodType>(
     name: string,
     description: string,
@@ -316,22 +332,7 @@ export async function executeModelTask(
       "finish_task",
       "Finish only when the requested outcome is actually achieved",
       z.object({ summary: z.string().min(1).max(8000) }),
-      async ({ summary }) => {
-        const artifact = await service.artifact(
-          owner,
-          task,
-          "report",
-          task.title,
-          summary,
-          { evidence: task.evidence },
-          "final",
-        );
-        task = await ctx.checkpoint({
-          artifactIds: [...new Set([...task.artifactIds, artifact.id])],
-        });
-        outcome = await service.finish(task, ctx, summary);
-        return { complete: true };
-      },
+      async ({ summary }) => completeTask(summary),
     ),
   ];
   const identity = await service.db.get<{ name: string; tone: string }>(
@@ -407,12 +408,26 @@ export async function executeModelTask(
   });
   if (runError) throw new Error(runError);
   if (text) await ctx.event("step", "Agent update", text.slice(0, 12000));
-  return (
-    outcome ?? {
-      status: "waiting_input",
-      question:
-        "The agent reached the end of this run without confirming completion. Give it a follow-up instruction to continue.",
-      state: { ...task.state, lastUpdate: text },
-    }
-  );
+  if (outcome) return outcome;
+  const taskInput =
+    task.input && typeof task.input === "object"
+      ? (task.input as Record<string, unknown>)
+      : {};
+  const cloudTriggerTask =
+    typeof taskInput.awareness_trigger_id === "string" &&
+    taskInput.awareness_trigger_id.trim().length > 0;
+  if (cloudTriggerTask && text.trim()) {
+    // Awareness cloud triggers are one-shot jobs from the workbench. If the model
+    // answered in text instead of calling finish_task, treat that reply as the
+    // result so the trigger (and any goal/step waiting on it) completes instead
+    // of stalling in waiting_input forever.
+    await completeTask(text.trim().slice(0, 8000));
+    return outcome!;
+  }
+  return {
+    status: "waiting_input",
+    question:
+      "The agent reached the end of this run without confirming completion. Give it a follow-up instruction to continue.",
+    state: { ...task.state, lastUpdate: text },
+  };
 }

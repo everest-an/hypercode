@@ -291,3 +291,48 @@ test("browser reads keep observation identity distinct while reusing one session
   assert.equal(sessionIds.size, 1, "both reads should reuse the same browser session");
   assert.equal(new Set(webEvidence.map((item) => item.id)).size, 2);
 });
+
+test("cloud trigger task treats a text-only model reply as the result instead of waiting", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-model-trigger-text-"));
+  const db = await createStore();
+  const mock = createDemoModel({ latency: 0, firstByteDelay: 0 });
+  await mock.start();
+  const previousBase = process.env.OPENAI_BASE_URL;
+  const previousKey = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_BASE_URL = `${mock.url}/v1`;
+  process.env.OPENAI_API_KEY = "local-demo-test";
+  t.after(async () => {
+    if (previousBase === undefined) delete process.env.OPENAI_BASE_URL;
+    else process.env.OPENAI_BASE_URL = previousBase;
+    if (previousKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = previousKey;
+    await mock.stop();
+  });
+  const server = await createApp(db, {
+    mode: "sample",
+    port: 8787,
+    host: "127.0.0.1",
+    publicUrl: "http://localhost:8787",
+    dataDir: directory,
+    agentBackend: "model",
+    intelligenceApiKey: "test-project-key-never-sent",
+    model: demoModel,
+    googleRedirectUri: "http://localhost:8787/api/google/callback",
+    allowedOrigins: [],
+  });
+  try {
+    const task = await server.agent.createTask("owner", {
+      prompt: "Reply with a short status",
+      input: { awareness_trigger_id: "trg_test" },
+    });
+    await server.agent.worker.tick();
+    const result = await server.agent.detail("owner", task.id);
+    assert.equal(result.task.status, "succeeded", result.task.question ?? result.task.error ?? "");
+    assert.match(String(result.task.result), /awareness\.market deals board/);
+    assert.ok(result.task.artifactIds.length >= 1, "text completion still saves a report artifact");
+  } finally {
+    await server.agent.stop();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

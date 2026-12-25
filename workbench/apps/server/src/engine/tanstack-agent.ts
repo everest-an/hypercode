@@ -112,6 +112,48 @@ function responsesFetch(input: string | URL | Request, init: RequestInit = {}) {
   return fetch(input, init);
 }
 
+/**
+ * DeepSeek's thinking mode streams `delta.reasoning_content` outside the OpenAI wire
+ * format and requires that reasoning to be sent back on the assistant tool-call
+ * message in the next request. @tanstack/ai stores it on `message.thinking` once
+ * `extractReasoning` reads it, but its Chat Completions message converter only
+ * emits role/content/tool_calls. Without both hooks a tool-using turn fails with
+ * `400 The reasoning_content in the thinking mode must be passed back to the API`.
+ */
+type ReasoningAdapter = {
+  extractReasoning?: (chunk: unknown) => { text: string } | undefined;
+  convertMessage?: (message: unknown) => unknown;
+};
+
+export function preserveDeepSeekReasoning<T extends object>(adapter: T): T {
+  const target = adapter as T & ReasoningAdapter;
+  target.extractReasoning = (chunk: unknown) => {
+    const delta = (
+      chunk as { choices?: Array<{ delta?: { reasoning_content?: unknown; reasoning?: unknown } }> }
+    )?.choices?.[0]?.delta;
+    const raw = delta?.reasoning_content ?? delta?.reasoning;
+    return typeof raw === "string" && raw.length > 0 ? { text: raw } : undefined;
+  };
+  const convert = target.convertMessage?.bind(target);
+  if (convert) {
+    target.convertMessage = (message: unknown) => {
+      const converted = convert(message);
+      if (!converted || typeof converted !== "object") return converted;
+      const source = message as {
+        toolCalls?: unknown[];
+        thinking?: unknown;
+      };
+      const hasToolCalls = Array.isArray(source?.toolCalls) && source.toolCalls.length > 0;
+      const thinking = typeof source?.thinking === "string" ? source.thinking : "";
+      if (hasToolCalls && thinking && (converted as { role?: string }).role === "assistant") {
+        return { ...(converted as Record<string, unknown>), reasoning_content: thinking };
+      }
+      return converted;
+    };
+  }
+  return adapter;
+}
+
 // Same "provider/model" strings, env vars and base URL formats as the AI SDK resolver in
 // @copilotkit/runtime. Each provider SDK retries transient failures up to MODEL_MAX_RETRIES times.
 function adapter(spec: string, owner?: string) {
@@ -143,9 +185,11 @@ function adapter(spec: string, owner?: string) {
         process.env.OPENAI_CHAT_COMPLETIONS === "1" ||
         /^deepseek/i.test(id) ||
         process.env.OPENAI_BASE_URL?.includes("/internal/llm/") === true;
-      return chatCompletions
-        ? openaiChatCompletions(id as OpenAIChatModel, config)
-        : openaiText(id as OpenAIChatModel, { ...config, fetch: responsesFetch });
+      if (chatCompletions) {
+        const chatAdapter = openaiChatCompletions(id as OpenAIChatModel, config);
+        return /^deepseek/i.test(id) ? preserveDeepSeekReasoning(chatAdapter) : chatAdapter;
+      }
+      return openaiText(id as OpenAIChatModel, { ...config, fetch: responsesFetch });
     }
     case "anthropic":
       // The AI SDK base URL ends in /v1; the Anthropic SDK adds /v1 itself.
