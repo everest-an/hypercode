@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -469,6 +469,103 @@ test("cloud workspace runtime rejects invalid credentials without saving them", 
     assert.equal(runtime.status().configured, false);
     assert.equal(agent.awareness, undefined);
     await assert.rejects(readFile(join(directory, "awareness.json"), "utf8"));
+  } finally {
+    await runtime.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("shared runtime keeps isolated per-owner Awareness connectors and restores them", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-awareness-shared-"));
+  const calls: RecordedCall[] = [];
+  const fetchImpl = makeFetch((call) => {
+    if (call.url.endsWith("/onboarding/connect")) {
+      const token = (call.body as { token?: string } | undefined)?.token;
+      if (token === "tok-a") return { api_key: "aw_key_a", memory_id: "mem_a" };
+      if (token === "tok-b") return { api_key: "aw_key_b", memory_id: "mem_b" };
+      return new Response(JSON.stringify({ detail: "invalid" }), { status: 401 });
+    }
+    if (call.url.endsWith("/agent-devices/register")) return { ok: true };
+    if (call.url.endsWith("/agent-triggers/claim")) return { triggers: [] };
+    if (call.url.endsWith("/agent-devices/heartbeat")) return { ok: true };
+    return { results: [] };
+  }, calls);
+  const scoped = new Map<string, unknown>();
+  const agent: AwarenessAgentTarget = {
+    awareness: undefined,
+    setAwareness(owner, client) {
+      if (client) scoped.set(owner, client);
+      else scoped.delete(owner);
+    },
+    async createTask() {
+      return { id: "task_none" };
+    },
+    async getTask() {
+      return { id: "task_none", status: "succeeded", result: "ok" };
+    },
+  };
+  const options = {
+    dataDir: directory,
+    apiBase: "https://awareness.test/api/v1",
+    deviceId: "hypercode-shared",
+    sharedAccounts: true,
+    fetchImpl,
+    logger: { log: () => undefined, warn: () => undefined, error: () => undefined },
+    pollTaskMs: 1,
+  };
+  const runtime = new AwarenessRuntime(agent, options);
+  try {
+    assert.equal((await runtime.connect({ connect_token: "tok-a" }, "u-a")).memory_id, "mem_a");
+    assert.equal((await runtime.connect({ connect_token: "tok-b" }, "u-b")).memory_id, "mem_b");
+    assert.equal(runtime.status("u-a").state, "connected");
+    assert.equal(runtime.status("u-a").owner, "u-a");
+    assert.equal(runtime.status("u-b").memory_id, "mem_b");
+    assert.equal(runtime.status("u-missing").state, "disconnected");
+    assert.notEqual(scoped.get("u-a"), scoped.get("u-b"));
+    assert.ok(scoped.get("u-a") && scoped.get("u-b"));
+    const files = (await readdir(directory)).filter((name) => name.startsWith("awareness-"));
+    assert.equal(files.length, 2);
+    await assert.rejects(readFile(join(directory, "awareness.json"), "utf8"));
+
+    // Disconnect only removes owner A; owner B stays connected.
+    const disconnectedA = await runtime.disconnect("u-a");
+    assert.equal(disconnectedA.state, "disconnected");
+    assert.equal(runtime.status("u-b").state, "connected");
+    assert.equal(scoped.has("u-a"), false);
+    assert.equal(scoped.has("u-b"), true);
+    assert.equal((await readdir(directory)).filter((name) => name.startsWith("awareness-")).length, 1);
+    await runtime.stop();
+
+    // A new shared runtime restores owner B from disk without re-exchanging the token.
+    const restoredScoped = new Map<string, unknown>();
+    const restoredAgent: AwarenessAgentTarget = {
+      setAwareness(owner, client) {
+        if (client) restoredScoped.set(owner, client);
+        else restoredScoped.delete(owner);
+      },
+      async createTask() {
+        return { id: "task_none" };
+      },
+      async getTask() {
+        return { id: "task_none", status: "succeeded", result: "ok" };
+      },
+    };
+    const exchangesBefore = calls.filter((call) => call.url.endsWith("/onboarding/connect")).length;
+    const restored = new AwarenessRuntime(restoredAgent, options);
+    try {
+      assert.equal(await restored.start(), true);
+      assert.equal(restored.status("u-a").state, "disconnected");
+      assert.equal(restored.status("u-b").state, "connected");
+      assert.equal(restored.status("u-b").source, "stored");
+      assert.equal(restoredScoped.has("u-a"), false);
+      assert.equal(restoredScoped.has("u-b"), true);
+      assert.equal(
+        calls.filter((call) => call.url.endsWith("/onboarding/connect")).length,
+        exchangesBefore,
+      );
+    } finally {
+      await restored.stop();
+    }
   } finally {
     await runtime.stop();
     await rm(directory, { recursive: true, force: true });

@@ -202,6 +202,7 @@ export async function createApp(
     heartbeatIntervalSec: config.awareness?.heartbeatIntervalSec,
     triggerTimeoutSec: config.awareness?.triggerTimeoutSec,
     defaultOwner: awarenessOwner,
+    sharedAccounts: config.sharedAccounts,
   });
   const intelligence =
     config.threadsMode === "local"
@@ -678,7 +679,7 @@ export async function createApp(
         ? { ...connection, status: "unavailable" }
         : connection,
     );
-    const awarenessStatus = awareness.status();
+    const awarenessStatus = awareness.status(c.get("owner"));
     snapshot.connections.push({
       id: "awareness",
       name: "Awareness",
@@ -693,7 +694,7 @@ export async function createApp(
     });
     return c.json({ ...snapshot, computerEnabled: await computer.canUse(c.get("owner")) });
   });
-  app.get("/api/awareness", (c) => c.json(awareness.status()));
+  app.get("/api/awareness", (c) => c.json(awareness.status(c.get("owner"))));
   app.post("/api/awareness/connect", async (c) => {
     const body = z
       .object({
@@ -712,7 +713,7 @@ export async function createApp(
     }
   });
   app.post("/api/awareness/disconnect", async (c) =>
-    c.json(await awareness.disconnect()),
+    c.json(await awareness.disconnect(c.get("owner"))),
   );
   app.get("/api/mailbox", async (c) => c.json(await mailbox.view(c.get("owner"))));
   app.put("/api/mailbox", async (c) => {

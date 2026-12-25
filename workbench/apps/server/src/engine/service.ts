@@ -45,6 +45,8 @@ export class AgentService {
   readonly worker: TaskWorker;
   /** Set by the Awareness connector runtime; enables shared memory tools + trigger tasks. */
   awareness?: AwarenessClient;
+  /** Shared-account runtime: one Awareness client per workspace owner. */
+  private readonly awarenessByOwner = new Map<string, AwarenessClient>();
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -61,6 +63,25 @@ export class AgentService {
     this.worker = new TaskWorker(db, (owner, task, context) => this.execute(owner, task, context), {
       settled: (owner, task) => this.publishOutcome(owner, task),
     });
+  }
+  /** Called by the Awareness runtime when an owner's workspace connects or disconnects. */
+  setAwareness(owner: string, client?: AwarenessClient) {
+    if (client) {
+      this.awarenessByOwner.set(owner, client);
+      if (!this.config.sharedAccounts) this.awareness = client;
+    } else {
+      this.awarenessByOwner.delete(owner);
+      if (!this.config.sharedAccounts) this.awareness = undefined;
+    }
+  }
+  /** Resolve the Awareness memory client for a specific workspace owner. */
+  awarenessFor(owner?: string): AwarenessClient | undefined {
+    if (owner) {
+      const scoped = this.awarenessByOwner.get(owner);
+      if (scoped) return scoped;
+    }
+    if (this.config.sharedAccounts) return undefined;
+    return this.awareness;
   }
   start() {
     this.worker.start();
@@ -311,6 +332,15 @@ export class AgentService {
     });
     return updated;
   }
+  async approveAction(owner: string, id: string, decision: "approve" | "deny") {
+    const task = await this.getTask(owner, id);
+    if (task.status !== "waiting_approval" || !task.actionId)
+      throw new AppError("This task is not waiting for approval", 409);
+    const proposal = await this.db.get<ActionProposal>(owner, "actions", task.actionId);
+    if (!proposal) throw new AppError("Action proposal not found", 404);
+    return this.actions.decide(owner, proposal.id, proposal.hash, decision);
+  }
+
   async answer(
     owner: string,
     id: string,

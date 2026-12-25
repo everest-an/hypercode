@@ -11,7 +11,8 @@
  *   - exposes shared Awareness memory recall/write helpers to the cloud agent,
  *   - persists credentials saved from the cloud workspace UI (mode 0600).
  */
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 export interface AwarenessConfig {
@@ -69,6 +70,13 @@ export interface AwarenessAgent {
     id: string,
     action: "pause" | "resume" | "cancel" | "retry",
   ): Promise<unknown>;
+  answer?(
+    owner: string,
+    id: string,
+    answer: string,
+    fields?: Record<string, string | boolean>,
+  ): Promise<unknown>;
+  decideAction?(owner: string, id: string, decision: "approve" | "deny"): Promise<unknown>;
 }
 
 export interface AwarenessRecallItem {
@@ -252,6 +260,18 @@ export class AwarenessClient {
       { device_id: this.config.deviceId, limit: Math.max(1, Math.min(10, limit)) },
     );
     return Array.isArray(data) ? data : Array.isArray(data?.triggers) ? data.triggers : [];
+  }
+
+  async getTrigger(triggerId: string): Promise<AwarenessTrigger | null> {
+    await this.resolveCredentials();
+    try {
+      return await this.request<AwarenessTrigger>(
+        "GET",
+        `/agent-triggers/${encodeURIComponent(triggerId)}`,
+      );
+    } catch {
+      return null;
+    }
   }
 
   async reportProgress(
@@ -514,6 +534,7 @@ export class AwarenessConnector {
       let waitingRemainingMs = this.waitingTimeoutMs;
       let lastKey = "";
       let lastTick = Date.now();
+      let lastResponseId = "";
       while (!this.stopped) {
         const current = await this.agent.getTask(this.owner, taskId);
         const now = Date.now();
@@ -553,6 +574,84 @@ export class AwarenessConnector {
                   : "HyperCode task is still waiting for input"),
             });
             return;
+          }
+          // Human reply submitted from Awareness (POST /ai-colleagues/waiting/{id}/respond).
+          const fresh = await this.client.getTrigger(trigger.id);
+          const freshPayload =
+            fresh?.payload && typeof fresh.payload === "object"
+              ? (fresh.payload as {
+                  human_response?: { id?: string; answer?: string; decision?: string };
+                })
+              : {};
+          const humanResponse = freshPayload.human_response;
+          if (humanResponse?.id && humanResponse.id !== lastResponseId) {
+            lastResponseId = String(humanResponse.id);
+            if (
+              current.status === "waiting_input" &&
+              humanResponse.answer &&
+              typeof this.agent.answer === "function"
+            ) {
+              try {
+                await this.agent.answer(this.owner, taskId, String(humanResponse.answer));
+                pushTimeline(
+                  "task",
+                  "Human reply received — continuing",
+                  String(humanResponse.answer).slice(0, 120),
+                );
+                lastKey = "";
+                await progress({
+                  status: "running",
+                  message: "Human reply received — continuing",
+                  progress: {
+                    task_id: taskId,
+                    task_status: "queued",
+                    plan: current.plan ?? [],
+                    timeline: [...timeline],
+                  },
+                });
+                await sleep(this.pollTaskMs);
+                continue;
+              } catch (error) {
+                this.logger.warn(
+                  `[Awareness] failed to deliver human reply for ${trigger.id}: ${
+                    error instanceof Error ? error.message : String(error)
+                  }`,
+                );
+              }
+            }
+            if (
+              current.status === "waiting_approval" &&
+              (humanResponse.decision === "approve" || humanResponse.decision === "deny") &&
+              typeof this.agent.decideAction === "function"
+            ) {
+              try {
+                await this.agent.decideAction(this.owner, taskId, humanResponse.decision);
+                pushTimeline(
+                  "task",
+                  "Human decision received — continuing",
+                  humanResponse.decision,
+                );
+                lastKey = "";
+                await progress({
+                  status: "running",
+                  message: "Human decision received — continuing",
+                  progress: {
+                    task_id: taskId,
+                    task_status: "queued",
+                    plan: current.plan ?? [],
+                    timeline: [...timeline],
+                  },
+                });
+                await sleep(this.pollTaskMs);
+                continue;
+              } catch (error) {
+                this.logger.warn(
+                  `[Awareness] failed to deliver human decision for ${trigger.id}: ${
+                    error instanceof Error ? error.message : String(error)
+                  }`,
+                );
+              }
+            }
           }
           const question =
             typeof current.question === "string" && current.question.trim()
@@ -656,6 +755,8 @@ export interface AwarenessRuntimeStatus {
 export interface AwarenessAgentTarget extends AwarenessAgent {
   /** The agent's shared-memory client; set/cleared as the workspace connects or disconnects. */
   awareness?: AwarenessClient;
+  /** Per-owner shared-memory client setter (used by shared-account runtimes). */
+  setAwareness?(owner: string, client?: AwarenessClient): void;
 }
 
 export interface AwarenessRuntimeOptions {
@@ -670,6 +771,8 @@ export interface AwarenessRuntimeOptions {
   maxConcurrent?: number;
   waitingTimeoutSec?: number;
   defaultOwner?: string;
+  /** Shared runtime: keep one isolated Awareness connector per workspace owner. */
+  sharedAccounts?: boolean;
   fetchImpl?: typeof fetch;
   logger?: Pick<Console, "log" | "warn" | "error">;
   pollTaskMs?: number;
@@ -692,15 +795,28 @@ function errnoCode(error: unknown) {
  * env credentials, credentials pasted in the app (stored as awareness.json in
  * the private data dir), the connector lifecycle, and safe status reporting.
  */
+interface AwarenessOwnerState {
+  owner: string;
+  client?: AwarenessClient;
+  connector?: AwarenessConnector;
+  source?: "env" | "stored" | "runtime";
+  connectedAt?: string;
+  lastError?: string;
+}
+
+/**
+ * Owns the cloud workspace's optional Awareness membership at runtime:
+ * env credentials, credentials pasted in the app (stored as awareness.json in
+ * the private data dir — or one awareness-<hash>.json per owner in shared
+ * multi-account runtimes), per-owner connector lifecycles, and safe status
+ * reporting.
+ */
 export class AwarenessRuntime {
-  private client?: AwarenessClient;
-  private connector?: AwarenessConnector;
-  private owner?: string;
-  private source?: "env" | "stored" | "runtime";
-  private connectedAt?: string;
-  private lastError?: string;
+  private readonly states = new Map<string, AwarenessOwnerState>();
+  private primaryOwner?: string;
   private readonly logger: Pick<Console, "log" | "warn" | "error">;
   private readonly file: string;
+  private readonly sharedAccounts: boolean;
 
   constructor(
     private readonly agent: AwarenessAgentTarget,
@@ -708,6 +824,7 @@ export class AwarenessRuntime {
   ) {
     this.logger = options.logger ?? console;
     this.file = join(options.dataDir, "awareness.json");
+    this.sharedAccounts = Boolean(options.sharedAccounts);
   }
 
   private baseConfig() {
@@ -775,8 +892,90 @@ export class AwarenessRuntime {
     return new AwarenessClient(config, this.options.fetchImpl);
   }
 
+  private setAgentAwareness(owner: string, client?: AwarenessClient) {
+    const target = this.agent as AwarenessAgentTarget & {
+      setAwareness?: (owner: string, client?: AwarenessClient) => void;
+    };
+    if (typeof target.setAwareness === "function") {
+      target.setAwareness(owner, client);
+    } else {
+      target.awareness = client;
+    }
+  }
+
+  private targetOwner(owner?: string): string | undefined {
+    const explicit = owner?.trim();
+    if (explicit) return explicit;
+    if (!this.sharedAccounts) {
+      return this.primaryOwner || this.options.defaultOwner || this.baseConfig().owner;
+    }
+    return this.options.defaultOwner || this.baseConfig().owner;
+  }
+
+  private storedFile(owner: string): string {
+    if (!this.sharedAccounts) return this.file;
+    const hash = createHash("sha256").update(owner).digest("hex").slice(0, 16);
+    return join(this.options.dataDir, `awareness-${hash}.json`);
+  }
+
   async start(): Promise<boolean> {
-    const stored = await this.readStored();
+    if (this.sharedAccounts) {
+      let restored = 0;
+      let names: string[] = [];
+      try {
+        await mkdir(this.options.dataDir, { recursive: true, mode: 0o700 });
+        names = await readdir(this.options.dataDir);
+      } catch {
+        names = [];
+      }
+      for (const name of names.sort()) {
+        if (name !== "awareness.json" && !/^awareness-[a-f0-9]{16}\.json$/.test(name)) continue;
+        const stored = await this.readStoredFile(join(this.options.dataDir, name));
+        if (!stored) continue;
+        const owner = stored.owner || this.options.defaultOwner || this.baseConfig().owner;
+        if (!owner) {
+          this.logger.warn(`[Awareness] ignoring ${name}: no owner recorded`);
+          continue;
+        }
+        if (this.states.has(owner)) continue;
+        try {
+          const client = this.newClient(
+            this.clientConfig({ apiKey: stored.api_key, memoryId: stored.memory_id }),
+          );
+          await this.attach(client, owner, "stored", stored.connected_at);
+          restored += 1;
+          this.logger.log(`[Awareness] restored cloud workspace connection: ${stored.memory_id}`);
+        } catch (error) {
+          this.recordError(owner, error);
+        }
+      }
+      const env = this.options.env;
+      if (env && (env.connectToken || (env.apiKey && env.memoryId))) {
+        const owner = env.owner || this.options.defaultOwner;
+        if (!owner) {
+          this.logger.warn(
+            "[Awareness] env connector skipped: AWARENESS_HYPERCODE_OWNER is required for shared-account deployments",
+          );
+        } else if (!this.states.has(owner)) {
+          try {
+            const client = this.newClient(
+              this.clientConfig({
+                apiKey: env.apiKey,
+                connectToken: env.connectToken,
+                memoryId: env.memoryId,
+              }),
+            );
+            await this.attach(client, owner, "env");
+            restored += 1;
+          } catch (error) {
+            this.recordError(owner, error);
+          }
+        }
+      }
+      return restored > 0;
+    }
+
+    const stored = await this.readStoredFile(this.file);
     if (stored) {
       try {
         const client = this.newClient(
@@ -791,8 +990,10 @@ export class AwarenessRuntime {
         this.logger.log(`[Awareness] restored cloud workspace connection: ${stored.memory_id}`);
         return true;
       } catch (error) {
-        this.lastError = error instanceof Error ? error.message : String(error);
-        this.logger.warn(`[Awareness] stored credentials failed: ${this.lastError}`);
+        this.recordError(
+          stored.owner || this.baseConfig().owner || this.options.defaultOwner || "local-user",
+          error,
+        );
       }
     }
     const env = this.options.env;
@@ -807,18 +1008,26 @@ export class AwarenessRuntime {
         );
         const owner = env.owner || this.options.defaultOwner;
         if (!owner) {
-          this.lastError = "AWARENESS_HYPERCODE_OWNER is required for shared-account deployments";
-          this.logger.warn(`[Awareness] ${this.lastError}`);
+          this.logger.warn(
+            "[Awareness] AWARENESS_HYPERCODE_OWNER is required for shared-account deployments",
+          );
           return false;
         }
         await this.attach(client, owner, "env");
         return true;
       } catch (error) {
-        this.lastError = error instanceof Error ? error.message : String(error);
-        this.logger.warn(`[Awareness] env connection failed: ${this.lastError}`);
+        this.recordError(env.owner || this.options.defaultOwner || "env", error);
       }
     }
     return false;
+  }
+
+  private recordError(owner: string, error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    const state = this.states.get(owner) ?? { owner };
+    state.lastError = message;
+    this.states.set(owner, state);
+    this.logger.warn(`[Awareness] connection failed for ${owner}: ${message}`);
   }
 
   private async attach(
@@ -827,25 +1036,24 @@ export class AwarenessRuntime {
     source: "env" | "stored" | "runtime",
     connectedAt?: string,
   ) {
-    await this.stopConnector();
-    this.client = client;
-    this.owner = owner;
-    this.source = source;
-    this.connectedAt = connectedAt;
-    this.lastError = undefined;
-    this.agent.awareness = client;
+    const previous = this.states.get(owner);
+    if (previous?.connector) await previous.connector.stop();
+    const state: AwarenessOwnerState = {
+      owner,
+      client,
+      source,
+      connectedAt,
+      lastError: undefined,
+    };
     const connector = new AwarenessConnector(client, this.agent, owner, {
       logger: this.logger,
       pollTaskMs: this.options.pollTaskMs,
     });
-    this.connector = connector;
+    state.connector = connector;
+    this.states.set(owner, state);
+    if (!this.sharedAccounts) this.primaryOwner = owner;
+    this.setAgentAwareness(owner, client);
     await connector.start();
-  }
-
-  private async stopConnector() {
-    const connector = this.connector;
-    this.connector = undefined;
-    if (connector) await connector.stop();
   }
 
   /** Connect from the cloud workspace UI using a Connect Token or an API key + memory id. */
@@ -853,8 +1061,7 @@ export class AwarenessRuntime {
     const connectToken = input.connect_token?.trim();
     const apiKey = input.api_key?.trim();
     const memoryId = input.memory_id?.trim();
-    const targetOwner =
-      owner?.trim() || this.owner || this.baseConfig().owner || this.options.defaultOwner;
+    const targetOwner = owner?.trim() || this.targetOwner(owner);
     if (!targetOwner)
       throw new Error("No workspace owner is available for the Awareness connector");
     if (!connectToken && !(apiKey && memoryId)) {
@@ -874,61 +1081,77 @@ export class AwarenessRuntime {
     const connectedAt = new Date().toISOString();
     await this.attach(client, targetOwner, "runtime", connectedAt);
     try {
-      await this.writeStored({
+      await this.writeStored(targetOwner, {
         api_key: resolved.apiKey,
         memory_id: resolved.memoryId,
         owner: targetOwner,
         connected_at: connectedAt,
       });
     } catch (error) {
-      await this.disconnect();
+      await this.disconnect(targetOwner);
       throw error;
     }
     this.logger.log(
-      `[Awareness] cloud workspace connected: device=${this.baseConfig().deviceId} memory=${resolved.memoryId}`,
+      `[Awareness] cloud workspace connected: owner=${targetOwner} device=${this.baseConfig().deviceId} memory=${resolved.memoryId}`,
     );
-    return this.status();
+    return this.status(targetOwner);
   }
 
-  async disconnect(): Promise<AwarenessRuntimeStatus> {
-    await this.stopConnector();
-    this.client = undefined;
-    this.agent.awareness = undefined;
-    this.owner = undefined;
-    this.source = undefined;
-    this.connectedAt = undefined;
-    this.lastError = undefined;
-    await rm(this.file, { force: true }).catch(() => undefined);
-    return this.status();
+  async disconnect(owner?: string): Promise<AwarenessRuntimeStatus> {
+    const target = this.targetOwner(owner);
+    if (!target) return this.status();
+    const state = this.states.get(target);
+    if (state?.connector) await state.connector.stop();
+    this.states.delete(target);
+    this.setAgentAwareness(target, undefined);
+    if (!this.sharedAccounts) this.primaryOwner = undefined;
+    if (this.sharedAccounts) {
+      await rm(this.storedFile(target), { force: true }).catch(() => undefined);
+      const legacy = await this.readStoredFile(this.file);
+      if (legacy && (legacy.owner || this.options.defaultOwner) === target) {
+        await rm(this.file, { force: true }).catch(() => undefined);
+      }
+    } else {
+      await rm(this.file, { force: true }).catch(() => undefined);
+    }
+    return this.sharedAccounts ? this.status(target) : this.status();
   }
 
   async stop() {
-    await this.stopConnector();
-    this.agent.awareness = undefined;
+    for (const state of this.states.values()) {
+      if (state.connector) await state.connector.stop();
+    }
+    for (const owner of this.states.keys()) this.setAgentAwareness(owner, undefined);
+    this.states.clear();
+    this.primaryOwner = undefined;
   }
 
-  status(): AwarenessRuntimeStatus {
+  status(owner?: string): AwarenessRuntimeStatus {
     const base = this.baseConfig();
-    const configured = Boolean(this.client?.configured);
-    const connected = Boolean(configured && this.connector && !this.lastError);
+    const target = this.targetOwner(owner);
+    const state = target ? this.states.get(target) : undefined;
+    const configured = Boolean(state?.client?.configured);
+    const lastError = state?.lastError;
+    const connected = Boolean(configured && state?.connector && !lastError);
+    const effectiveOwner = state?.owner || target;
     return {
       configured,
       connected,
-      state: connected ? "connected" : this.lastError ? "error" : "disconnected",
+      state: connected ? "connected" : lastError ? "error" : "disconnected",
       api_base: base.apiBase,
       device_id: base.deviceId,
       device_name: base.deviceName,
-      ...(this.client?.memoryId ? { memory_id: this.client.memoryId } : {}),
-      ...(this.owner ? { owner: this.owner } : {}),
-      ...(this.source ? { source: this.source } : {}),
-      ...(this.lastError ? { last_error: this.lastError } : {}),
-      ...(this.connectedAt ? { connected_at: this.connectedAt } : {}),
+      ...(state?.client?.memoryId ? { memory_id: state.client.memoryId } : {}),
+      ...(effectiveOwner ? { owner: effectiveOwner } : {}),
+      ...(state?.source ? { source: state.source } : {}),
+      ...(lastError ? { last_error: lastError } : {}),
+      ...(state?.connectedAt ? { connected_at: state.connectedAt } : {}),
     };
   }
 
-  private async readStored(): Promise<AwarenessStoredCredentials | undefined> {
+  private async readStoredFile(path: string): Promise<AwarenessStoredCredentials | undefined> {
     try {
-      const raw = await readFile(this.file, "utf8");
+      const raw = await readFile(path, "utf8");
       const parsed = JSON.parse(raw) as Partial<AwarenessStoredCredentials>;
       if (
         typeof parsed?.api_key === "string" &&
@@ -945,7 +1168,7 @@ export class AwarenessRuntime {
             : {}),
         };
       }
-      this.logger.warn("[Awareness] ignoring invalid awareness.json");
+      this.logger.warn(`[Awareness] ignoring invalid ${path.split(/[\\/]/).at(-1)}`);
     } catch (error) {
       if (errnoCode(error) !== "ENOENT") {
         this.logger.warn(
@@ -956,11 +1179,12 @@ export class AwarenessRuntime {
     return undefined;
   }
 
-  private async writeStored(value: AwarenessStoredCredentials) {
+  private async writeStored(owner: string, value: AwarenessStoredCredentials) {
     await mkdir(this.options.dataDir, { recursive: true, mode: 0o700 });
-    const temp = `${this.file}.${process.pid}.tmp`;
+    const file = this.storedFile(owner);
+    const temp = `${file}.${process.pid}.tmp`;
     await writeFile(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
     await chmod(temp, 0o600).catch(() => undefined);
-    await rename(temp, this.file);
+    await rename(temp, file);
   }
 }
