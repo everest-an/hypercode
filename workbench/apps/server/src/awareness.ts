@@ -313,8 +313,10 @@ export class AwarenessConnector {
   private heartbeatTimer?: ReturnType<typeof setInterval>;
   private polling = false;
   private stopped = false;
+  private stopController = new AbortController();
   private readonly inFlight = new Map<string, Promise<void>>();
   private registered = false;
+  private lastError?: string;
   private readonly logger: Pick<Console, "log" | "warn">;
   private readonly pollTaskMs: number;
   private readonly maxConcurrent: number;
@@ -349,6 +351,24 @@ export class AwarenessConnector {
     return this.registered && !this.stopped;
   }
 
+  /** Last background registration/heartbeat/poll error, cleared on the next successful call. */
+  get error() {
+    return this.lastError;
+  }
+
+  private wait(ms: number) {
+    if (this.stopped) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.stopController.signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      this.stopController.signal.addEventListener("abort", done, { once: true });
+    });
+  }
+
   /** Number of claimed triggers currently executing (including tasks waiting for review/input). */
   get activeCount() {
     return this.inFlight.size;
@@ -365,13 +385,14 @@ export class AwarenessConnector {
     if (!this.client.configured) return false;
     if (this.pollTimer || this.heartbeatTimer) await this.stop();
     this.stopped = false;
+    this.stopController = new AbortController();
+    this.lastError = undefined;
     try {
       await this.client.resolveCredentials();
       await this.register();
     } catch (error) {
-      this.logger.warn(
-        `[Awareness] initial connect failed (will retry): ${error instanceof Error ? error.message : String(error)}`,
-      );
+      this.lastError = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`[Awareness] initial connect failed (will retry): ${this.lastError}`);
     }
     // Do not hold startup / the connect request while an already-queued
     // trigger runs a full agent task; the first poll proceeds in the background.
@@ -390,15 +411,18 @@ export class AwarenessConnector {
 
   async stop() {
     this.stopped = true;
+    this.stopController.abort();
     if (this.pollTimer) clearInterval(this.pollTimer);
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.pollTimer = undefined;
     this.heartbeatTimer = undefined;
+    await Promise.allSettled([...this.inFlight.values()]);
   }
 
   private async register() {
     await this.client.registerDevice(process.env.HYPERCODE_VERSION);
     this.registered = true;
+    this.lastError = undefined;
   }
 
   async heartbeat() {
@@ -406,6 +430,7 @@ export class AwarenessConnector {
     try {
       if (!this.registered) await this.register();
       await this.client.heartbeatDevice(process.env.HYPERCODE_VERSION);
+      this.lastError = undefined;
     } catch (error) {
       let failure: unknown = error;
       const message = error instanceof Error ? error.message : String(error);
@@ -414,14 +439,14 @@ export class AwarenessConnector {
         try {
           await this.register();
           await this.client.heartbeatDevice(process.env.HYPERCODE_VERSION);
+          this.lastError = undefined;
           return;
         } catch (retryError) {
           failure = retryError;
         }
       }
-      this.logger.warn(
-        `[Awareness] heartbeat failed: ${failure instanceof Error ? failure.message : String(failure)}`,
-      );
+      this.lastError = failure instanceof Error ? failure.message : String(failure);
+      this.logger.warn(`[Awareness] heartbeat failed: ${this.lastError}`);
     }
   }
 
@@ -433,14 +458,32 @@ export class AwarenessConnector {
     try {
       if (!this.client.ready) await this.client.resolveCredentials();
       const triggers = await this.client.claimTriggers(slots);
+      if (this.stopped) {
+        await Promise.all(
+          triggers
+            .filter((trigger) => trigger?.id)
+            .map((trigger) =>
+              this.client
+                .reportResult(trigger.id, "cancelled", { error: "HyperCode connector stopped" })
+                .catch(() => undefined),
+            ),
+        );
+        return;
+      }
+      this.lastError = undefined;
       for (const trigger of triggers) {
         if (!trigger?.id || this.inFlight.has(trigger.id)) continue;
+        if (this.stopped) {
+          await this.client
+            .reportResult(trigger.id, "cancelled", { error: "HyperCode connector stopped" })
+            .catch(() => undefined);
+          continue;
+        }
         this.launch(trigger);
       }
     } catch (error) {
-      this.logger.warn(
-        `[Awareness] trigger poll failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      this.lastError = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`[Awareness] trigger poll failed: ${this.lastError}`);
     } finally {
       this.polling = false;
     }
@@ -505,11 +548,40 @@ export class AwarenessConnector {
       });
       if (timeline.length > 30) timeline.splice(0, timeline.length - 30);
     };
+    let reported = false;
+    const report = async (
+      status: "done" | "failed" | "cancelled",
+      payload: { result?: string; error?: string } = {},
+    ) => {
+      if (reported) return;
+      reported = true;
+      await this.client.reportResult(trigger.id, status, payload).catch((error) => {
+        this.logger.warn(
+          `[Awareness] result report failed for ${trigger.id}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
+    };
+    const stopTask = async () => {
+      if (!taskId) return;
+      try {
+        await this.agent.control?.(this.owner, taskId, "cancel");
+      } catch {
+        // task may already be terminal
+      }
+    };
     try {
       await progress({ status: "running", message: "HyperCode cloud task starting" });
+      if (this.stopped) {
+        await report("cancelled", { error: "HyperCode connector stopped" });
+        return;
+      }
       const memory = await this.client
         .recall(String(trigger.prompt || "").slice(0, 2000), 5, trigger.memory_id || undefined)
         .catch(() => [] as AwarenessRecallItem[]);
+      if (this.stopped) {
+        await report("cancelled", { error: "HyperCode connector stopped" });
+        return;
+      }
       const prompt = this.buildPrompt(trigger, memory);
       const task = await this.agent.createTask(
         this.owner,
@@ -534,7 +606,8 @@ export class AwarenessConnector {
       let waitingRemainingMs = this.waitingTimeoutMs;
       let lastKey = "";
       let lastTick = Date.now();
-      let lastResponseId = "";
+      let lastAnswerId = "";
+      let lastDecisionId = "";
       while (!this.stopped) {
         const current = await this.agent.getTask(this.owner, taskId);
         const now = Date.now();
@@ -542,19 +615,20 @@ export class AwarenessConnector {
         lastTick = now;
         if (TERMINAL_STATUSES.has(current.status)) {
           if (current.status === "succeeded") {
-            await this.client.reportResult(trigger.id, "done", {
+            await report("done", {
               result:
                 String(current.result || "").trim() ||
                 `HyperCode task ${taskId} completed without a text result.`,
             });
-          } else {
-            await this.client.reportResult(trigger.id, "failed", {
+          } else if (current.status === "cancelled") {
+            await report("cancelled", {
               result: typeof current.result === "string" ? current.result : undefined,
-              error:
-                current.error ||
-                (current.status === "cancelled"
-                  ? "HyperCode task was cancelled"
-                  : "HyperCode task failed"),
+              error: current.error || "HyperCode task was cancelled",
+            });
+          } else {
+            await report("failed", {
+              result: typeof current.result === "string" ? current.result : undefined,
+              error: current.error || "HyperCode task failed",
             });
           }
           return;
@@ -565,7 +639,7 @@ export class AwarenessConnector {
           // HyperCode; the connector resumes reporting once the task continues.
           waitingRemainingMs -= elapsed;
           if (waitingRemainingMs <= 0) {
-            await this.client.reportResult(trigger.id, "failed", {
+            await report("failed", {
               result: typeof current.result === "string" ? current.result : undefined,
               error:
                 current.question ||
@@ -584,73 +658,77 @@ export class AwarenessConnector {
                 })
               : {};
           const humanResponse = freshPayload.human_response;
-          if (humanResponse?.id && humanResponse.id !== lastResponseId) {
-            lastResponseId = String(humanResponse.id);
-            if (
-              current.status === "waiting_input" &&
-              humanResponse.answer &&
-              typeof this.agent.answer === "function"
-            ) {
-              try {
-                await this.agent.answer(this.owner, taskId, String(humanResponse.answer));
-                pushTimeline(
-                  "task",
-                  "Human reply received — continuing",
-                  String(humanResponse.answer).slice(0, 120),
-                );
-                lastKey = "";
-                await progress({
-                  status: "running",
-                  message: "Human reply received — continuing",
-                  progress: {
-                    task_id: taskId,
-                    task_status: "queued",
-                    plan: current.plan ?? [],
-                    timeline: [...timeline],
-                  },
-                });
-                await sleep(this.pollTaskMs);
-                continue;
-              } catch (error) {
-                this.logger.warn(
-                  `[Awareness] failed to deliver human reply for ${trigger.id}: ${
-                    error instanceof Error ? error.message : String(error)
-                  }`,
-                );
-              }
+          const responseId = humanResponse?.id ? String(humanResponse.id) : "";
+          if (
+            responseId &&
+            current.status === "waiting_input" &&
+            responseId !== lastAnswerId &&
+            humanResponse?.answer &&
+            typeof this.agent.answer === "function"
+          ) {
+            try {
+              await this.agent.answer(this.owner, taskId, String(humanResponse.answer));
+              lastAnswerId = responseId;
+              pushTimeline(
+                "task",
+                "Human reply received \u2014 continuing",
+                String(humanResponse.answer).slice(0, 120),
+              );
+              lastKey = "";
+              await progress({
+                status: "running",
+                message: "Human reply received \u2014 continuing",
+                progress: {
+                  task_id: taskId,
+                  task_status: "queued",
+                  plan: current.plan ?? [],
+                  timeline: [...timeline],
+                },
+              });
+              await this.wait(this.pollTaskMs);
+              continue;
+            } catch (error) {
+              this.logger.warn(
+                `[Awareness] failed to deliver human reply for ${trigger.id}: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+              );
             }
-            if (
-              current.status === "waiting_approval" &&
-              (humanResponse.decision === "approve" || humanResponse.decision === "deny") &&
-              typeof this.agent.decideAction === "function"
-            ) {
-              try {
-                await this.agent.decideAction(this.owner, taskId, humanResponse.decision);
-                pushTimeline(
-                  "task",
-                  "Human decision received — continuing",
-                  humanResponse.decision,
-                );
-                lastKey = "";
-                await progress({
-                  status: "running",
-                  message: "Human decision received — continuing",
-                  progress: {
-                    task_id: taskId,
-                    task_status: "queued",
-                    plan: current.plan ?? [],
-                    timeline: [...timeline],
-                  },
-                });
-                await sleep(this.pollTaskMs);
-                continue;
-              } catch (error) {
-                this.logger.warn(
-                  `[Awareness] failed to deliver human decision for ${trigger.id}: ${
-                    error instanceof Error ? error.message : String(error)
-                  }`,
-                );
-              }
+          }
+          if (
+            responseId &&
+            current.status === "waiting_approval" &&
+            responseId !== lastDecisionId &&
+            (humanResponse?.decision === "approve" || humanResponse?.decision === "deny") &&
+            typeof this.agent.decideAction === "function"
+          ) {
+            try {
+              await this.agent.decideAction(this.owner, taskId, humanResponse.decision);
+              lastDecisionId = responseId;
+              pushTimeline(
+                "task",
+                "Human decision received \u2014 continuing",
+                humanResponse.decision,
+              );
+              lastKey = "";
+              await progress({
+                status: "running",
+                message: "Human decision received \u2014 continuing",
+                progress: {
+                  task_id: taskId,
+                  task_status: "queued",
+                  plan: current.plan ?? [],
+                  timeline: [...timeline],
+                },
+              });
+              await this.wait(this.pollTaskMs);
+              continue;
+            } catch (error) {
+              this.logger.warn(
+                `[Awareness] failed to deliver human decision for ${trigger.id}: ${
+                  error instanceof Error ? error.message : String(error)
+                }`,
+              );
             }
           }
           const question =
@@ -679,7 +757,7 @@ export class AwarenessConnector {
               },
             });
           }
-          await sleep(this.pollTaskMs);
+          await this.wait(this.pollTaskMs);
           continue;
         }
         remainingMs -= elapsed;
@@ -689,7 +767,7 @@ export class AwarenessConnector {
           } catch {
             // task may already be terminal
           }
-          await this.client.reportResult(trigger.id, "failed", {
+          await report("failed", {
             error: `HyperCode cloud task timed out after ${Math.round(timeoutMs / 1000)}s`,
           });
           return;
@@ -713,14 +791,19 @@ export class AwarenessConnector {
             },
           });
         }
-        await sleep(this.pollTaskMs);
+        await this.wait(this.pollTaskMs);
       }
+      await stopTask();
+      await report("cancelled", { error: "HyperCode connector stopped" });
     } catch (error) {
+      if (this.stopped) {
+        await stopTask();
+        await report("cancelled", { error: "HyperCode connector stopped" });
+        return;
+      }
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`[Awareness] trigger ${trigger.id} failed: ${message}`);
-      await this.client
-        .reportResult(trigger.id, "failed", { error: message })
-        .catch(() => undefined);
+      await report("failed", { error: message });
     }
   }
 }
@@ -1131,8 +1214,8 @@ export class AwarenessRuntime {
     const target = this.targetOwner(owner);
     const state = target ? this.states.get(target) : undefined;
     const configured = Boolean(state?.client?.configured);
-    const lastError = state?.lastError;
-    const connected = Boolean(configured && state?.connector && !lastError);
+    const lastError = state?.lastError ?? state?.connector?.error;
+    const connected = Boolean(configured && state?.connector?.active && !lastError);
     const effectiveOwner = state?.owner || target;
     return {
       configured,

@@ -571,3 +571,132 @@ test("shared runtime keeps isolated per-owner Awareness connectors and restores 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("env connector reports an error instead of connected when token exchange fails", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-awareness-invalid-env-"));
+  const agent: AwarenessAgentTarget = {
+    async createTask() {
+      return { id: "task_none" };
+    },
+    async getTask() {
+      return { id: "task_none", status: "succeeded", result: "ok" };
+    },
+  };
+  const runtime = new AwarenessRuntime(agent, {
+    dataDir: directory,
+    env: {
+      ...baseConfig,
+      connectToken: "awc.invalid-env-token",
+    },
+    defaultOwner: "u-env",
+    fetchImpl: makeFetch((call) => {
+      if (call.url.endsWith("/onboarding/connect")) {
+        return new Response(JSON.stringify({ detail: "invalid_token" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return { results: [] };
+    }, []),
+    logger: { log: () => undefined, warn: () => undefined, error: () => undefined },
+  });
+  try {
+    await runtime.start();
+    const status = runtime.status();
+    assert.equal(status.connected, false);
+    assert.equal(status.state, "error");
+    assert.match(status.last_error ?? "", /401/);
+  } finally {
+    await runtime.stop();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("stopping the connector cancels and reports an in-flight trigger", async () => {
+  const calls: RecordedCall[] = [];
+  const trigger: AwarenessTrigger = { id: "trg_stop", prompt: "long running", title: "Stop" };
+  let resolveCreated: () => void = () => undefined;
+  const created = new Promise<void>((resolve) => {
+    resolveCreated = resolve;
+  });
+  const controls: string[] = [];
+  const client = new AwarenessClient(
+    { ...baseConfig, apiKey: "aw_test_key", memoryId: "mem_test" },
+    makeFetch((call) => {
+      if (call.url.endsWith("/agent-triggers/claim")) return { triggers: [trigger] };
+      if (call.url.includes("/agent-triggers/")) return { ok: true };
+      return {};
+    }, calls),
+  );
+  const connector = new AwarenessConnector(
+    client,
+    {
+      async createTask() {
+        resolveCreated();
+        return { id: "task_stop" };
+      },
+      async getTask() {
+        return { id: "task_stop", status: "running", plan: [] };
+      },
+      async control(_owner, _id, action) {
+        controls.push(action);
+        return { ok: true };
+      },
+    },
+    "u-owner",
+    { logger: { log: () => undefined, warn: () => undefined }, pollTaskMs: 1_000 },
+  );
+  await connector.pollOnce();
+  await created;
+  await connector.stop();
+  assert.deepEqual(controls, ["cancel"]);
+  const result = calls.find((call) => call.url.endsWith("/agent-triggers/trg_stop/result"));
+  assert.ok(result);
+  assert.equal((result.body as { status: string }).status, "cancelled");
+});
+
+test("a failed human response delivery is retried instead of being consumed", async () => {
+  const calls: RecordedCall[] = [];
+  const trigger: AwarenessTrigger = { id: "trg_answer", prompt: "ask me", title: "Answer" };
+  let answered = false;
+  let answerAttempts = 0;
+  const client = new AwarenessClient(
+    { ...baseConfig, apiKey: "aw_test_key", memoryId: "mem_test" },
+    makeFetch((call) => {
+      if (call.url.endsWith("/agent-triggers/claim")) return { triggers: [trigger] };
+      if (call.url.endsWith("/agent-triggers/trg_answer")) {
+        return { payload: { human_response: { id: "resp_1", answer: "yes" } } };
+      }
+      if (call.url.includes("/agent-triggers/")) return { ok: true };
+      return { results: [] };
+    }, calls),
+  );
+  const connector = new AwarenessConnector(
+    client,
+    {
+      async createTask() {
+        return { id: "task_answer" };
+      },
+      async getTask() {
+        if (!answered) {
+          return { id: "task_answer", status: "waiting_input", question: "Proceed?" };
+        }
+        return { id: "task_answer", status: "succeeded", result: "finished" };
+      },
+      async answer() {
+        answerAttempts += 1;
+        if (answerAttempts === 1) throw new Error("temporary failure");
+        answered = true;
+        return { ok: true };
+      },
+    },
+    "u-owner",
+    { logger: { log: () => undefined, warn: () => undefined }, pollTaskMs: 1 },
+  );
+  await connector.pollOnce();
+  await connector.whenIdle();
+  assert.equal(answerAttempts, 2);
+  const result = calls.find((call) => call.url.endsWith("/agent-triggers/trg_answer/result"));
+  assert.ok(result);
+  assert.equal((result.body as { status: string }).status, "done");
+});
