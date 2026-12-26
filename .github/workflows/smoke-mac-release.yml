@@ -7,19 +7,15 @@ on:
         description: "Version"
         required: true
         default: "0.2.9"
-  workflow_run:
-    workflows: ["build-desktop-v2"]
-    types: [completed]
 
 permissions:
   contents: read
 
 env:
-  VERSION: ${{ github.event.inputs.version || '0.2.9' }}
+  VERSION: ${{ inputs.version || '0.2.9' }}
 
 jobs:
   smoke-mac:
-    if: github.event_name != "workflow_run" || github.event.workflow_run.conclusion == "success"
     strategy:
       fail-fast: false
       matrix:
