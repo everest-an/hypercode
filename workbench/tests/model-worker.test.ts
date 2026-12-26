@@ -336,3 +336,48 @@ test("cloud trigger task treats a text-only model reply as the result instead of
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("AgentService exposes decideAction for Awareness approval decisions", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-model-decide-"));
+  const db = await createStore();
+  const draft = {
+    title: "Sample walk",
+    start: "2026-10-10T10:00:00-07:00",
+    end: "2026-10-10T11:00:00-07:00",
+  };
+  const calls: { name: string; arguments: object }[] = [
+    { name: "prepare_event", arguments: draft },
+  ];
+  await modelFixture(t, (index) => calls[index]);
+  const server = await createApp(db, {
+    mode: "sample",
+    port: 8787,
+    host: "127.0.0.1",
+    publicUrl: "http://localhost:8787",
+    dataDir: directory,
+    agentBackend: "model",
+    intelligenceApiKey: "test-project-key-never-sent",
+    model: "openai/fixture",
+    googleRedirectUri: "http://localhost:8787/api/google/callback",
+    allowedOrigins: [],
+  });
+  try {
+    const task = await server.agent.createTask("owner-decide", {
+      prompt: "Put a sample walk on my calendar",
+    });
+    await server.agent.worker.tick();
+    const pending = await server.agent.getTask("owner-decide", task.id);
+    assert.equal(pending.status, "waiting_approval");
+    assert.equal(typeof server.agent.decideAction, "function");
+    const denied = await server.agent.decideAction("owner-decide", task.id, "deny");
+    assert.equal(denied.status, "denied");
+    await server.agent.worker.tick();
+    const failed = await server.agent.getTask("owner-decide", task.id);
+    assert.equal(failed.status, "failed");
+    assert.match(String(failed.error), /denied|Reviewed action/i);
+  } finally {
+    await server.agent.stop();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

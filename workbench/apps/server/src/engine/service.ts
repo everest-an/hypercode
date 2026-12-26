@@ -341,6 +341,11 @@ export class AgentService {
     return this.actions.decide(owner, proposal.id, proposal.hash, decision);
   }
 
+  /** Called by the Awareness connector when a human approves/denies a waiting action. */
+  async decideAction(owner: string, id: string, decision: "approve" | "deny") {
+    return this.approveAction(owner, id, decision);
+  }
+
   async answer(
     owner: string,
     id: string,
