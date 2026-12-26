@@ -7,20 +7,19 @@ on:
         description: "Version"
         required: true
         default: "0.2.8"
-  push:
-    branches:
-      - desktop/hypercode-v2
-    paths:
-      - ".github/workflows/smoke-mac-release.yml"
+  workflow_run:
+    workflows: ["build-desktop-v2"]
+    types: [completed]
 
 permissions:
   contents: read
 
 env:
-  VERSION: ${{ inputs.version || '0.2.8' }}
+  VERSION: ${{ github.event.inputs.version || '0.2.8' }}
 
 jobs:
   smoke-mac:
+    if: github.event_name != "workflow_run" || github.event.workflow_run.conclusion == "success"
     strategy:
       fail-fast: false
       matrix:

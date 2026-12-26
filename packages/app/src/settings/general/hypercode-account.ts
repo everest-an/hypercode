@@ -30,6 +30,8 @@ let lastBalanceAt = 0
 
 let topUpTimer: ReturnType<typeof setInterval> | undefined
 
+let doneTimer: ReturnType<typeof setTimeout> | undefined
+
 let actionEpoch = 0
 
 let stopCodeListener: (() => void) | undefined
@@ -56,8 +58,7 @@ export function gatewayBalanceText(next: HypercodeGatewayBalance | undefined, la
   const remaining = balanceAmount(next)
   const unit = next.unit ?? "USD"
 
-  const format = (value: number) =>
-    new Intl.NumberFormat(language.locale(), { maximumFractionDigits: 2 }).format(value)
+  const format = (value: number) => new Intl.NumberFormat(language.locale(), { maximumFractionDigits: 2 }).format(value)
 
   if (next.status === "funded" && next.low) {
     return language.t("settings.hypercode.gateway.low", {
@@ -103,7 +104,10 @@ export function useHypercodeAccount() {
     return connection ? global.serverCtx(ServerConnection.key(connection)) : undefined
   }
 
-  const reloadServer = () => localContext()?.sdk.api.location.reload().catch(() => undefined) ?? Promise.resolve()
+  const reloadServer = () =>
+    localContext()
+      ?.sdk.api.location.reload()
+      .catch(() => undefined) ?? Promise.resolve()
 
   const refreshBalance = async (detail = true) => {
     if (!api?.gateway?.balance) return undefined
@@ -174,10 +178,7 @@ export function useHypercodeAccount() {
 
       if (epoch !== actionEpoch) return result
       setAction("idle")
-      setMessage(
-        gatewayBalanceText(next, language) ??
-          language.t("settings.hypercode.gateway.connected"),
-      )
+      setMessage(gatewayBalanceText(next, language) ?? language.t("settings.hypercode.gateway.connected"))
 
       return result
     } catch (error) {
@@ -195,6 +196,8 @@ export function useHypercodeAccount() {
 
   const connect = async () => {
     if (!api?.gateway || action() === "connecting" || action() === "waiting") return undefined
+    if (doneTimer !== undefined) clearTimeout(doneTimer)
+    doneTimer = undefined
     const epoch = ++actionEpoch
     setAction("connecting")
     setMessage(null)
@@ -219,6 +222,8 @@ export function useHypercodeAccount() {
 
   const startTopUp = async () => {
     if (!api?.gateway || action() === "connecting" || action() === "waiting") return
+    if (doneTimer !== undefined) clearTimeout(doneTimer)
+    doneTimer = undefined
     const epoch = ++actionEpoch
     setAction("connecting")
     setMessage(null)
@@ -291,7 +296,9 @@ export function useHypercodeAccount() {
           next.status === "funded" &&
           (wasUnfunded
             ? now === undefined || now > 0
-            : baseline === undefined || now === undefined || now > baseline + 0.000001)
+            : baseline === undefined
+              ? now !== undefined && now > 0
+              : now !== undefined && now > baseline + 0.000001)
 
         if (credited) {
           stopTopUpTimer()
@@ -309,6 +316,11 @@ export function useHypercodeAccount() {
             title: language.t("settings.hypercode.topUpDone"),
             description: text,
           })
+          if (doneTimer !== undefined) clearTimeout(doneTimer)
+          doneTimer = setTimeout(() => {
+            if (action() === "done") setAction("idle")
+            doneTimer = undefined
+          }, 4_000)
 
           return
         }

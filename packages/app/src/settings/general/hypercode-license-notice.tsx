@@ -44,15 +44,29 @@ export const HypercodeLicenseNotice: Component = () => {
 
   let licensePrompted = false
   const balancePrompted = new Set<string>()
+  const promptTimers = new Set<ReturnType<typeof setTimeout>>()
+  const schedule = (fn: () => void, ms: number) => {
+    const timer = setTimeout(() => {
+      promptTimers.delete(timer)
+      fn()
+    }, ms)
+    promptTimers.add(timer)
+  }
 
   createEffect(() => {
     const current = notice()
 
     if (!enabled() || current.kind !== "expired" || licensePrompted) return
     licensePrompted = true
-    setTimeout(() => {
-      if (!dialog.active) void dialog.show(() => <DialogLicenseNotice onLicensed={refresh} />)
-    }, 600)
+    const show = (attempt = 0) => {
+      if (!enabled() || notice().kind !== "expired") return
+      if (dialog.active) {
+        if (attempt < 30) schedule(() => show(attempt + 1), 1_000)
+        return
+      }
+      void dialog.show(() => <DialogLicenseNotice onLicensed={refresh} />)
+    }
+    schedule(show, 600)
   })
 
   createEffect(() => {
@@ -65,15 +79,18 @@ export const HypercodeLicenseNotice: Component = () => {
     if (balancePrompted.has(current.status)) return
     balancePrompted.add(current.status)
     const kind = current.status
-    setTimeout(() => {
-      if (dialog.active) {
+    const show = (attempt = 0) => {
+      if (!balanceEnabled() || notice().kind !== "none" || balance()?.status !== kind) {
         balancePrompted.delete(kind)
-
         return
       }
-
+      if (dialog.active) {
+        if (attempt < 30) schedule(() => show(attempt + 1), 1_000)
+        return
+      }
       void dialog.show(() => <DialogGatewayNotice kind={kind} />)
-    }, 800)
+    }
+    schedule(show, 800)
   })
 
   onMount(() => {
@@ -89,6 +106,8 @@ export const HypercodeLicenseNotice: Component = () => {
     window.addEventListener("focus", onFocus)
     onCleanup(() => {
       clearInterval(interval)
+      promptTimers.forEach(clearTimeout)
+      promptTimers.clear()
       window.removeEventListener("focus", onFocus)
     })
   })
@@ -274,9 +293,7 @@ const DialogGatewayNotice: Component<{ kind: "unfunded" | "invalid" }> = (props)
       </DialogHeader>
       <DialogBody class="flex w-full min-w-0 flex-col gap-3 px-4 pb-2">
         <span class="text-14-regular text-text-base">
-          {language.t(
-            props.kind === "invalid" ? "license.balance.dialog.invalidBody" : "license.balance.dialog.body",
-          )}
+          {language.t(props.kind === "invalid" ? "license.balance.dialog.invalidBody" : "license.balance.dialog.body")}
         </span>
         <Show when={props.kind === "unfunded" ? gatewayBalanceText(account.balance(), language) : undefined}>
           {(text) => <span class="text-12-regular text-text-muted">{text()}</span>}
