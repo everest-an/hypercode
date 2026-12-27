@@ -10,6 +10,17 @@ interface Database {
   close: () => Promise<void>;
 }
 
+function defaultVoiceSeconds(plan: string) {
+  return Math.max(
+    0,
+    Number(
+      plan === "paid"
+        ? (process.env.PAID_MONTHLY_VOICE_SECONDS ?? 7200)
+        : (process.env.FREE_MONTHLY_VOICE_SECONDS ?? 600),
+    ),
+  );
+}
+
 export class Store {
   constructor(private readonly db: Database) {}
   async get<T = Record<string, unknown>>(
@@ -213,6 +224,7 @@ export class Store {
     await this.deleteSessionsForOwner(owner);
     await this.db.query("DELETE FROM records WHERE owner=$1", [owner]);
     await this.db.query("DELETE FROM model_calls WHERE owner=$1", [owner]);
+    await this.db.query("DELETE FROM voice_calls WHERE owner=$1", [owner]);
     await this.db.query("DELETE FROM quotas WHERE owner=$1", [owner]);
     await this.db.query("DELETE FROM billing_events WHERE owner=$1", [owner]);
     await this.db.query("DELETE FROM accounts WHERE owner=$1", [owner]);
@@ -247,7 +259,16 @@ export class Store {
     expiresAt?: string | null;
   }): Promise<void> {
     await this.db.query(
-      "INSERT INTO accounts(email,owner,access_key_hash,plan,expires_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(email) DO UPDATE SET owner=excluded.owner,access_key_hash=excluded.access_key_hash,plan=excluded.plan,expires_at=excluded.expires_at,disabled_at=NULL",
+      `INSERT INTO accounts(email,owner,access_key_hash,plan,expires_at) VALUES($1,$2,$3,$4,$5)
+       ON CONFLICT(email) DO UPDATE SET
+         owner=excluded.owner,
+         access_key_hash=excluded.access_key_hash,
+         plan=excluded.plan,
+         expires_at=excluded.expires_at,
+         disabled_at=NULL,
+         trust3_key_cipher=CASE WHEN accounts.owner=excluded.owner THEN accounts.trust3_key_cipher ELSE NULL END,
+         trust3_group_id=CASE WHEN accounts.owner=excluded.owner THEN accounts.trust3_group_id ELSE NULL END,
+         trust3_expires_at=CASE WHEN accounts.owner=excluded.owner THEN accounts.trust3_expires_at ELSE NULL END`,
       [
         input.email,
         input.owner,
@@ -256,6 +277,53 @@ export class Store {
         input.expiresAt ?? null,
       ],
     );
+  }
+
+  /** Store (or clear) the encrypted Trust3 keys and active subscription window used for model routing. */
+  async setAccountTrust3(
+    email: string,
+    owner: string,
+    input: {
+      keyCipher: string | null;
+      keysCipher?: string | null;
+      groupId: number | null;
+      expiresAt: string | null;
+    },
+  ): Promise<boolean> {
+    const result = await this.db.query(
+      `UPDATE accounts
+       SET trust3_key_cipher=$3, trust3_group_id=$4, trust3_expires_at=$5,
+           trust3_keys_cipher=$6, trust3_updated_at=now()
+       WHERE email=$1 AND owner=$2 AND disabled_at IS NULL RETURNING owner`,
+      [email, owner, input.keyCipher, input.groupId, input.expiresAt, input.keysCipher ?? null],
+    );
+    return result.rows.length === 1;
+  }
+
+  async accountTrust3(
+    owner: string,
+  ): Promise<{
+    keyCipher: string | null;
+    keysCipher: string | null;
+    expiresAt: string | null;
+  } | null> {
+    const result = await this.db.query(
+      "SELECT trust3_key_cipher, trust3_keys_cipher, trust3_expires_at FROM accounts WHERE owner=$1 AND disabled_at IS NULL",
+      [owner],
+    );
+    const row = result.rows[0] as unknown as
+      | {
+          trust3_key_cipher: string | null;
+          trust3_keys_cipher: string | null;
+          trust3_expires_at: string | Date | null;
+        }
+      | undefined;
+    if (!row) return null;
+    return {
+      keyCipher: row.trust3_key_cipher ?? null,
+      keysCipher: row.trust3_keys_cipher ?? null,
+      expiresAt: row.trust3_expires_at ? new Date(row.trust3_expires_at).toISOString() : null,
+    };
   }
 
   /** 记录一次模型调用的用量与成本（计费地基） */
@@ -300,9 +368,14 @@ export class Store {
     };
   }
   /** 读取额度配置（缺省为免费档） */
-  async getQuota(owner: string): Promise<{ plan: string; monthlyRequests: number; monthlyTokens: number }> {
+  async getQuota(owner: string): Promise<{
+    plan: string;
+    monthlyRequests: number;
+    monthlyTokens: number;
+    monthlyVoiceSeconds: number;
+  }> {
     const r = await this.db.query(
-      "SELECT plan, monthly_requests, monthly_tokens, expires_at FROM quotas WHERE owner=$1",
+      "SELECT plan, monthly_requests, monthly_tokens, monthly_voice_seconds, expires_at FROM quotas WHERE owner=$1",
       [owner],
     );
     const row = r.rows[0] as Record<string, unknown> | undefined;
@@ -311,6 +384,7 @@ export class Store {
         plan: "free",
         monthlyRequests: Number(process.env.FREE_MONTHLY_REQUESTS ?? 200),
         monthlyTokens: Number(process.env.FREE_MONTHLY_TOKENS ?? 500000),
+        monthlyVoiceSeconds: defaultVoiceSeconds("free"),
       };
     }
     const expired = row.expires_at ? new Date(String(row.expires_at)).getTime() < Date.now() : false;
@@ -320,12 +394,18 @@ export class Store {
         plan: "free",
         monthlyRequests: Number(process.env.FREE_MONTHLY_REQUESTS ?? 200),
         monthlyTokens: Number(process.env.FREE_MONTHLY_TOKENS ?? 500000),
+        monthlyVoiceSeconds: defaultVoiceSeconds("free"),
       };
     }
+    const plan = String(row.plan ?? "free");
     return {
-      plan: String(row.plan ?? "free"),
+      plan,
       monthlyRequests: Number(row.monthly_requests ?? 200),
       monthlyTokens: Number(row.monthly_tokens ?? 500000),
+      monthlyVoiceSeconds:
+        row.monthly_voice_seconds === null || row.monthly_voice_seconds === undefined
+          ? defaultVoiceSeconds(plan)
+          : Math.max(0, Number(row.monthly_voice_seconds)),
     };
   }
 
@@ -336,14 +416,16 @@ export class Store {
     monthlyRequests: number,
     monthlyTokens: number,
     expiresAt?: Date | null,
+    monthlyVoiceSeconds?: number,
   ): Promise<void> {
     await this.db.query(
-      "INSERT INTO quotas(owner,plan,monthly_requests,monthly_tokens,period_start,expires_at,updated_at) VALUES($1,$2,$3,$4,date_trunc('month', now()),$5,now()) ON CONFLICT(owner) DO UPDATE SET plan=excluded.plan, monthly_requests=excluded.monthly_requests, monthly_tokens=excluded.monthly_tokens, expires_at=excluded.expires_at, updated_at=now()",
+      "INSERT INTO quotas(owner,plan,monthly_requests,monthly_tokens,monthly_voice_seconds,period_start,expires_at,updated_at) VALUES($1,$2,$3,$4,$5,date_trunc('month', now()),$6,now()) ON CONFLICT(owner) DO UPDATE SET plan=excluded.plan, monthly_requests=excluded.monthly_requests, monthly_tokens=excluded.monthly_tokens, monthly_voice_seconds=excluded.monthly_voice_seconds, expires_at=excluded.expires_at, updated_at=now()",
       [
         owner,
         plan,
         Math.max(0, Math.trunc(monthlyRequests)),
         Math.max(0, Math.trunc(monthlyTokens)),
+        Math.max(0, Math.trunc(monthlyVoiceSeconds ?? defaultVoiceSeconds(plan))),
         expiresAt ? expiresAt.toISOString() : null,
       ],
     );
@@ -379,6 +461,49 @@ export class Store {
       new Date(input.expiresAt),
     );
     await this.recordBillingEvent(owner, "appstore.subscription", input);
+  }
+
+  /** 记录语音转写用量（秒） */
+  async recordVoiceCall(call: {
+    owner: string;
+    provider: string;
+    seconds: number;
+  }): Promise<void> {
+    await this.db.query(
+      "INSERT INTO voice_calls(owner,provider,seconds) VALUES($1,$2,$3)",
+      [call.owner, call.provider, Math.max(0, Number.isFinite(call.seconds) ? call.seconds : 0).toFixed(3)],
+    );
+  }
+
+  async voiceUsageSince(owner: string, since: Date): Promise<{ requests: number; seconds: number }> {
+    const result = await this.db.query(
+      "SELECT COUNT(*) AS requests, COALESCE(SUM(seconds),0) AS seconds FROM voice_calls WHERE owner=$1 AND created_at >= $2",
+      [owner, since],
+    );
+    const row = (result.rows[0] ?? {}) as Record<string, unknown>;
+    return {
+      requests: Number(row.requests ?? 0),
+      seconds: Number(row.seconds ?? 0),
+    };
+  }
+
+  async voiceQuotaStatus(owner: string, since: Date): Promise<{
+    plan: string;
+    usedRequests: number;
+    usedSeconds: number;
+    limitSeconds: number;
+    exceeded: boolean;
+  }> {
+    const quota = await this.getQuota(owner);
+    const usage = await this.voiceUsageSince(owner, since);
+    return {
+      plan: quota.plan,
+      usedRequests: usage.requests,
+      usedSeconds: usage.seconds,
+      limitSeconds: quota.monthlyVoiceSeconds,
+      exceeded:
+        quota.monthlyVoiceSeconds > 0 ? usage.seconds >= quota.monthlyVoiceSeconds : quota.monthlyVoiceSeconds === 0,
+    };
   }
 
   /** 记录计费事件（支付回调审计） */
@@ -449,9 +574,16 @@ export async function createStore(
     "CREATE INDEX IF NOT EXISTS model_calls_owner_time ON model_calls(owner, created_at DESC)",
   );
   await database.query(
-    "CREATE TABLE IF NOT EXISTS quotas(owner text PRIMARY KEY,plan text NOT NULL DEFAULT 'free',monthly_requests integer NOT NULL DEFAULT 200,monthly_tokens bigint NOT NULL DEFAULT 500000,period_start timestamptz NOT NULL DEFAULT date_trunc('month', now()),updated_at timestamptz NOT NULL DEFAULT now())",
+    "CREATE TABLE IF NOT EXISTS quotas(owner text PRIMARY KEY,plan text NOT NULL DEFAULT 'free',monthly_requests integer NOT NULL DEFAULT 200,monthly_tokens bigint NOT NULL DEFAULT 500000,monthly_voice_seconds integer,period_start timestamptz NOT NULL DEFAULT date_trunc('month', now()),updated_at timestamptz NOT NULL DEFAULT now())",
   );
   await database.query("ALTER TABLE quotas ADD COLUMN IF NOT EXISTS expires_at timestamptz");
+  await database.query("ALTER TABLE quotas ADD COLUMN IF NOT EXISTS monthly_voice_seconds integer");
+  await database.query(
+    "CREATE TABLE IF NOT EXISTS voice_calls(id bigserial PRIMARY KEY, owner text NOT NULL, provider text NOT NULL, seconds numeric(12,3) NOT NULL DEFAULT 0, created_at timestamptz NOT NULL DEFAULT now())",
+  );
+  await database.query(
+    "CREATE INDEX IF NOT EXISTS voice_calls_owner_time ON voice_calls(owner, created_at DESC)",
+  );
   await database.query(
     "CREATE TABLE IF NOT EXISTS billing_events(id bigserial PRIMARY KEY, owner text NOT NULL, kind text NOT NULL, payload jsonb NOT NULL DEFAULT '{}'::jsonb, created_at timestamptz NOT NULL DEFAULT now())",
   );
@@ -469,5 +601,10 @@ export async function createStore(
   );
   await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_product_id text");
   await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS iap_environment text");
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trust3_key_cipher text");
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trust3_keys_cipher text");
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trust3_group_id integer");
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trust3_expires_at timestamptz");
+  await database.query("ALTER TABLE accounts ADD COLUMN IF NOT EXISTS trust3_updated_at timestamptz");
   return new Store(database);
 }

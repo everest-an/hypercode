@@ -15,8 +15,10 @@
  */
 
 import { Hono } from "hono";
+import { decryptSecret } from "../../../../packages/integrations/src/vault.ts";
 import type { Store } from "../db.ts";
 import { backgroundFailure } from "../log.ts";
+import { trust3ModelGroupId } from "../trust3-catalog.ts";
 import { costOf, priceOf, type ModelUsage } from "./llm.ts";
 
 interface UsageShape {
@@ -26,10 +28,131 @@ interface UsageShape {
   completion_tokens_details?: { reasoning_tokens?: number };
 }
 
-function upstreamConfig() {
+interface Upstream {
+  base: string;
+  key: string;
+  label: "default" | "trust3-user" | "trust3-platform";
+  groupId?: number | null;
+}
+
+interface LinkedTrust3Key {
+  apiKey: string;
+  groupId?: number | null;
+  platform?: string | null;
+  expiresAt?: string | null;
+}
+
+function trust3BaseUrl() {
+  return (process.env.TRUST3_UPSTREAM_BASE_URL ?? "https://api.trust3.pro/v1").replace(/\/+$/, "");
+}
+
+function upstreamConfig(provider: "default" | "trust3" = "default") {
+  if (provider === "trust3") {
+    return { base: trust3BaseUrl(), key: process.env.TRUST3_API_KEY ?? "" };
+  }
   const base = (process.env.LLM_UPSTREAM_BASE_URL ?? "https://api.deepseek.com/v1").replace(/\/+$/, "");
   const key = process.env.LLM_UPSTREAM_API_KEY ?? process.env.OPENAI_API_KEY ?? "";
   return { base, key };
+}
+
+/**
+ * A shared account's own Trust3 key, usable while its trial/paid subscription
+ * is active. Returns null for free/expired accounts or if decryption fails so
+ * the caller falls back to the platform upstream.
+ */
+function futureOrUnset(expiresAt: string | null | undefined, now = Date.now()) {
+  if (!expiresAt) return true;
+  const parsed = Date.parse(expiresAt);
+  return !Number.isFinite(parsed) || parsed > now;
+}
+
+async function ownerTrust3Keys(store: Store, owner: string): Promise<LinkedTrust3Key[]> {
+  if (!owner || process.env.TRUST3_USER_ROUTING === "0") return [];
+  const encryptionKey = (process.env.TOKEN_ENCRYPTION_KEY ?? "").trim();
+  if (!encryptionKey) return [];
+  let linked: { keyCipher: string | null; keysCipher: string | null; expiresAt: string | null } | null;
+  try {
+    linked = await store.accountTrust3(owner);
+  } catch (error) {
+    backgroundFailure("trust3 route lookup failed", error);
+    return [];
+  }
+  if (!linked) return [];
+  const now = Date.now();
+  if (linked.keysCipher) {
+    try {
+      const parsed = JSON.parse(decryptSecret(linked.keysCipher, encryptionKey)) as unknown;
+      if (Array.isArray(parsed)) {
+        return parsed
+          .map((entry) => {
+            if (!entry || typeof entry !== "object") return null;
+            const item = entry as Record<string, unknown>;
+            const apiKey = typeof item.apiKey === "string" ? item.apiKey.trim() : "";
+            if (!apiKey) return null;
+            const groupId = Number(item.groupId);
+            return {
+              apiKey,
+              groupId: Number.isInteger(groupId) && groupId > 0 ? groupId : null,
+              platform: typeof item.platform === "string" ? item.platform : null,
+              expiresAt: typeof item.expiresAt === "string" ? item.expiresAt : null,
+            } satisfies LinkedTrust3Key;
+          })
+          .filter((entry): entry is LinkedTrust3Key => Boolean(entry))
+          .filter((entry) => futureOrUnset(entry.expiresAt, now));
+      }
+    } catch (error) {
+      backgroundFailure("trust3 route key list decrypt failed", error);
+    }
+  }
+  // Legacy single-key route: only valid while a subscription expiry is in the future.
+  if (!linked.keyCipher || !linked.expiresAt || Date.parse(linked.expiresAt) <= now) return [];
+  try {
+    const key = decryptSecret(linked.keyCipher, encryptionKey).trim();
+    return key ? [{ apiKey: key, expiresAt: linked.expiresAt }] : [];
+  } catch (error) {
+    backgroundFailure("trust3 route key decrypt failed", error);
+    return [];
+  }
+}
+
+async function routeCandidates(
+  store: Store,
+  provider: "default" | "trust3",
+  owner: string,
+  model: string,
+): Promise<Upstream[]> {
+  const candidates: Upstream[] = [];
+  const userKeys = await ownerTrust3Keys(store, owner);
+  if (userKeys.length) {
+    const targetGroup = await trust3ModelGroupId(model).catch(() => null);
+    const unique = new Map<string, LinkedTrust3Key>();
+    for (const entry of userKeys) {
+      const dedupeKey = `${entry.groupId ?? "none"}:${entry.apiKey}`;
+      if (!unique.has(dedupeKey)) unique.set(dedupeKey, entry);
+    }
+    const ordered = [...unique.values()].sort((left, right) => {
+      const leftMatch = targetGroup !== null && left.groupId === targetGroup ? 0 : 1;
+      const rightMatch = targetGroup !== null && right.groupId === targetGroup ? 0 : 1;
+      return leftMatch - rightMatch;
+    });
+    for (const entry of ordered) {
+      candidates.push({
+        base: trust3BaseUrl(),
+        key: entry.apiKey,
+        label: "trust3-user",
+        groupId: entry.groupId ?? null,
+      });
+    }
+  }
+  const platform = upstreamConfig(provider);
+  if (platform.key) {
+    candidates.push({
+      base: platform.base,
+      key: platform.key,
+      label: provider === "trust3" ? "trust3-platform" : "default",
+    });
+  }
+  return candidates;
 }
 
 function toUsage(raw: UsageShape | undefined): ModelUsage {
@@ -67,8 +190,12 @@ function monthStart(): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 }
 
-export function llmProxyRoutes(store: Store): Hono {
+export function llmProxyRoutes(
+  store: Store,
+  options: { provider?: "default" | "trust3" } = {},
+): Hono {
   const app = new Hono();
+  const provider = options.provider ?? "default";
 
   app.use("*", async (c, next) => {
     const expected = (process.env.INTERNAL_LLM_TOKEN ?? process.env.TOKEN_ENCRYPTION_KEY ?? "").trim();
@@ -78,9 +205,6 @@ export function llmProxyRoutes(store: Store): Hono {
   });
 
   app.post("/chat/completions", async (c) => {
-    const { base, key } = upstreamConfig();
-    if (!key) return c.json({ error: { message: "upstream api key missing" } }, 500);
-
     let body: Record<string, unknown>;
     try {
       body = (await c.req.json()) as Record<string, unknown>;
@@ -119,20 +243,67 @@ export function llmProxyRoutes(store: Store): Hono {
       );
     }
 
-    const upstreamUrl = `${base}/chat/completions`;
-    if (upstreamUrl.includes("/internal/llm/")) {
-      return c.json({ error: { message: "upstream points to itself (loop)" } }, 500);
-    }
+    const candidates = await routeCandidates(store, provider, owner, model);
+    if (!candidates.length) return c.json({ error: { message: "upstream api key missing" } }, 500);
 
     const started = Date.now();
-    const upstream = await fetch(upstreamUrl, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${key}`,
-      },
-      body: JSON.stringify(body),
-    });
+    const bodyText = JSON.stringify(body);
+    let upstream: Response | undefined;
+    let usedRoute: Upstream | undefined;
+    let lastFailure: { status: number; text: string; contentType: string } | undefined;
+    for (let index = 0; index < candidates.length; index += 1) {
+      const candidate = candidates[index];
+      const upstreamUrl = `${candidate.base}/chat/completions`;
+      if (upstreamUrl.includes("/internal/llm/")) {
+        return c.json({ error: { message: "upstream points to itself (loop)" } }, 500);
+      }
+      try {
+        const response = await fetch(upstreamUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${candidate.key}`,
+          },
+          body: bodyText,
+        });
+        if (response.ok) {
+          upstream = response;
+          usedRoute = candidate;
+          break;
+        }
+        lastFailure = {
+          status: response.status,
+          text: await response.text().catch(() => ""),
+          contentType: response.headers.get("content-type") ?? "application/json",
+        };
+        if (index < candidates.length - 1) {
+          console.warn(
+            `[llm-proxy] route ${candidate.label} returned ${response.status}; falling back for owner=${owner}`,
+          );
+        }
+      } catch (error) {
+        lastFailure = {
+          status: 502,
+          text: JSON.stringify({ error: { message: "upstream request failed" } }),
+          contentType: "application/json",
+        };
+        backgroundFailure("llm-proxy upstream failed", error);
+        if (index < candidates.length - 1) {
+          console.warn(`[llm-proxy] route ${candidate.label} failed; falling back for owner=${owner}`);
+        }
+      }
+    }
+    if (!upstream) {
+      return new Response(
+        lastFailure?.text || JSON.stringify({ error: { message: "upstream request failed" } }),
+        {
+          status: lastFailure?.status ?? 502,
+          headers: { "Content-Type": lastFailure?.contentType ?? "application/json" },
+        },
+      );
+    }
+    const activeUpstream = upstream;
+    const routeLabel = usedRoute?.label ?? "unknown";
 
     const record = async (usage: ModelUsage) => {
       if (usage.promptTokens === 0 && usage.completionTokens === 0) return;
@@ -146,7 +317,7 @@ export function llmProxyRoutes(store: Store): Hono {
           costCny: costOf(model, usage),
         });
         console.log(
-          `[metering] model=${model} owner=${owner} in=${usage.promptTokens} out=${usage.completionTokens} cost=${costOf(
+          `[metering] model=${model} owner=${owner} route=${routeLabel} in=${usage.promptTokens} out=${usage.completionTokens} cost=${costOf(
             model,
             usage,
           ).toFixed(6)} ${Date.now() - started}ms`,
@@ -157,7 +328,7 @@ export function llmProxyRoutes(store: Store): Hono {
     };
 
     if (!streaming) {
-      const text = await upstream.text();
+      const text = await activeUpstream.text();
       try {
         const parsed = JSON.parse(text) as { usage?: UsageShape };
         await record(toUsage(parsed.usage));
@@ -165,14 +336,16 @@ export function llmProxyRoutes(store: Store): Hono {
         /* 非 JSON 直接透传 */
       }
       return new Response(text, {
-        status: upstream.status,
-        headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" },
+        status: activeUpstream.status,
+        headers: {
+          "Content-Type": activeUpstream.headers.get("content-type") ?? "application/json",
+        },
       });
     }
 
-    if (!upstream.body) return new Response("upstream returned no body", { status: 502 });
+    if (!activeUpstream.body) return new Response("upstream returned no body", { status: 502 });
 
-    const reader = upstream.body.getReader();
+    const reader = activeUpstream.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
     const stream = new ReadableStream<Uint8Array>({
@@ -195,9 +368,9 @@ export function llmProxyRoutes(store: Store): Hono {
     });
 
     return new Response(stream, {
-      status: upstream.status,
+      status: activeUpstream.status,
       headers: {
-        "Content-Type": upstream.headers.get("content-type") ?? "text/event-stream",
+        "Content-Type": activeUpstream.headers.get("content-type") ?? "text/event-stream",
         "Cache-Control": "no-cache",
         Connection: "keep-alive",
       },

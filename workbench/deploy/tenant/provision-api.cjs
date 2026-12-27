@@ -19,6 +19,7 @@ const http = require("node:http");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
+const Trust3Sync = require("./trust3-sync.cjs");
 
 const PORT = Number(process.env.PROVISION_PORT || 9900);
 const HOST = process.env.PROVISION_HOST || "172.19.0.1";
@@ -29,6 +30,8 @@ const REGISTRY = process.env.PROVISION_REGISTRY || "/srv/hypercode/tenants/regis
 const USERS = process.env.PROVISION_USERS || "/srv/hypercode/tenants/users.json";
 const AUTH_TOKENS =
   process.env.PROVISION_AUTH_TOKENS || "/srv/hypercode/tenants/auth-tokens.json";
+const STRIPE_EVENTS =
+  process.env.PROVISION_STRIPE_EVENTS || "/srv/hypercode/tenants/stripe-events.json";
 const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
 const SHARED_SIGNUP = process.env.SHARED_SIGNUP === "1";
 const SHARED_RUNTIME_URL = (process.env.SHARED_RUNTIME_URL || "").replace(/\/+$/, "");
@@ -42,6 +45,7 @@ const SHARED_MAIL_URL = process.env.SHARED_MAIL_URL || sharedAdminUrl("mail/send
 const SHARED_DELETE_URL = process.env.SHARED_DELETE_URL || sharedAdminUrl("accounts/delete");
 const SHARED_ROTATE_URL =
   process.env.SHARED_ROTATE_URL || sharedAdminUrl("accounts/rotate-key");
+const SHARED_TRUST3_URL = process.env.SHARED_TRUST3_URL || sharedAdminUrl("accounts/trust3");
 
 // 防滥用：按 IP 限流 + 全局租户上限（公开接口，必须限）
 const RATE_LIMIT = Number(process.env.PROVISION_RATE_LIMIT || 3); // 每 IP 每小时
@@ -206,6 +210,338 @@ function readUsers() {
 
 function writeUsers(users) {
   writeJsonAtomic(USERS, users);
+}
+
+function readStripeEvents() {
+  return readJson(STRIPE_EVENTS, {});
+}
+
+function markStripeEvent(key, result) {
+  if (!key) return;
+  const events = readStripeEvents();
+  events[key] = { at: new Date().toISOString(), result: result || "ok" };
+  const cutoff = Date.now() - 30 * 86400000;
+  for (const [eventKey, value] of Object.entries(events)) {
+    if (!value || !Number.isFinite(Date.parse(value.at || "")) || Date.parse(value.at) < cutoff) {
+      delete events[eventKey];
+    }
+  }
+  writeJsonAtomic(STRIPE_EVENTS, events);
+}
+
+function trust3RecordFor(result, previous) {
+  if (!result || !result.ok || !result.record) return previous;
+  return Trust3Sync.mergeRecord(previous, result.record);
+}
+
+function persistTrust3(email, user) {
+  if (!user || !user.trust3) return;
+  const latest = readUsers();
+  if (!latest[email]) return;
+  latest[email].trust3 = user.trust3;
+  writeUsers(latest);
+}
+
+function trust3RoutePayload(user) {
+  const t = user && user.trust3;
+  if (!t || !t.userId) return null;
+  const keys = (Array.isArray(t.keys) ? t.keys : [])
+    .filter((key) => key && typeof key.apiKey === "string" && key.apiKey)
+    .map((key) => {
+      const groupId = Number(key.groupId);
+      return {
+        apiKey: key.apiKey,
+        ...(Number.isInteger(groupId) && groupId > 0 ? { groupId } : {}),
+        ...(key.platform ? { platform: String(key.platform) } : {}),
+        ...(key.expiresAt ? { expiresAt: key.expiresAt } : {}),
+      };
+    });
+  const legacyExpiry =
+    t.groupExpiresAt || t.syncedPaidUntil || t.paidUntil || t.trialUntil || null;
+  const primary = keys[0] || null;
+  const apiKey = t.apiKey || (primary && primary.apiKey) || null;
+  const groupId = Number(primary?.groupId ?? t.groupId);
+  const keyExpiries = keys
+    .map((key) => Date.parse(String(key.expiresAt || "")))
+    .filter((value) => Number.isFinite(value));
+  const maxExpiry = keyExpiries.length
+    ? new Date(Math.max(...keyExpiries)).toISOString()
+    : null;
+  return {
+    email: user.email,
+    owner: user.owner,
+    trust3ApiKey: apiKey,
+    trust3GroupId: Number.isInteger(groupId) && groupId > 0 ? groupId : null,
+    trust3Keys: keys,
+    trust3ExpiresAt: maxExpiry || legacyExpiry || null,
+  };
+}
+
+async function pushSharedTrust3(user) {
+  if (!user || !user.serverUrl || !user.owner) return;
+  const payload = trust3RoutePayload(user);
+  if (!payload) return;
+  try {
+    await sharedRequest(SHARED_TRUST3_URL, payload);
+  } catch (error) {
+    console.warn(`[trust3] shared route sync skipped: ${error.message}`);
+  }
+}
+
+async function syncTrust3OnSignup(email, password, user) {
+  try {
+    const result = await Trust3Sync.syncOnSignup({ email, password });
+    if (!result.ok) return;
+    user.trust3 = trust3RecordFor(result, user.trust3);
+    console.log(
+      `[trust3] signup user=${result.record?.userId ?? "?"} created=${Boolean(result.created)} key=${Boolean(result.record?.keyId)}${result.keyError ? " keyError=" + String(result.keyError).slice(0, 80) : ""}`,
+    );
+    if (result.paidSubscription) {
+      try {
+        await upgradeSharedFromTrust3(user, result.paidSubscription);
+      } catch (error) {
+        console.warn(`[trust3] shared plan sync failed: ${error.message}`);
+      }
+    }
+  } catch (error) {
+    console.warn(`[trust3] signup sync skipped: ${error.message}`);
+  }
+}
+
+async function upgradeSharedFromTrust3(user, paid) {
+  if (!paid || !user.serverUrl || !user.owner || !user.accessKey) return;
+  const previous = user.trust3 && user.trust3.syncedSubscriptionId;
+  const syncedUntil = user.trust3 && user.trust3.syncedPaidUntil;
+  if (
+    previous &&
+    Number(previous) === Number(paid.id) &&
+    (!paid.expiresAt || syncedUntil === paid.expiresAt)
+  ) {
+    return;
+  }
+  const accessKeyHash = crypto.createHash("sha256").update(user.accessKey).digest("hex");
+  const payload = {
+    email: user.email,
+    owner: user.owner,
+    accessKeyHash,
+    plan: "paid",
+  };
+  if (paid.expiresAt) payload.expiresAt = paid.expiresAt;
+  await sharedRequest(SHARED_ADMIN_URL, payload);
+  user.trust3 = Trust3Sync.mergeRecord(user.trust3, {
+    syncedSubscriptionId: paid.id,
+    syncedPaidUntil: paid.expiresAt,
+    paidSubscriptionId: paid.id,
+    ...(paid.expiresAt ? { paidUntil: paid.expiresAt } : {}),
+  });
+  console.log(
+    `[trust3] shared plan upgraded owner=${user.owner} subscription=${paid.id}${paid.expiresAt ? " until=" + paid.expiresAt : ""}`,
+  );
+}
+
+async function downgradeSharedFromTrust3(user) {
+  if (!user || !user.serverUrl || !user.owner || !user.accessKey) return;
+  if (!user.trust3 || !user.trust3.syncedSubscriptionId) return;
+  const accessKeyHash = crypto.createHash("sha256").update(user.accessKey).digest("hex");
+  await sharedRequest(SHARED_ADMIN_URL, {
+    email: user.email,
+    owner: user.owner,
+    accessKeyHash,
+    plan: "free",
+  });
+  user.trust3 = Trust3Sync.mergeRecord(user.trust3, {
+    syncedSubscriptionId: undefined,
+    syncedPaidUntil: undefined,
+    groupExpiresAt: new Date().toISOString(),
+  });
+  console.log(`[trust3] shared plan downgraded to free owner=${user.owner}`);
+}
+
+async function syncTrust3OnLogin(email, password, user) {
+  try {
+    const result = await Trust3Sync.syncOnLogin({ email, password, existing: user.trust3 });
+    if (!result.ok) return;
+    user.trust3 = trust3RecordFor(result, user.trust3);
+    console.log(
+      `[trust3] login user=${result.record?.userId ?? "?"} created=${Boolean(result.created)} key=${Boolean(result.record?.keyId)}${result.keyError ? " keyError=" + String(result.keyError).slice(0, 80) : ""}`,
+    );
+    let paid = result.paidSubscription;
+    if (Number(user.trust3.pendingPaidMonths || 0) > 0) {
+      const synced = await retryPendingTrust3PaidPlan(email, user);
+      if (synced) {
+        paid = {
+          id: user.trust3.syncedSubscriptionId,
+          groupId: Number(user.trust3.groupId),
+          expiresAt: user.trust3.syncedPaidUntil,
+        };
+      }
+    }
+    if (paid) {
+      try {
+        await upgradeSharedFromTrust3(user, paid);
+      } catch (error) {
+        console.warn(`[trust3] shared plan sync failed: ${error.message}`);
+      }
+    } else if (
+      user.trust3 &&
+      user.trust3.syncedSubscriptionId &&
+      Number(user.trust3.pendingPaidMonths || 0) === 0
+    ) {
+      try {
+        await downgradeSharedFromTrust3(user);
+      } catch (error) {
+        console.warn(`[trust3] shared plan downgrade failed: ${error.message}`);
+      }
+    }
+  } catch (error) {
+    console.warn(`[trust3] login sync skipped: ${error.message}`);
+  }
+}
+
+async function syncTrust3Password(email, password, user) {
+  try {
+    if (!user.trust3 || !user.trust3.userId) {
+      await syncTrust3OnLogin(email, password, user);
+      return;
+    }
+    if (user.trust3.owned) await Trust3Sync.syncPassword({ email, password, existing: user.trust3 });
+  } catch (error) {
+    console.warn(`[trust3] password sync skipped: ${error.message}`);
+  }
+}
+
+async function syncTrust3OnDelete(email, user, password) {
+  try {
+    const result = await Trust3Sync.removeUser({ email, password, existing: user.trust3 });
+    if (result.ok) {
+      console.log(
+        `[trust3] delete action=${result.action || "ok"}${result.keyRevoked ? " keyRevoked=true" : ""}`,
+      );
+    }
+  } catch (error) {
+    console.warn(`[trust3] delete sync skipped: ${error.message}`);
+  }
+}
+
+async function syncTrust3PaidPlan(email, months, user) {
+  try {
+    const result = await Trust3Sync.syncPaidPlan({ email, months, existing: user.trust3 });
+    if (result.ok) {
+      user.trust3 = trust3RecordFor(result, user.trust3);
+      console.log(`[trust3] paid plan synced user=${result.record?.userId ?? "?"} months=${months}`);
+      return true;
+    }
+    console.log(`[trust3] paid plan sync queued: ${result.reason || "unavailable"}`);
+  } catch (error) {
+    console.warn(`[trust3] paid plan sync queued: ${error.message}`);
+  }
+  const pending =
+    Math.max(0, Number(user.trust3 && user.trust3.pendingPaidMonths) || 0) +
+    Math.max(1, Number(months) || 1);
+  user.trust3 = Trust3Sync.mergeRecord(user.trust3, {
+    pendingPaidMonths: pending,
+    pendingPaidAt: new Date().toISOString(),
+  });
+  return false;
+}
+
+async function retryPendingTrust3PaidPlan(email, user) {
+  const pending = Math.max(0, Number(user.trust3 && user.trust3.pendingPaidMonths) || 0);
+  if (!pending) return false;
+  try {
+    const result = await Trust3Sync.syncPaidPlan({ email, months: pending, existing: user.trust3 });
+    if (!result.ok) {
+      console.log(`[trust3] pending paid plan waiting: ${result.reason || "unavailable"}`);
+      return false;
+    }
+    user.trust3 = trust3RecordFor(result, user.trust3);
+    console.log(`[trust3] pending paid plan synced user=${result.record?.userId ?? "?"} months=${pending}`);
+    return true;
+  } catch (error) {
+    console.warn(`[trust3] pending paid plan retry skipped: ${error.message}`);
+    return false;
+  }
+}
+
+let trust3PlanSyncRunning = false;
+
+/**
+ * Reconcile HyperCode Cloud paid plans with Trust3 subscriptions bought on
+ * trust3.pro (the single billing portal). Paid subscriptions are fetched by
+ * group, so each cycle costs two admin API calls regardless of user count.
+ */
+async function syncTrust3Plans() {
+  if (trust3PlanSyncRunning || !Trust3Sync.status().enabled) return;
+  trust3PlanSyncRunning = true;
+  try {
+    const active = await Trust3Sync.activePaidSubscriptions();
+    for (const email of Object.keys(readUsers())) {
+      const snapshot = readUsers()[email];
+      const linked = snapshot && snapshot.trust3;
+      if (!snapshot || !snapshot.serverUrl || !snapshot.owner || !linked || !linked.userId) {
+        continue;
+      }
+      const paid = active.get(Number(linked.userId)) || null;
+      try {
+        if (paid) {
+          const paidInfo = {
+            id: paid.id,
+            groupId: Number(paid.group_id),
+            expiresAt: paid.expires_at || paid.expiresAt,
+          };
+          const current = readUsers()[email];
+          const t = current && current.trust3;
+          if (!current || !t) continue;
+          const needsSync =
+            Number(t.syncedSubscriptionId) !== Number(paidInfo.id) ||
+            t.syncedPaidUntil !== paidInfo.expiresAt ||
+            Number(t.paidSubscriptionId) !== Number(paidInfo.id) ||
+            t.paidUntil !== paidInfo.expiresAt ||
+            (Boolean(t.keyId) && Number(t.groupId) !== paidInfo.groupId);
+          if (!needsSync) continue;
+          const applied = await Trust3Sync.applyPaidSubscription({
+            email,
+            existing: t,
+            subscription: paid,
+          });
+          if (!applied.ok || !applied.record) continue;
+          current.trust3 = applied.record;
+          persistTrust3(email, current);
+          if (applied.keyError) {
+            console.warn(`[trust3] key group update pending for user=${linked.userId}`);
+          }
+          await upgradeSharedFromTrust3(current, paidInfo);
+          persistTrust3(email, current);
+          await pushSharedTrust3(current);
+          console.log(
+            `[trust3] synced paid plan from Trust3 user=${linked.userId} group=${paidInfo.groupId}`,
+          );
+        } else if (linked.syncedSubscriptionId) {
+          const current = readUsers()[email];
+          if (!current || !current.trust3 || !current.trust3.syncedSubscriptionId) continue;
+          await downgradeSharedFromTrust3(current);
+          persistTrust3(email, current);
+          await pushSharedTrust3(current);
+        }
+      } catch (error) {
+        console.warn(`[trust3] plan sync failed for user=${linked.userId}: ${error.message}`);
+      }
+    }
+  } catch (error) {
+    console.warn(`[trust3] plan sync skipped: ${error.message}`);
+  } finally {
+    trust3PlanSyncRunning = false;
+  }
+}
+
+const TRUST3_SYNC_RAW = Number(process.env.TRUST3_SYNC_INTERVAL_SEC ?? 15);
+const TRUST3_SYNC_INTERVAL_MS =
+  Number.isFinite(TRUST3_SYNC_RAW) && TRUST3_SYNC_RAW > 0
+    ? Math.max(5, TRUST3_SYNC_RAW) * 1000
+    : 0;
+if (TRUST3_SYNC_INTERVAL_MS > 0) {
+  setTimeout(() => void syncTrust3Plans(), 5000).unref?.();
+  setInterval(() => void syncTrust3Plans(), TRUST3_SYNC_INTERVAL_MS).unref?.();
 }
 
 function readTokens() {
@@ -487,9 +823,15 @@ const server = http.createServer(async (req, res) => {
       const email = normalizeEmail(
         emailField?.text?.value || session.customer_details?.email || "",
       );
+      const eventKey = String(event.id || session.id || "").trim();
+      if (eventKey && readStripeEvents()[eventKey]) {
+        console.log(`[stripe] duplicate event ${eventKey} ignored`);
+        return json(res, 200, { ok: true, duplicate: true });
+      }
       const user = readUsers()[email];
       if (!user) {
         console.log(`[stripe] paid but no account for ${email || "(no email)"}`);
+        markStripeEvent(eventKey, "unmatched");
         return json(res, 200, { ok: true, matched: false });
       }
       const months = Math.max(1, Number(session.metadata?.months || 1));
@@ -504,6 +846,10 @@ const server = http.createServer(async (req, res) => {
             months,
           });
           console.log(`[stripe] credited shared ${user.owner} for ${months} month(s)`);
+          await syncTrust3PaidPlan(email, months, user);
+          persistTrust3(email, user);
+          await pushSharedTrust3(user);
+          markStripeEvent(eventKey, "shared");
           return json(res, 200, { ok: true, shared: true, owner: user.owner, months });
         }
         const result = await creditTenant(user.slug, months, "stripe.checkout.completed");
@@ -512,6 +858,10 @@ const server = http.createServer(async (req, res) => {
           return json(res, 500, { error: result.error });
         }
         console.log(`[stripe] credited ${user.slug} for ${months} month(s)`);
+        await syncTrust3PaidPlan(email, months, user);
+        persistTrust3(email, user);
+        await pushSharedTrust3(user);
+        markStripeEvent(eventKey, user.slug || "tenant");
         return json(res, 200, { ok: true, slug: user.slug, months });
       } catch (error) {
         const target = user.owner || user.slug;
@@ -552,6 +902,9 @@ const server = http.createServer(async (req, res) => {
         const result = await notifyCode(email, "verify");
         return verificationResponse(res, email, result);
       }
+      await syncTrust3OnLogin(email, password, user);
+      persistTrust3(email, user);
+      await pushSharedTrust3(user);
       if (user.serverUrl && user.accessKey) {
         return json(res, 200, { ok: true, serverUrl: user.serverUrl, accessKey: user.accessKey });
       }
@@ -602,8 +955,26 @@ const server = http.createServer(async (req, res) => {
       }
       user.verified = true;
       user.verifiedAt = new Date().toISOString();
-      users[email] = user;
-      writeUsers(users);
+      // Provision/link Trust3 only after email ownership is proven. Clients that
+      // do not resend the password here are linked on the next sign-in instead.
+      const passwordCandidate =
+        typeof body.password === "string" && body.password.length <= 256 ? body.password : "";
+      if (
+        passwordCandidate &&
+        user.salt &&
+        user.hash &&
+        sameHash(hashPassword(passwordCandidate, user.salt), user.hash)
+      ) {
+        await syncTrust3OnLogin(email, passwordCandidate, user);
+      }
+      const latestUsers = readUsers();
+      const latestUser = latestUsers[email] || user;
+      latestUser.verified = true;
+      latestUser.verifiedAt = user.verifiedAt;
+      if (user.trust3) latestUser.trust3 = user.trust3;
+      latestUsers[email] = latestUser;
+      writeUsers(latestUsers);
+      await pushSharedTrust3(latestUser);
       return json(res, 200, {
         ok: true,
         serverUrl: user.serverUrl,
@@ -694,8 +1065,18 @@ const server = http.createServer(async (req, res) => {
           });
         }
         user.accessKey = accessKey;
-        users[email] = user;
-        writeUsers(users);
+        const latestUsers = readUsers();
+        const latestUser = latestUsers[email] || user;
+        latestUser.salt = salt;
+        latestUser.hash = user.hash;
+        latestUser.verified = true;
+        latestUser.passwordChangedAt = user.passwordChangedAt;
+        latestUser.accessKey = accessKey;
+        latestUsers[email] = latestUser;
+        writeUsers(latestUsers);
+        await syncTrust3Password(email, password, user);
+        persistTrust3(email, user);
+        await pushSharedTrust3(user);
         removeTokensFor(email);
         return json(res, 200, {
           ok: true,
@@ -703,8 +1084,17 @@ const server = http.createServer(async (req, res) => {
           accessKey,
         });
       }
-      users[email] = user;
-      writeUsers(users);
+      const latestUsers = readUsers();
+      const latestUser = latestUsers[email] || user;
+      latestUser.salt = salt;
+      latestUser.hash = user.hash;
+      latestUser.verified = true;
+      latestUser.passwordChangedAt = user.passwordChangedAt;
+      latestUsers[email] = latestUser;
+      writeUsers(latestUsers);
+      await syncTrust3Password(email, password, user);
+      persistTrust3(email, user);
+      await pushSharedTrust3(user);
       removeTokensFor(email);
       return json(res, 200, { ok: true });
     }
@@ -742,8 +1132,10 @@ const server = http.createServer(async (req, res) => {
           });
         }
       }
-      delete users[email];
-      writeUsers(users);
+      await syncTrust3OnDelete(email, user, password);
+      const latestUsers = readUsers();
+      delete latestUsers[email];
+      writeUsers(latestUsers);
       removeTokensFor(email);
       return json(res, 200, { ok: true });
     }
@@ -805,8 +1197,7 @@ const server = http.createServer(async (req, res) => {
             return json(res, 500, { error: "Could not create your account. Please try again." });
           }
           const salt = crypto.randomBytes(16).toString("hex");
-          const latestUsers = readUsers();
-          latestUsers[email] = {
+          const newUser = {
             email,
             salt,
             hash: hashPassword(password, salt),
@@ -816,8 +1207,14 @@ const server = http.createServer(async (req, res) => {
             verified: !wantsVerification,
             createdAt: new Date().toISOString(),
           };
+          // Email-verification signups are linked to Trust3 only after the code
+          // is confirmed (see /verify), matching Trust3's verified-signup rule.
+          if (!wantsVerification) await syncTrust3OnSignup(email, password, newUser);
+          const latestUsers = readUsers();
+          latestUsers[email] = newUser;
           writeUsers(latestUsers);
           if (!wantsVerification) {
+            await pushSharedTrust3(newUser);
             return json(res, 200, {
               ok: true,
               serverUrl: SHARED_RUNTIME_URL,
@@ -863,10 +1260,7 @@ const server = http.createServer(async (req, res) => {
         }
 
         const salt = crypto.randomBytes(16).toString("hex");
-        // Re-read before writing: two different accounts may finish provisioning
-        // at the same time, and the earlier snapshot must not overwrite them.
-        const latestUsers = readUsers();
-        latestUsers[email] = {
+        const newUser = {
           email,
           salt,
           hash: hashPassword(password, salt),
@@ -874,6 +1268,11 @@ const server = http.createServer(async (req, res) => {
           verified: true,
           createdAt: new Date().toISOString(),
         };
+        await syncTrust3OnSignup(email, password, newUser);
+        // Re-read before writing: two different accounts may finish provisioning
+        // at the same time, and the earlier snapshot must not overwrite them.
+        const latestUsers = readUsers();
+        latestUsers[email] = newUser;
         writeUsers(latestUsers);
 
         if (registry[slug]) {

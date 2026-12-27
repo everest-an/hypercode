@@ -20,6 +20,7 @@ import { AppError } from "./errors.ts";
 import { type Files, mimeForName } from "./files.ts";
 import type { GoogleAuth } from "./google-auth.ts";
 import type { MailboxService } from "./mailbox.ts";
+import { trust3ModelChoices } from "./trust3-catalog.ts";
 
 /** Google's own message is the useful one; anything else still has to say which leg failed. */
 type StoredMail = Mail & {
@@ -403,6 +404,8 @@ export class WorkspaceService {
     }
     const tokens = this.config.mode === "live" ? await this.googleAuth.tokens(owner) : null;
     const mailbox = this.config.mode === "live" ? await this.mailbox.ensure(owner) : null;
+    const liveTrust3Choices =
+      this.config.mode === "live" ? await trust3ModelChoices() : [];
     return {
       mode: this.config.mode,
       profile: {
@@ -462,7 +465,10 @@ export class WorkspaceService {
         // 写死 true 会让 Apps 屏对着你说"HyperCode Intelligence"，那是状态造假
         richThreads: this.config.threadsMode !== "local",
       },
-      composer: composerOptions(this.config.model, this.config.modelChoices),
+      composer: composerOptions(this.config.model, [
+        ...this.config.modelChoices,
+        ...liveTrust3Choices,
+      ]),
     };
   }
   async prepare(owner: string, input: ProposalInput, connectionId?: string) {

@@ -30,9 +30,13 @@ import { AppError } from "./errors.ts";
 import { Files, mimeForName } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { MailboxService } from "./mailbox.ts";
+import { KnowledgeService } from "./knowledge.ts";
+import { voiceRoutes } from "./voice.ts";
+import { MdhubRuntime } from "./mdhub.ts";
 import { Pairing } from "./pairing.ts";
 import { sendPlatformMail } from "./system-mail.ts";
 import { WorkspaceService } from "./workspace.ts";
+import { encryptSecret } from "../../../packages/integrations/src/vault.ts";
 
 const APPLE_BUNDLE_ID = process.env.APPLE_BUNDLE_ID || "ai.awareliquid.hypercode";
 const APPLE_APP_ID = Number(process.env.APPLE_APP_ID || "6826464018");
@@ -204,12 +208,28 @@ export async function createApp(
     defaultOwner: awarenessOwner,
     sharedAccounts: config.sharedAccounts,
   });
+  const mdhubOwner = config.mdhub?.owner ?? auth.ownerForAccessKey(config.accessKey);
+  if (config.mdhub && !mdhubOwner) {
+    console.warn(
+      "[MDHUB] env connector disabled: set MDHUB_HYPERCODE_OWNER for shared-account deployments",
+    );
+  }
+  const mdhub = new MdhubRuntime(agent, {
+    dataDir: config.dataDir,
+    env: config.mdhub,
+    apiBase: config.mdhub?.apiBase,
+    pollIntervalSec: config.mdhub?.pollIntervalSec,
+    maxConcurrent: config.mdhub?.maxConcurrent,
+    defaultOwner: mdhubOwner,
+    sharedAccounts: config.sharedAccounts,
+  });
   const intelligence =
     config.threadsMode === "local"
       ? undefined
       : new CopilotKitIntelligence({ apiKey: config.intelligenceApiKey });
   const runtime = makeRuntime(config, agent, auth, intelligence);
   const pairing = new Pairing(config);
+  const knowledge = new KnowledgeService(db, files, config);
   const app = new Hono<{ Variables: { owner: string } }>();
   const origins = new Set([...config.allowedOrigins, new URL(config.publicUrl).origin]);
   app.use("*", async (c, next) => {
@@ -271,12 +291,17 @@ export async function createApp(
         accessKeyHash: z.string().regex(/^[a-f0-9]{64}$/),
         plan: z.enum(["free", "paid"]).optional(),
         months: z.number().int().min(1).max(24).optional(),
+        expiresAt: z.iso.datetime({ offset: true }).optional(),
       })
       .parse(await c.req.json());
     const plan = body.plan ?? "free";
     const months = body.months ?? 1;
     const expiresAt =
-      plan === "paid" ? new Date(Date.now() + months * 30 * 24 * 3600 * 1000) : null;
+      plan === "paid"
+        ? body.expiresAt
+          ? new Date(body.expiresAt)
+          : new Date(Date.now() + months * 30 * 24 * 3600 * 1000)
+        : null;
     await db.upsertAccount({
       email: body.email.toLowerCase(),
       owner: body.owner,
@@ -314,6 +339,61 @@ export async function createApp(
     await files.removeOwner(body.owner);
     await db.deleteOwner(body.owner);
     return c.json({ ok: true });
+  });
+
+  // Link or refresh the Trust3 API key used to route this owner's model calls
+  // through their own Trust3 subscription (trial/paid). Keys are encrypted at
+  // rest with TOKEN_ENCRYPTION_KEY and never returned by any API.
+  app.post("/api/admin/accounts/trust3", async (c) => {
+    if (!provisionAuthorized(c)) return c.json({ error: "unauthorized" }, 401);
+    if (!config.encryptionKey) {
+      return c.json({ error: "credential encryption is not configured" }, 503);
+    }
+    const body = z
+      .object({
+        email: z.string().regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/),
+        owner: z.string().min(3).max(64),
+        trust3ApiKey: z.string().min(8).max(512).nullable().optional(),
+        trust3Keys: z
+          .array(
+            z.object({
+              apiKey: z.string().min(8).max(512),
+              groupId: z.number().int().min(0).max(100000).nullable().optional(),
+              platform: z.string().trim().max(64).optional(),
+              expiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
+            }),
+          )
+          .max(20)
+          .optional(),
+        trust3GroupId: z.number().int().min(0).max(100000).nullable().optional(),
+        trust3ExpiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
+      })
+      .parse(await c.req.json());
+    const suppliedKeys = (body.trust3Keys ?? []).filter((key) => key.apiKey.trim());
+    const keysCipher = suppliedKeys.length
+      ? encryptSecret(JSON.stringify(suppliedKeys), config.encryptionKey)
+      : null;
+    const primaryApiKey =
+      body.trust3ApiKey !== undefined
+        ? body.trust3ApiKey
+        : suppliedKeys[0]?.apiKey ?? null;
+    const keyCipher = primaryApiKey
+      ? encryptSecret(primaryApiKey, config.encryptionKey)
+      : null;
+    const expiresAt = body.trust3ExpiresAt
+      ? new Date(body.trust3ExpiresAt).toISOString()
+      : null;
+    const updated = await db.setAccountTrust3(body.email.toLowerCase(), body.owner, {
+      keyCipher,
+      keysCipher,
+      groupId: body.trust3GroupId ?? null,
+      expiresAt,
+    });
+    if (!updated) return c.json({ error: "account not found" }, 404);
+    console.log(
+      `[trust3] route ${keyCipher ? "linked" : "cleared"} owner=${body.owner} keys=${suppliedKeys.length} group=${body.trust3GroupId ?? "-"} expires=${expiresAt ?? "-"}`,
+    );
+    return c.json({ ok: true, linked: Boolean(keyCipher || keysCipher), expiresAt });
   });
 
   // Rotate the long-lived workspace key and revoke sessions after a password reset.
@@ -374,7 +454,10 @@ export async function createApp(
     const now = new Date();
     const periodStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
     const periodEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
-    const status = await db.quotaStatus(owner, periodStart);
+    const [status, voiceStatus] = await Promise.all([
+      db.quotaStatus(owner, periodStart),
+      db.voiceQuotaStatus(owner, periodStart),
+    ]);
     const storageOwner = config.sharedAccounts
       ? owner
       : await auth.owner(c.req.header("authorization")).then((sessionOwner) => sessionOwner).catch(() => owner);
@@ -395,6 +478,13 @@ export async function createApp(
         usedBytes: storageUsed,
         limitBytes: storageLimit,
         exceeded: storageUsed >= storageLimit,
+      },
+      voice: {
+        usedSeconds: voiceStatus.usedSeconds,
+        limitSeconds: voiceStatus.limitSeconds,
+        remainingSeconds: Math.max(0, voiceStatus.limitSeconds - voiceStatus.usedSeconds),
+        usedRequests: voiceStatus.usedRequests,
+        exceeded: voiceStatus.exceeded,
       },
       exceeded: status.exceeded,
       upgradeUrl: process.env.UPGRADE_URL || "",
@@ -692,8 +782,41 @@ export async function createApp(
       account: awarenessStatus.memory_id,
       capabilities: ["Shared memory", "Remote triggers"],
     });
+    const mdhubStatus = mdhub.status(c.get("owner"));
+    snapshot.connections.push({
+      id: "mdhub",
+      name: "MDHUB",
+      status:
+        mdhubStatus.state === "connected"
+          ? "connected"
+          : mdhubStatus.state === "error"
+            ? "unavailable"
+            : "unconfigured",
+      account: mdhubStatus.workspace?.name || mdhubStatus.agent?.handle,
+      capabilities: ["Agent Mail", "Tasks & handoffs", "Shared knowledge base"],
+    });
     return c.json({ ...snapshot, computerEnabled: await computer.canUse(c.get("owner")) });
   });
+  app.route(
+    "/api/voice",
+    voiceRoutes(db, {
+      quotaOwner: (owner) => (config.sharedAccounts ? owner : quotaOwner()),
+    }),
+  );
+  app.get("/api/knowledge/graph", async (c) =>
+    c.json(
+      await knowledge.graph(c.get("owner"), { refresh: c.req.query("refresh") === "1" }),
+    ),
+  );
+  app.get("/api/knowledge/file", async (c) =>
+    c.json(
+      await knowledge.readFile(c.get("owner"), {
+        project: c.req.query("project"),
+        path: c.req.query("path"),
+        fileId: c.req.query("fileId"),
+      }),
+    ),
+  );
   app.get("/api/awareness", (c) => c.json(awareness.status(c.get("owner"))));
   app.post("/api/awareness/connect", async (c) => {
     const body = z
@@ -714,6 +837,23 @@ export async function createApp(
   });
   app.post("/api/awareness/disconnect", async (c) =>
     c.json(await awareness.disconnect(c.get("owner"))),
+  );
+  app.get("/api/mdhub", (c) => c.json(mdhub.status(c.get("owner"))));
+  app.post("/api/mdhub/connect", async (c) => {
+    const body = z
+      .object({ token: z.string().trim().min(10).max(4096) })
+      .parse(await c.req.json());
+    try {
+      return c.json(await mdhub.connect(body.token, c.get("owner")));
+    } catch (error) {
+      throw new AppError(
+        error instanceof Error ? error.message : "Could not connect MDHUB",
+        400,
+      );
+    }
+  });
+  app.post("/api/mdhub/disconnect", async (c) =>
+    c.json(await mdhub.disconnect(c.get("owner"))),
   );
   app.get("/api/mailbox", async (c) => c.json(await mailbox.view(c.get("owner"))));
   app.put("/api/mailbox", async (c) => {
@@ -740,6 +880,7 @@ export async function createApp(
   app.route("/api/agent", agentRoutes(agent));
   // 内部 LLM 网关：agent 的模型调用统一在此计量
   app.route("/internal/llm/v1", llmProxyRoutes(db));
+  app.route("/internal/llm/trust3", llmProxyRoutes(db, { provider: "trust3" }));
   app.route("/api/computer", computerRoutes(computer, files));
   app.post("/api/push/register", async (c) => {
     const body = z
@@ -1042,5 +1183,17 @@ export async function createApp(
       c.json({ name: "HyperCode", app: "http://localhost:8081", health: "/api/health" }),
     );
   }
-  return { app, auth, files, actions, workspace, mailbox, agent, computer, pairing, awareness };
+  return {
+    app,
+    auth,
+    files,
+    actions,
+    workspace,
+    mailbox,
+    agent,
+    computer,
+    pairing,
+    awareness,
+    mdhub,
+  };
 }
