@@ -166,14 +166,8 @@ function collectText(node: HtmlNode, out: string[], imageAlts: string[]) {
   if (tag && BLOCK_TAGS.has(tag)) out.push("\n");
 }
 
-/** Convert an HTML document into a compact, ordered text representation. */
-export function extractReadableHtml(html: string, maxChars = 100_000): ExtractedPage {
-  const document = parse(html) as unknown as HtmlNode;
-  const title = findTitle(document).slice(0, 300);
-  const out: string[] = [];
-  const imageAlts: string[] = [];
-  collectText(document, out, imageAlts);
-  const text = out
+function normalizeCollected(out: string[]) {
+  return out
     .join("")
     .split("\n")
     .map((line) => line.replace(/[ \t]+/g, " ").trim())
@@ -181,6 +175,31 @@ export function extractReadableHtml(html: string, maxChars = 100_000): Extracted
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+/** Convert an HTML document into a compact, ordered text representation. */
+export function extractReadableHtml(html: string, maxChars = 100_000): ExtractedPage {
+  const document = parse(html) as unknown as HtmlNode;
+  const title = findTitle(document).slice(0, 300);
+  const roots: HtmlNode[] = [];
+  const findRoots = (node: HtmlNode) => {
+    const tag = node.tagName?.toLowerCase();
+    if (tag === "main" || tag === "article") roots.push(node);
+    for (const child of node.childNodes ?? []) findRoots(child);
+  };
+  findRoots(document);
+  let text = "";
+  for (const root of roots) {
+    const out: string[] = [];
+    collectText(root, out, []);
+    const candidate = normalizeCollected(out);
+    if (candidate.length > text.length) text = candidate;
+  }
+  if (text.length < 200) {
+    const out: string[] = [];
+    collectText(document, out, []);
+    text = normalizeCollected(out);
+  }
   const clipped = text.slice(0, maxChars);
   return { title, text: clipped, truncated: text.length > maxChars };
 }

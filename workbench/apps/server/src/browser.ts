@@ -39,6 +39,10 @@ const requestTimeoutMs = Math.max(
   Number(process.env.BROWSER_REQUEST_TIMEOUT_MS ?? 180_000) || 180_000,
 );
 
+export function browseTextLimit() {
+  return Math.max(1000, Number(process.env.BROWSE_TEXT_MAX_CHARS ?? 16_000) || 16_000);
+}
+
 export type ObservedPage = {
   sessionId?: string;
   url: string;
@@ -206,8 +210,15 @@ export class BrowserService {
     return this.serial(id, () => this.readOwned(owner, id));
   }
   async observe(owner: string, url: string, existingId?: string): Promise<ObservedPage> {
+    const limit = browseTextLimit();
     const quick = await this.readOverHttp(url);
-    if (quick) return quick;
+    if (quick) {
+      return {
+        ...quick,
+        text: quick.text.slice(0, limit),
+        truncated: quick.truncated || quick.text.length > limit,
+      };
+    }
     const id = existingId ?? (await this.create(owner, url)).id;
     return this.serial(id, async () => {
       if (existingId) await this.openOwned(owner, id, url);
@@ -221,12 +232,13 @@ export class BrowserService {
     signal?: AbortSignal,
   ): Promise<ObservedPage> {
     signal?.throwIfAborted();
+    const limit = browseTextLimit();
     const quick = await this.readOverHttp(url, signal);
     if (quick) {
       return {
         ...quick,
-        text: quick.text.slice(0, 30_000),
-        truncated: quick.truncated || quick.text.length > 30_000,
+        text: quick.text.slice(0, limit),
+        truncated: quick.truncated || quick.text.length > limit,
       };
     }
     // Persist the association before contacting the worker so failed/lost responses
@@ -256,8 +268,8 @@ export class BrowserService {
       return {
         sessionId: id,
         ...page,
-        text: page.text.slice(0, 30_000),
-        truncated: page.truncated || page.text.length > 30_000,
+        text: page.text.slice(0, limit),
+        truncated: page.truncated || page.text.length > limit,
       };
     });
   }

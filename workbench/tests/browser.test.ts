@@ -171,7 +171,7 @@ test("chat browser reads reuse a persisted owned profile across turns and servic
     return { data: { ...savedSession, id: body.id, url: currentUrl } };
   });
   const first = await service.observeForThread("owner", "chat-thread", "https://example.org/first");
-  assert.equal(first.text.length, 30_000);
+  assert.equal(first.text.length, 16_000);
   assert.equal(first.truncated, true);
   const firstSessionId = first.sessionId;
   assert.ok(firstSessionId);

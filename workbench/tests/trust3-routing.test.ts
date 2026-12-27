@@ -88,6 +88,7 @@ test("shared accounts route model calls through their active Trust3 key with pla
     "TRUST3_UPSTREAM_BASE_URL",
     "TRUST3_API_KEY",
     "TRUST3_USER_ROUTING",
+    "TRUST3_USER_FIRST",
     "TRUST3_CATALOG_URL",
   ] as const;
   const previous = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
@@ -113,6 +114,7 @@ test("shared accounts route model calls through their active Trust3 key with pla
     resetTrust3CatalogCacheForTests();
     delete process.env.TRUST3_API_KEY;
     delete process.env.TRUST3_USER_ROUTING;
+    delete process.env.TRUST3_USER_FIRST;
 
     const { app } = await createApp(db, {
       mode: "sample",
@@ -189,62 +191,68 @@ test("shared accounts route model calls through their active Trust3 key with pla
       });
     const monthStart = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1));
 
-    // 1. Active Trust3 route handles the call with the user's key, not the platform key.
+    // 1. Default route prefers the lower-latency platform upstream while the user has quota.
     const usageBefore = (await db.quotaStatus(owner, monthStart)).usedRequests;
     const first = await chat({
       model: "deepseek-flash",
       messages: [{ role: "user", content: "hi" }],
     });
     assert.equal(first.status, 200);
-    assert.equal((await first.json()).choices[0].message.content, "trust3-ok");
-    assert.equal(trust3.calls.length, 1);
-    assert.equal(trust3.calls[0].authorization, "Bearer sk-user-trust3-key");
-    assert.equal(platform.calls.length, 0);
+    assert.equal((await first.json()).choices[0].message.content, "platform-ok");
+    assert.equal(platform.calls.length, 1);
+    assert.equal(platform.calls[0].authorization, "Bearer sk-platform-key");
+    assert.equal(trust3.calls.length, 0);
     assert.equal((await db.quotaStatus(owner, monthStart)).usedRequests, usageBefore + 1);
 
-    // 2. Streaming requests keep include_usage and stream through the user route.
-    trust3.calls.length = 0;
+    // 2. Streaming requests keep include_usage and stream through the platform route.
+    platform.calls.length = 0;
     const streamed = await chat({
       model: "deepseek-flash",
       stream: true,
       messages: [{ role: "user", content: "hi" }],
     });
     assert.equal(streamed.status, 200);
-    assert.match(await streamed.text(), /trust3-stream/);
+    assert.match(await streamed.text(), /platform-stream/);
     assert.equal(
-      (trust3.calls[0].body.stream_options as { include_usage?: boolean } | undefined)
+      (platform.calls[0].body.stream_options as { include_usage?: boolean } | undefined)
         ?.include_usage,
       true,
     );
-    assert.equal(platform.calls.length, 0);
+    assert.equal(trust3.calls.length, 0);
 
-    // 3. A Trust3 rejection (quota/balance/authorization) falls back to the platform upstream.
-    trust3.mode.current = "403";
+    // 3. A platform rejection falls back to the user's active Trust3 key.
+    platform.mode.current = "403";
+    platform.calls.length = 0;
     trust3.calls.length = 0;
     const fallback = await chat({
       model: "deepseek-flash",
       messages: [{ role: "user", content: "hi" }],
     });
     assert.equal(fallback.status, 200);
-    assert.equal((await fallback.json()).choices[0].message.content, "platform-ok");
-    assert.equal(trust3.calls.length, 1);
+    assert.equal((await fallback.json()).choices[0].message.content, "trust3-ok");
     assert.equal(platform.calls.length, 1);
-    assert.equal(platform.calls[0].authorization, "Bearer sk-platform-key");
+    assert.equal(trust3.calls.length, 1);
+    assert.equal(trust3.calls[0].authorization, "Bearer sk-user-trust3-key");
 
-    // 4. Streaming requests also fall back when the user route fails before streaming starts.
-    trust3.mode.current = "503";
-    trust3.calls.length = 0;
+    // 4. Streaming requests also fall back when the platform route fails before streaming starts.
+    platform.mode.current = "503";
     platform.calls.length = 0;
+    trust3.calls.length = 0;
     const streamFallback = await chat({
       model: "deepseek-flash",
       stream: true,
       messages: [{ role: "user", content: "hi" }],
     });
     assert.equal(streamFallback.status, 200);
-    assert.match(await streamFallback.text(), /platform-stream/);
-    assert.equal(platform.calls[0].authorization, "Bearer sk-platform-key");
+    assert.match(await streamFallback.text(), /trust3-stream/);
+    assert.equal(trust3.calls[0].authorization, "Bearer sk-user-trust3-key");
+    assert.equal(
+      (trust3.calls[0].body.stream_options as { include_usage?: boolean } | undefined)
+        ?.include_usage,
+      true,
+    );
 
-    // 5. Expired Trust3 access skips the user route entirely.
+    // 5. Expired Trust3 access is skipped: with the platform down the call fails without calling Trust3.
     trust3.mode.current = "ok";
     trust3.calls.length = 0;
     platform.calls.length = 0;
@@ -256,15 +264,40 @@ test("shared accounts route model calls through their active Trust3 key with pla
       trust3ExpiresAt: "2020-01-01T00:00:00Z",
     });
     assert.equal(expired.status, 200);
+    platform.mode.current = "503";
     const expiredChat = await chat({
       model: "deepseek-flash",
       messages: [{ role: "user", content: "hi" }],
     });
-    assert.equal(expiredChat.status, 200);
+    assert.equal(expiredChat.status, 503);
     assert.equal(trust3.calls.length, 0);
     assert.equal(platform.calls.length, 1);
+    platform.mode.current = "ok";
 
-    // 6. Different accounts keep isolated Trust3 keys.
+    // 5b. Restoration link; exhausting the platform quota routes only to the user's Trust3 key.
+    const restored = await link({
+      email: "route@example.test",
+      owner,
+      trust3ApiKey: "sk-user-trust3-key",
+      trust3GroupId: 16,
+      trust3ExpiresAt: "2030-01-01T00:00:00Z",
+    });
+    assert.equal(restored.status, 200);
+    await db.setQuota(owner, "free", 1, 1);
+    platform.calls.length = 0;
+    trust3.calls.length = 0;
+    const overQuotaDefault = await chat({
+      model: "deepseek-flash",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    assert.equal(overQuotaDefault.status, 200);
+    assert.equal((await overQuotaDefault.json()).choices[0].message.content, "trust3-ok");
+    assert.equal(platform.calls.length, 0);
+    assert.equal(trust3.calls.length, 1);
+    assert.equal(trust3.calls[0].authorization, "Bearer sk-user-trust3-key");
+    await db.setQuota(owner, "free", 200, 500_000);
+
+    // 6. Different accounts keep isolated Trust3 keys on fallback.
     await db.upsertAccount({
       email: "other@example.test",
       owner: "u-other-owner",
@@ -278,6 +311,7 @@ test("shared accounts route model calls through their active Trust3 key with pla
       trust3ExpiresAt: "2030-01-01T00:00:00Z",
     });
     assert.equal(otherLink.status, 200);
+    platform.mode.current = "503";
     trust3.calls.length = 0;
     platform.calls.length = 0;
     const otherChat = await chat(
@@ -287,6 +321,21 @@ test("shared accounts route model calls through their active Trust3 key with pla
     assert.equal(otherChat.status, 200);
     assert.equal(trust3.calls.length, 1);
     assert.equal(trust3.calls[0].authorization, "Bearer sk-other-trust3-key");
+    platform.mode.current = "ok";
+
+    // 6a. TRUST3_USER_FIRST=1 restores Trust3-first ordering for default routes.
+    process.env.TRUST3_USER_FIRST = "1";
+    platform.calls.length = 0;
+    trust3.calls.length = 0;
+    const legacyOrder = await chat({
+      model: "deepseek-flash",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    assert.equal(legacyOrder.status, 200);
+    assert.equal((await legacyOrder.json()).choices[0].message.content, "trust3-ok");
+    assert.equal(trust3.calls.length, 1);
+    assert.equal(platform.calls.length, 0);
+    delete process.env.TRUST3_USER_FIRST;
 
     // 6b. Balance-backed multi-key links route each model to its Trust3 group key.
     await db.upsertAccount({
@@ -343,7 +392,7 @@ test("shared accounts route model calls through their active Trust3 key with pla
     assert.equal(trust3.calls.length, 1);
     assert.equal(trust3.calls[0].authorization, "Bearer sk-claude-group22");
 
-    // 7. Clearing a link removes the stored key and returns to the platform upstream.
+    // 7. Clearing a link removes the stored key; calls continue on the platform route.
     const cleared = await link({
       email: "route@example.test",
       owner,
@@ -353,6 +402,15 @@ test("shared accounts route model calls through their active Trust3 key with pla
     });
     assert.equal(cleared.status, 200);
     assert.equal((await db.accountTrust3(owner))?.keyCipher, null);
+    platform.calls.length = 0;
+    trust3.calls.length = 0;
+    const afterClear = await chat({
+      model: "deepseek-flash",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    assert.equal(afterClear.status, 200);
+    assert.equal(platform.calls.length, 1);
+    assert.equal(trust3.calls.length, 0);
   } finally {
     for (const key of envKeys) {
       const value = previous[key];

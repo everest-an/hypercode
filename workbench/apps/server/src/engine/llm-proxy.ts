@@ -121,10 +121,25 @@ async function routeCandidates(
   owner: string,
   model: string,
 ): Promise<Upstream[]> {
-  const candidates: Upstream[] = [];
+  const userFirst =
+    provider === "trust3" ||
+    /^(1|true|yes)$/i.test((process.env.TRUST3_USER_FIRST ?? "").trim());
+  const platformCandidates: Upstream[] = [];
+  const platform = upstreamConfig(provider);
+  if (platform.key) {
+    platformCandidates.push({
+      base: platform.base,
+      key: platform.key,
+      label: provider === "trust3" ? "trust3-platform" : "default",
+    });
+  }
+  const userCandidates: Upstream[] = [];
   const userKeys = await ownerTrust3Keys(store, owner);
   if (userKeys.length) {
-    const targetGroup = await trust3ModelGroupId(model).catch(() => null);
+    // Default platform-first routes do not need the catalog lookup unless the
+    // platform key is unavailable (avoids a cold catalog fetch on every chat).
+    const targetGroup =
+      userFirst || !platform.key ? await trust3ModelGroupId(model).catch(() => null) : null;
     const unique = new Map<string, LinkedTrust3Key>();
     for (const entry of userKeys) {
       const dedupeKey = `${entry.groupId ?? "none"}:${entry.apiKey}`;
@@ -136,7 +151,7 @@ async function routeCandidates(
       return leftMatch - rightMatch;
     });
     for (const entry of ordered) {
-      candidates.push({
+      userCandidates.push({
         base: trust3BaseUrl(),
         key: entry.apiKey,
         label: "trust3-user",
@@ -144,15 +159,12 @@ async function routeCandidates(
       });
     }
   }
-  const platform = upstreamConfig(provider);
-  if (platform.key) {
-    candidates.push({
-      base: platform.base,
-      key: platform.key,
-      label: provider === "trust3" ? "trust3-platform" : "default",
-    });
-  }
-  return candidates;
+  // Default cloud chat prefers the lower-latency platform upstream; Trust3 user
+  // keys remain the fallback (and the only route after the free quota is spent).
+  // Set TRUST3_USER_FIRST=1 to restore Trust3-first ordering for either provider.
+  return userFirst
+    ? [...userCandidates, ...platformCandidates]
+    : [...platformCandidates, ...userCandidates];
 }
 
 function toUsage(raw: UsageShape | undefined): ModelUsage {

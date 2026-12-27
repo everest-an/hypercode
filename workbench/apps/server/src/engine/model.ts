@@ -214,7 +214,10 @@ export async function executeModelTask(
             },
           ],
         });
-        return { ...page, text: page.text.slice(0, 30000) };
+        return {
+          ...page,
+          text: page.text.slice(0, Math.max(1000, Number(process.env.BROWSE_TEXT_MAX_CHARS ?? 16_000) || 16_000)),
+        };
       },
     ),
     tool(
