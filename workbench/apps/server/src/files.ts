@@ -45,6 +45,16 @@ export function mimeForName(name: string): string {
   if (extension === ".md") return "text/markdown";
   if (extension === ".csv") return "text/csv";
   if (extension === ".json") return "application/json";
+  if (extension === ".html" || extension === ".htm") return "text/html";
+  if (extension === ".mp4" || extension === ".m4v") return "video/mp4";
+  if (extension === ".webm") return "video/webm";
+  if (extension === ".mov") return "video/quicktime";
+  if (extension === ".mp3") return "audio/mpeg";
+  if (extension === ".wav") return "audio/wav";
+  if (extension === ".pptx") return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+  if (extension === ".docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  if (extension === ".xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (extension === ".zip") return "application/zip";
   return "application/octet-stream";
 }
 
