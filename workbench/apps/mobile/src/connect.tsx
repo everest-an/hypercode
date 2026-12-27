@@ -10,8 +10,10 @@ import {
   suggestedApiUrl,
 } from "./api";
 import type { SavedConnection } from "./connection";
+import { t } from "./i18n";
 import type { PairingTarget } from "./pairing";
 import { hostOf, normalizeCode, normalizeServerUrl } from "./pairing";
+import { PreferencesPanel } from "./preferences-panel";
 import { Button, Card, colors, ErrorNotice, Field, Mascot, s } from "./ui";
 
 type AuthMode = "signup" | "login";
@@ -77,10 +79,10 @@ export function ConnectScreen(props: {
   };
 
   const open = async (data: ProvisionData) => {
-    if (!data.accessKey) throw new Error("The workspace address is invalid.");
+    if (!data.accessKey) throw new Error(t("The workspace address is invalid."));
     const address = data.serverUrl ?? (data.slug ? `${suggestedApiUrl}/t/${data.slug}` : "");
     const target = normalizeServerUrl(address);
-    if (!target) throw new Error("The workspace address is invalid.");
+    if (!target) throw new Error(t("The workspace address is invalid."));
     const session = await createSession(target, data.accessKey);
     props.onConnected({
       url: target,
@@ -102,13 +104,13 @@ export function ConnectScreen(props: {
       setVerifyCode("");
       setNotice(
         data.emailSent
-          ? `We sent a 6-digit code to ${address}.`
-          : "We could not send the code yet. Tap Resend to try again.",
+          ? t("We sent a 6-digit code to {email}.", { email: address })
+          : t("We could not send the code yet. Tap Resend to try again."),
       );
       return;
     }
     if (!response.ok) {
-      throw new Error(data.error || "Could not sign in. Please try again.");
+      throw new Error(data.error || t("Could not sign in. Please try again."));
     }
     await open(data);
   };
@@ -116,15 +118,15 @@ export function ConnectScreen(props: {
   const submitAuth = async () => {
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setError("Enter a valid email address.");
+      setError(t("Enter a valid email address."));
       return;
     }
     if (!password) {
-      setError("Enter your password.");
+      setError(t("Enter your password."));
       return;
     }
     if (authMode === "signup" && password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError(t("Password must be at least 8 characters."));
       return;
     }
     setBusy(true);
@@ -153,7 +155,7 @@ export function ConnectScreen(props: {
       await handleAuthResult(result.response, result.data, address);
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") {
-        setError("This is taking longer than expected. Please try again.");
+        setError(t("This is taking longer than expected. Please try again."));
       } else {
         setError(readableError(e));
       }
@@ -165,7 +167,7 @@ export function ConnectScreen(props: {
   const submitVerify = async () => {
     const address = email.trim().toLowerCase();
     if (!/^\d{6}$/.test(verifyCode.trim())) {
-      setError("Enter the 6-digit code from your email.");
+      setError(t("Enter the 6-digit code from your email."));
       return;
     }
     setBusy(true);
@@ -177,7 +179,7 @@ export function ConnectScreen(props: {
         code: verifyCode.trim(),
         ...(password ? { password } : {}),
       });
-      if (!response.ok) throw new Error(data.error || "That code is incorrect or has expired.");
+      if (!response.ok) throw new Error(data.error || t("That code is incorrect or has expired."));
       await open(data);
     } catch (e) {
       setError(readableError(e));
@@ -191,7 +193,7 @@ export function ConnectScreen(props: {
     setError("");
     try {
       await request("resend", { email: email.trim().toLowerCase() });
-      setNotice("If this account still needs verification, a new code is on its way.");
+      setNotice(t("If this account still needs verification, a new code is on its way."));
       setVerifyCode("");
     } catch (e) {
       setError(readableError(e));
@@ -203,7 +205,7 @@ export function ConnectScreen(props: {
   const requestReset = async () => {
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
-      setError("Enter a valid email address.");
+      setError(t("Enter a valid email address."));
       return;
     }
     setBusy(true);
@@ -215,7 +217,7 @@ export function ConnectScreen(props: {
       setResetRequested(true);
       setResetCode("");
       setNewPassword("");
-      setNotice("If an account exists for this email, we sent a 6-digit reset code.");
+      setNotice(t("If an account exists for this email, we sent a 6-digit reset code."));
     } catch (e) {
       setError(readableError(e));
     } finally {
@@ -226,15 +228,15 @@ export function ConnectScreen(props: {
   const submitReset = async () => {
     const address = email.trim().toLowerCase();
     if (!/^\d{6}$/.test(resetCode.trim())) {
-      setError("Enter the 6-digit code from your email.");
+      setError(t("Enter the 6-digit code from your email."));
       return;
     }
     if (newPassword.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError(t("Password must be at least 8 characters."));
       return;
     }
     if (newPassword !== confirmPassword) {
-      setError("The two passwords do not match.");
+      setError(t("The two passwords do not match."));
       return;
     }
     setBusy(true);
@@ -246,7 +248,7 @@ export function ConnectScreen(props: {
         password: newPassword,
       });
       if (!response.ok) {
-        throw new Error(data.error || "Could not reset your password. Try again.");
+        throw new Error(data.error || t("Could not reset your password. Try again."));
       }
       setResetRequested(false);
       setResetCode("");
@@ -259,7 +261,7 @@ export function ConnectScreen(props: {
       }
       setStage("auth");
       setAuthMode("login");
-      setNotice("Password updated. Sign in with your new password.");
+      setNotice(t("Password updated. Sign in with your new password."));
     } catch (e) {
       setError(readableError(e));
     } finally {
@@ -270,11 +272,11 @@ export function ConnectScreen(props: {
   const connectPairing = async () => {
     const server = normalizeServerUrl(url);
     if (!server) {
-      setError("Enter the computer's address, for example 192.168.1.20:8787.");
+      setError(t("Enter the computer's address, for example 192.168.1.20:8787."));
       return;
     }
     if (!normalizeCode(code)) {
-      setError("Enter the code shown under the QR code on your computer.");
+      setError(t("Enter the code shown under the QR code on your computer."));
       return;
     }
     setBusy(true);
@@ -316,14 +318,14 @@ export function ConnectScreen(props: {
           <View style={{ width: "100%", maxWidth: 430, gap: 20 }}>
             {props.onCancel && (
               <Button small icon={ArrowLeft} onPress={props.onCancel} style={{ alignSelf: "flex-start" }}>
-                Back to workspace
+                {t("Back to workspace")}
               </Button>
             )}
             <View style={{ alignItems: "center", gap: 8 }}>
               <Mascot size={72} />
-              <Text style={styles.title}>Connect to your computer</Text>
+              <Text style={[s.title, styles.title]}>{t("Connect to your computer")}</Text>
               <Text style={[s.muted, { textAlign: "center" }]}>
-                Check the address, then enter the pairing code shown on your computer.
+                {t("Check the address, then enter the pairing code shown on your computer.")}
               </Text>
             </View>
             <Card style={{ gap: 4 }}>
@@ -333,11 +335,11 @@ export function ConnectScreen(props: {
                   <ScanLine size={20} color={colors.blueDark} />
                 </View>
                 <Text style={[s.muted, { flex: 1 }]}>
-                  Code scanned for {hostOf(props.scanned.url)}.
+                  {t("Code scanned for {host}.", { host: hostOf(props.scanned.url) })}
                 </Text>
               </View>
               <Field
-                label="Workspace address"
+                label={t("Workspace address")}
                 value={url}
                 onChangeText={setUrl}
                 autoCapitalize="none"
@@ -346,7 +348,7 @@ export function ConnectScreen(props: {
                 placeholder="192.168.1.20:8787"
               />
               <Field
-                label="Pairing code"
+                label={t("Pairing code")}
                 value={code}
                 onChangeText={setCode}
                 autoCapitalize="characters"
@@ -354,10 +356,10 @@ export function ConnectScreen(props: {
                 placeholder="K7M2-Q9XP"
               />
               <Button primary busy={busy} onPress={() => void connectPairing()}>
-                Connect
+                {t("Connect")}
               </Button>
               <Text style={[s.small, { textAlign: "center", marginTop: 12 }]}>
-                The code expires after five minutes and works once.
+                {t("The code expires after five minutes and works once.")}
               </Text>
             </Card>
           </View>
@@ -368,20 +370,20 @@ export function ConnectScreen(props: {
 
   const title =
     stage === "verify"
-      ? "Verify your email"
+      ? t("Verify your email")
       : stage === "reset"
-        ? "Reset your password"
-        : "Your own AI computer";
+        ? t("Reset your password")
+        : t("Your own AI computer");
   const subtitle =
     stage === "verify"
-      ? "Enter the 6-digit code we sent to your inbox."
+      ? t("Enter the 6-digit code we sent to your inbox.")
       : stage === "reset"
         ? resetRequested
-          ? "Enter the code and choose a new password."
-          : "We will email you a 6-digit reset code."
+          ? t("Enter the code and choose a new password.")
+          : t("We will email you a 6-digit reset code.")
         : authMode === "signup"
-          ? "Create an account and start in seconds. No computer, no setup."
-          : "Sign in to open your workspace.";
+          ? t("Create an account and start in seconds. No computer, no setup.")
+          : t("Sign in to open your workspace.");
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
@@ -398,7 +400,7 @@ export function ConnectScreen(props: {
         <View style={{ width: "100%", maxWidth: 430, gap: 20 }}>
           <View style={{ alignItems: "center", gap: 8 }}>
             <Mascot size={72} />
-            <Text style={styles.title}>{title}</Text>
+            <Text style={[s.title, styles.title]}>{title}</Text>
             <Text style={[s.muted, { textAlign: "center" }]}>{subtitle}</Text>
           </View>
           <Card style={{ gap: 4 }}>
@@ -421,13 +423,13 @@ export function ConnectScreen(props: {
                         borderRadius: 14,
                         alignItems: "center",
                         justifyContent: "center",
-                        backgroundColor: authMode === item ? colors.blue : "#16181C",
+                        backgroundColor: authMode === item ? colors.blue : colors.subtle,
                         borderWidth: 1,
                         borderColor: authMode === item ? colors.blueDark : colors.line,
                       }}
                     >
                       <Text style={{ color: colors.text, fontSize: 14, fontWeight: "600" }}>
-                        {item === "signup" ? "Create account" : "Sign in"}
+                        {item === "signup" ? t("Create account") : t("Sign in")}
                       </Text>
                     </Pressable>
                   ))}
@@ -435,7 +437,7 @@ export function ConnectScreen(props: {
                 <ErrorNotice error={error || props.notice} />
                 {notice ? <Text style={[s.small, { textAlign: "center", color: colors.blueDark }]}>{notice}</Text> : null}
                 <Field
-                  label="Email"
+                  label={t("Email")}
                   value={email}
                   onChangeText={setEmail}
                   autoCapitalize="none"
@@ -445,17 +447,17 @@ export function ConnectScreen(props: {
                   placeholder="you@example.com"
                 />
                 <Field
-                  label="Password"
+                  label={t("Password")}
                   value={password}
                   onChangeText={setPassword}
                   secureTextEntry
                   autoCapitalize="none"
                   autoCorrect={false}
                   textContentType={authMode === "signup" ? "newPassword" : "password"}
-                  placeholder={authMode === "signup" ? "At least 8 characters" : "Your password"}
+                  placeholder={authMode === "signup" ? t("At least 8 characters") : t("Your password")}
                 />
                 <Button primary busy={busy} onPress={() => void submitAuth()}>
-                  {authMode === "signup" ? "Create account" : "Sign in"}
+                  {authMode === "signup" ? t("Create account") : t("Sign in")}
                 </Button>
                 <Pressable
                   accessibilityRole="button"
@@ -467,16 +469,16 @@ export function ConnectScreen(props: {
                   }}
                   style={{ alignSelf: "center", marginTop: 14 }}
                 >
-                  <Text style={[s.small, { color: colors.blueDark }]}>Forgot password?</Text>
+                  <Text style={[s.small, { color: colors.blueDark }]}>{t("Forgot password?")}</Text>
                 </Pressable>
                 <Text style={[s.small, { textAlign: "center", marginTop: 16, color: colors.muted }]}>
-                  By creating an account you agree to our{" "}
+                  {t("By creating an account you agree to our")}{" "}
                   <Text style={{ color: colors.blueDark }} onPress={() => void Linking.openURL(TERMS_URL)}>
-                    Terms
+                    {t("Terms")}
                   </Text>{" "}
-                  and{" "}
+                  {t("and")}{" "}
                   <Text style={{ color: colors.blueDark }} onPress={() => void Linking.openURL(PRIVACY_URL)}>
-                    Privacy Policy
+                    {t("Privacy Policy")}
                   </Text>
                   .
                 </Text>
@@ -488,7 +490,7 @@ export function ConnectScreen(props: {
                 <ErrorNotice error={error || props.notice} />
                 {notice ? <Text style={[s.small, { textAlign: "center", color: colors.blueDark }]}>{notice}</Text> : null}
                 <Field
-                  label="Verification code"
+                  label={t("Verification code")}
                   value={verifyCode}
                   onChangeText={setVerifyCode}
                   keyboardType="number-pad"
@@ -497,14 +499,14 @@ export function ConnectScreen(props: {
                   placeholder="123456"
                 />
                 <Button primary busy={busy} onPress={() => void submitVerify()}>
-                  Verify and open workspace
+                  {t("Verify and open workspace")}
                 </Button>
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => void resendVerify()}
                   style={{ alignSelf: "center", marginTop: 14 }}
                 >
-                  <Text style={[s.small, { color: colors.blueDark }]}>Resend code</Text>
+                  <Text style={[s.small, { color: colors.blueDark }]}>{t("Resend code")}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -516,7 +518,7 @@ export function ConnectScreen(props: {
                   }}
                   style={{ alignSelf: "center", marginTop: 12 }}
                 >
-                  <Text style={[s.small, { color: colors.muted }]}>Use a different email</Text>
+                  <Text style={[s.small, { color: colors.muted }]}>{t("Use a different email")}</Text>
                 </Pressable>
               </>
             )}
@@ -528,7 +530,7 @@ export function ConnectScreen(props: {
                 {!resetRequested ? (
                   <>
                     <Field
-                      label="Email"
+                      label={t("Email")}
                       value={email}
                       onChangeText={setEmail}
                       autoCapitalize="none"
@@ -538,16 +540,16 @@ export function ConnectScreen(props: {
                       placeholder="you@example.com"
                     />
                     <Button primary busy={busy} onPress={() => void requestReset()}>
-                      Send reset code
+                      {t("Send reset code")}
                     </Button>
                   </>
                 ) : (
                   <>
                     <Text style={[s.small, { textAlign: "center" }]}>
-                      Code sent to {email.trim().toLowerCase()}
+                      {t("Code sent to {email}", { email: email.trim().toLowerCase() })}
                     </Text>
                     <Field
-                      label="Reset code"
+                      label={t("Reset code")}
                       value={resetCode}
                       onChangeText={setResetCode}
                       keyboardType="number-pad"
@@ -556,34 +558,34 @@ export function ConnectScreen(props: {
                       placeholder="123456"
                     />
                     <Field
-                      label="New password"
+                      label={t("New password")}
                       value={newPassword}
                       onChangeText={setNewPassword}
                       secureTextEntry
                       autoCapitalize="none"
                       autoCorrect={false}
                       textContentType="newPassword"
-                      placeholder="At least 8 characters"
+                      placeholder={t("At least 8 characters")}
                     />
                     <Field
-                      label="Confirm new password"
+                      label={t("Confirm new password")}
                       value={confirmPassword}
                       onChangeText={setConfirmPassword}
                       secureTextEntry
                       autoCapitalize="none"
                       autoCorrect={false}
                       textContentType="newPassword"
-                      placeholder="Repeat the password"
+                      placeholder={t("Repeat the password")}
                     />
                     <Button primary busy={busy} onPress={() => void submitReset()}>
-                      Update password
+                      {t("Update password")}
                     </Button>
                     <Pressable
                       accessibilityRole="button"
                       onPress={() => void requestReset()}
                       style={{ alignSelf: "center", marginTop: 14 }}
                     >
-                      <Text style={[s.small, { color: colors.blueDark }]}>Resend code</Text>
+                      <Text style={[s.small, { color: colors.blueDark }]}>{t("Resend code")}</Text>
                     </Pressable>
                   </>
                 )}
@@ -600,14 +602,15 @@ export function ConnectScreen(props: {
                   }}
                   style={{ alignSelf: "center", marginTop: 12 }}
                 >
-                  <Text style={[s.small, { color: colors.muted }]}>Back to sign in</Text>
+                  <Text style={[s.small, { color: colors.muted }]}>{t("Back to sign in")}</Text>
                 </Pressable>
               </>
             )}
           </Card>
           <Text style={[s.small, { textAlign: "center" }]}>
-            Your workspace runs in the cloud and keeps working when your phone is locked.
+            {t("Your workspace runs in the cloud and keeps working when your phone is locked.")}
           </Text>
+          <PreferencesPanel />
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -617,7 +620,6 @@ export function ConnectScreen(props: {
 const styles = {
   title: {
     fontSize: 30,
-    color: colors.text,
     letterSpacing: -1,
     fontWeight: "500" as const,
     textAlign: "center" as const,

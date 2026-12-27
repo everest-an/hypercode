@@ -15,103 +15,229 @@ import {
   type ViewStyle,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-export const colors = {
-  canvas: "#000000",
-  card: "#0E0F11",
-  text: "#F4F6F8",
-  muted: "#8B939B",
-  line: "#1E2024",
-  blue: "#10222F",
-  blueDark: "#63B3ED",
-  sky: "#0D161C",
-  green: "#10231A",
-  lavender: "#171523",
-  orange: "#241A10",
-  danger: "#E5736B",
+import { localeTag, t } from "./i18n";
+
+export type ThemeMode = "dark" | "light";
+export type Accent = "sky" | "mint" | "violet" | "amber";
+
+export type Palette = {
+  canvas: string;
+  card: string;
+  text: string;
+  muted: string;
+  line: string;
+  blue: string;
+  blueDark: string;
+  sky: string;
+  green: string;
+  lavender: string;
+  orange: string;
+  danger: string;
+  subtle: string;
+  selected: string;
+  primary: string;
+  onPrimary: string;
+  success: string;
+  textSecondary: string;
+  handle: string;
+  modalShade: string;
 };
-export const s = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center" },
-  between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  text: { color: colors.text, fontSize: 14, lineHeight: 21 },
-  muted: { color: colors.muted, fontSize: 13, lineHeight: 19 },
-  small: { color: colors.muted, fontSize: 10, lineHeight: 15 },
-  label: {
-    color: colors.muted,
-    fontSize: 9,
-    fontWeight: "700",
-    letterSpacing: 1.3,
-    textTransform: "uppercase",
+
+const ACCENT_VALUES: Record<
+  Accent,
+  {
+    dark: { accent: string; surface: string; soft: string };
+    light: { accent: string; surface: string; soft: string };
+  }
+> = {
+  sky: {
+    dark: { accent: "#63B3ED", surface: "#10222F", soft: "#0D161C" },
+    light: { accent: "#1D4ED8", surface: "#DCEBFF", soft: "#EEF5FF" },
   },
-  title: { color: colors.text, fontSize: 21, fontWeight: "600", letterSpacing: -0.6 },
-  heading: { color: colors.text, fontSize: 15, fontWeight: "600", letterSpacing: -0.2 },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: 20,
-    borderWidth: 0,
-    borderColor: colors.line,
-    padding: 16,
+  mint: {
+    dark: { accent: "#58D3AE", surface: "#0F2A22", soft: "#0B1B16" },
+    light: { accent: "#0F766E", surface: "#D7F5EA", soft: "#ECFDF5" },
   },
-  divider: { height: 1, backgroundColor: colors.line, marginVertical: 18 },
-  input: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 18,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    color: colors.text,
-    fontSize: 15,
-    backgroundColor: colors.card,
-    minHeight: 44,
+  violet: {
+    dark: { accent: "#A78BFA", surface: "#1C1733", soft: "#141022" },
+    light: { accent: "#6D28D9", surface: "#EAE4FF", soft: "#F5F3FF" },
   },
-  field: { gap: 7, marginBottom: 16 },
-  button: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingHorizontal: 17,
-    minHeight: 42,
-    paddingVertical: 10,
-    borderRadius: 24,
+  amber: {
+    dark: { accent: "#F6B45C", surface: "#2A1F10", soft: "#1E160C" },
+    light: { accent: "#B45309", surface: "#FCEBD0", soft: "#FFF7ED" },
   },
-  primary: { backgroundColor: colors.blue },
-  secondary: { backgroundColor: "#16181C" },
-  buttonText: { fontSize: 13, fontWeight: "600" },
-  chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 20,
-    alignSelf: "flex-start",
-    backgroundColor: colors.canvas,
-  },
-  chipText: { fontSize: 10, fontWeight: "600", color: colors.muted },
-  iconBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: colors.sky,
-  },
-  error: { padding: 12, borderRadius: 12, backgroundColor: "#2A1512", marginVertical: 8, gap: 4 },
-  modalShade: {
-    flex: 1,
-    backgroundColor: "rgba(35,48,44,0.25)",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 20,
-  },
-  sheet: {
-    backgroundColor: colors.canvas,
-    borderRadius: 26,
-    width: "100%",
-    maxWidth: 790,
-    maxHeight: "94%",
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: colors.line,
-  },
+};
+
+export const ACCENT_OPTIONS: ReadonlyArray<{ id: Accent; label: string; swatch: string }> = [
+  { id: "sky", label: "Sky", swatch: ACCENT_VALUES.sky.dark.accent },
+  { id: "mint", label: "Mint", swatch: ACCENT_VALUES.mint.dark.accent },
+  { id: "violet", label: "Violet", swatch: ACCENT_VALUES.violet.dark.accent },
+  { id: "amber", label: "Amber", swatch: ACCENT_VALUES.amber.dark.accent },
+];
+
+function buildPalette(mode: ThemeMode, accent: Accent): Palette {
+  const value = ACCENT_VALUES[accent][mode];
+  const base =
+    mode === "dark"
+      ? {
+          canvas: "#000000",
+          card: "#0E0F11",
+          text: "#F4F6F8",
+          muted: "#8B939B",
+          line: "#1E2024",
+          subtle: "#16181C",
+          selected: "#1D2025",
+          green: "#10231A",
+          lavender: "#171523",
+          orange: "#241A10",
+          danger: "#E5736B",
+          success: "#54D18F",
+          textSecondary: "#D7DBDF",
+          handle: "#3F444A",
+          modalShade: "rgba(35,48,44,0.25)",
+        }
+      : {
+          canvas: "#F5F7FA",
+          card: "#FFFFFF",
+          text: "#0F172A",
+          muted: "#64748B",
+          line: "#E2E8F0",
+          subtle: "#EEF2F6",
+          selected: "#E2E8F0",
+          green: "#E6F7EE",
+          lavender: "#F1ECFF",
+          orange: "#FFF4E5",
+          danger: "#DC2626",
+          success: "#16A34A",
+          textSecondary: "#334155",
+          handle: "#CBD5E1",
+          modalShade: "rgba(15,23,42,0.28)",
+        };
+  return {
+    ...base,
+    blue: value.surface,
+    blueDark: value.accent,
+    sky: value.soft,
+    primary: mode === "dark" ? value.surface : value.accent,
+    onPrimary: mode === "dark" ? base.text : "#FFFFFF",
+  };
+}
+
+const createStyles = (c: Palette) =>
+  StyleSheet.create({
+    row: { flexDirection: "row", alignItems: "center" },
+    between: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+    text: { color: c.text, fontSize: 14, lineHeight: 21 },
+    muted: { color: c.muted, fontSize: 13, lineHeight: 19 },
+    small: { color: c.muted, fontSize: 10, lineHeight: 15 },
+    label: {
+      color: c.muted,
+      fontSize: 9,
+      fontWeight: "700",
+      letterSpacing: 1.3,
+      textTransform: "uppercase",
+    },
+    title: { color: c.text, fontSize: 21, fontWeight: "600", letterSpacing: -0.6 },
+    heading: { color: c.text, fontSize: 15, fontWeight: "600", letterSpacing: -0.2 },
+    card: {
+      backgroundColor: c.card,
+      borderRadius: 20,
+      borderWidth: 0,
+      borderColor: c.line,
+      padding: 16,
+    },
+    divider: { height: 1, backgroundColor: c.line, marginVertical: 18 },
+    input: {
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: 18,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      color: c.text,
+      fontSize: 15,
+      backgroundColor: c.card,
+      minHeight: 44,
+    },
+    field: { gap: 7, marginBottom: 16 },
+    button: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      paddingHorizontal: 17,
+      minHeight: 42,
+      paddingVertical: 10,
+      borderRadius: 24,
+    },
+    primary: { backgroundColor: c.primary },
+    secondary: { backgroundColor: c.subtle },
+    buttonText: { fontSize: 13, fontWeight: "600" },
+    chip: {
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 20,
+      alignSelf: "flex-start",
+      backgroundColor: c.subtle,
+    },
+    chipText: { fontSize: 10, fontWeight: "600", color: c.muted },
+    iconBox: {
+      width: 42,
+      height: 42,
+      borderRadius: 13,
+      justifyContent: "center",
+      alignItems: "center",
+      backgroundColor: c.sky,
+    },
+    error: { padding: 12, borderRadius: 12, backgroundColor: "#2A1512", marginVertical: 8, gap: 4 },
+    modalShade: {
+      flex: 1,
+      backgroundColor: c.modalShade,
+      justifyContent: "center",
+      alignItems: "center",
+      padding: 20,
+    },
+    sheet: {
+      backgroundColor: c.canvas,
+      borderRadius: 26,
+      width: "100%",
+      maxWidth: 790,
+      maxHeight: "94%",
+      overflow: "hidden",
+      borderWidth: 1,
+      borderColor: c.line,
+    },
+  });
+
+let activePalette = buildPalette("dark", "sky");
+let activeStyles = createStyles(activePalette);
+
+export function applyTheme(mode: ThemeMode, accent: Accent) {
+  activePalette = buildPalette(mode, accent);
+  activeStyles = createStyles(activePalette);
+}
+
+export const colors: Palette = new Proxy({} as Palette, {
+  get: (_target, key) => activePalette[key as keyof Palette],
+  ownKeys: () => Reflect.ownKeys(activePalette),
+  getOwnPropertyDescriptor: (_target, key) => ({
+    enumerable: true,
+    configurable: true,
+    value: activePalette[key as keyof Palette],
+  }),
 });
+
+type Styles = ReturnType<typeof createStyles>;
+
+export const s: Styles = new Proxy({} as Styles, {
+  get: (_target, key) => activeStyles[key as keyof Styles],
+  ownKeys: () => Reflect.ownKeys(activeStyles),
+  getOwnPropertyDescriptor: (_target, key) => ({
+    enumerable: true,
+    configurable: true,
+    value: activeStyles[key as keyof Styles],
+  }),
+});
+
 export function Button({
   children,
   onPress,
@@ -133,7 +259,7 @@ export function Button({
   danger?: boolean;
   style?: ViewStyle;
 }) {
-  const color = danger ? colors.danger : colors.text;
+  const color = danger ? colors.danger : primary ? colors.onPrimary : colors.text;
   return (
     <Pressable
       accessibilityRole="button"
@@ -179,7 +305,7 @@ export function IconButton({
           alignItems: "center",
           justifyContent: "center",
           borderRadius: 22,
-          backgroundColor: pressed ? colors.line : colors.card,
+          backgroundColor: pressed ? colors.selected : colors.card,
         },
       ]}
     >
@@ -280,7 +406,7 @@ export function Sheet({
         <Text style={s.title}>{title}</Text>
         {!!subtitle && <Text style={s.muted}>{subtitle}</Text>}
       </View>
-      <IconButton icon={X} label="Close details" onPress={onClose} />
+      <IconButton icon={X} label={t("Close details")} onPress={onClose} />
     </View>
   );
   const body = (
@@ -305,7 +431,7 @@ export function Sheet({
       <View style={[s.modalShade, compact && { padding: 0, justifyContent: "flex-end" }]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close details"
+          accessibilityLabel={t("Close details")}
           onPress={onClose}
           style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }}
         />
@@ -330,7 +456,7 @@ export function Sheet({
                 width: 34,
                 height: 4,
                 borderRadius: 3,
-                backgroundColor: "#D8DBDE",
+                backgroundColor: colors.handle,
                 marginTop: 10,
               }}
             />
@@ -364,13 +490,13 @@ export function CheckRow({
           height: 19,
           borderRadius: 5,
           borderWidth: 1,
-          borderColor: checked ? colors.text : colors.line,
-          backgroundColor: checked ? colors.text : "#16181C",
+          borderColor: checked ? colors.primary : colors.line,
+          backgroundColor: checked ? colors.primary : colors.subtle,
           alignItems: "center",
           justifyContent: "center",
         }}
       >
-        {checked && <Check size={13} color="#0B0B0D" />}
+        {checked && <Check size={13} color={colors.onPrimary} />}
       </View>
       <Text style={[s.text, { flex: 1 }]}>{label}</Text>
     </Pressable>
@@ -431,7 +557,7 @@ export function LinkRow({
     </Pressable>
   );
 }
-/** HyperCode 品牌标记，用于所有助手界面。 */
+/** HyperCode brand mark used across assistant surfaces. */
 export function Mascot({
   size = 42,
   variant = "sky",
@@ -440,9 +566,9 @@ export function Mascot({
   variant?: "sky" | "sand" | "lilac";
 }) {
   const palette = {
-    sky: "#0D161C",
-    sand: "#1A140C",
-    lilac: "#141026",
+    sky: colors.sky,
+    sand: colors.orange,
+    lilac: colors.lavender,
   }[variant];
   return (
     <View accessibilityLabel="HyperCode" style={{ width: size, height: size }}>
@@ -470,27 +596,27 @@ export function dateLabel(value: string, options?: Intl.DateTimeFormatOptions) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleDateString("en-US", options || { month: "short", day: "numeric" });
+    : date.toLocaleDateString(localeTag(), options || { month: "short", day: "numeric" });
 }
 export function timeLabel(value: string, timeZone?: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? value
-    : date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+    : date.toLocaleTimeString(localeTag(), { hour: "numeric", minute: "2-digit", timeZone });
 }
 export function relativeDate(value: string) {
   const diff = Date.now() - new Date(value).getTime();
   return diff < 60_000
-    ? "Just now"
+    ? t("Just now")
     : diff < 3600_000
-      ? `${Math.floor(diff / 60_000)}m ago`
+      ? t("{count}m ago", { count: Math.floor(diff / 60_000) })
       : diff < 86400_000
-        ? `${Math.floor(diff / 3600_000)}h ago`
+        ? t("{count}h ago", { count: Math.floor(diff / 3600_000) })
         : dateLabel(value);
 }
 
 export function resultSummary(value: string) {
   return /^Saved to (?:sample|local) sent mail(?: · .+)?$/.test(value)
-    ? "Reply saved in your local Sent mail."
+    ? t("Reply saved in your local Sent mail.")
     : value;
 }

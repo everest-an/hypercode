@@ -58,6 +58,8 @@ import {
   saveConnection,
 } from "./src/connection";
 import { Details } from "./src/details";
+import { t } from "./src/i18n";
+import { PreferencesProvider, usePreferences } from "./src/preferences";
 import { loadLocalWorkspace, saveLocalWorkspace } from "./src/local-cache";
 import { type PairingTarget, parsePairingLink } from "./src/pairing";
 import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
@@ -125,7 +127,7 @@ class AppErrorBoundary extends Component<
       >
         <Mascot size={56} />
         <ErrorNotice
-          error={`HyperCode hit a startup error after the upgrade: ${this.state.error.message}`}
+          error={t("HyperCode hit a startup error after the upgrade: {message}", { message: this.state.error.message })}
         />
         <Button
           primary
@@ -134,11 +136,12 @@ class AppErrorBoundary extends Component<
             this.props.onReset();
           }}
         >
-          Reset connection and reopen
+          {t("Reset connection and reopen")}
         </Button>
         <Text style={[s.small, { textAlign: "center" }]}>
-          Your files and workspace stay on the server. This only clears the saved session on this
-          phone.
+          {t(
+            "Your files and workspace stay on the server. This only clears the saved session on this phone.",
+          )}
         </Text>
       </SafeAreaView>
     );
@@ -150,6 +153,15 @@ function isLocalWebOrigin(url: string) {
 }
 
 export default function App() {
+  return (
+    <PreferencesProvider>
+      <AppRoot />
+    </PreferencesProvider>
+  );
+}
+
+function AppRoot() {
+  const { resolvedMode } = usePreferences();
   const [connection, setConnection] = useState<SavedConnection>();
   const [lastUrl, setLastUrl] = useState<string>();
   const [scanned, setScanned] = useState<PairingTarget>();
@@ -196,7 +208,7 @@ export default function App() {
         setNotice(
           e instanceof Error
             ? `The saved workspace could not be read: ${e.message}`
-            : "The saved workspace could not be read. Connect again.",
+            : t("The saved workspace could not be read. Connect again."),
         );
       } finally {
         setReady(true);
@@ -242,14 +254,14 @@ export default function App() {
         // fall through to disconnect
       }
     }
-    disconnect("Your session expired. Create a workspace or connect again.");
+    disconnect(t("Your session expired. Create a workspace or connect again."));
   }, [connection, disconnect]);
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="dark" />
+      <StatusBar style={resolvedMode === "dark" ? "light" : "dark"} />
       <AppErrorBoundary
-        onReset={() => disconnect("The previous session was reset after a startup error.")}
+        onReset={() => disconnect(t("The previous session was reset after a startup error."))}
       >
         {!ready ? (
         <SafeAreaView
@@ -383,16 +395,16 @@ function WorkspaceApp({
           <>
             <ErrorNotice error={error} />
             <Button onPress={() => void refresh().catch((e) => setError(String(e)))}>
-              Try again
+              {t("Try again")}
             </Button>
             <Button small onPress={onDisconnect}>
-              Connect another computer
+              {t("Connect another computer")}
             </Button>
           </>
         ) : (
           <>
             <ActivityIndicator color={colors.blueDark} />
-            <Text style={s.muted}>Opening your workspace…</Text>
+            <Text style={s.muted}>{t("Opening your workspace…")}</Text>
           </>
         )}
       </SafeAreaView>
@@ -478,14 +490,15 @@ function WorkspaceShell({
   const agentName = data?.identity.name || "HyperCode";
   const status = activeTask
     ? activeTask.status === "waiting_approval"
-      ? `Ready to review · ${activeTask.title}`
+      ? t("Ready to review · {title}", { title: activeTask.title })
       : activeTask.status === "waiting_input"
-        ? `Needs your input · ${activeTask.title}`
+        ? t("Needs your input · {title}", { title: activeTask.title })
         : activeTask.plan.find((step) => step.status === "running")?.title || activeTask.title
     : data?.tasks.some((task) => task.status === "queued")
-      ? "Picking up your next task…"
-      : "Here when you need me";
-  const title = titles[section] || titles.apps;
+      ? t("Picking up your next task…")
+      : t("Here when you need me");
+  const rawTitle = titles[section] || titles.apps;
+  const title = rawTitle ? { title: t(rawTitle.title), subtitle: t(rawTitle.subtitle) } : undefined;
   const detailKey = detail
     ? detail.type === "task"
       ? detail.taskId
@@ -513,8 +526,8 @@ function WorkspaceShell({
           ? BrowserScreen
           : section === "files"
             ? FilesScreen
-            : section === "knowledge"
-              ? KnowledgeScreen
+          : section === "knowledge"
+            ? KnowledgeScreen
             : section === "activity"
               ? MissionControlScreen
               : section === "ideas"
@@ -530,20 +543,20 @@ function WorkspaceShell({
         {
           gap: 10,
           padding: 14,
-          backgroundColor: colors.text,
+          backgroundColor: colors.primary,
           borderRadius: 20,
           maxWidth: 560,
         },
       ]}
     >
-      <Check size={16} color={colors.blue} />
-      <Text style={{ color: "#FFF", fontSize: 13, flexShrink: 1 }}>{toast}</Text>
+      <Check size={16} color={colors.onPrimary} />
+      <Text style={{ color: colors.onPrimary, fontSize: 13, flexShrink: 1 }}>{toast}</Text>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Dismiss notification"
+        accessibilityLabel={t("Dismiss notification")}
         onPress={clearToast}
       >
-        <X size={16} color="#FFF" />
+        <X size={16} color={colors.onPrimary} />
       </Pressable>
     </View>
   );
@@ -593,13 +606,13 @@ function WorkspaceShell({
                 {section === "chat" && richThreads && (
                   <IconButton
                     icon={SquarePen}
-                    label="Start a new side chat"
+                    label={t("Start a new side chat")}
                     onPress={startThread}
                   />
                 )}
                 <IconButton
                   icon={Bell}
-                  label={`Notifications, ${pending} unread or pending`}
+                  label={t("Notifications, {count} unread or pending", { count: pending })}
                   onPress={() => open({ type: "notifications" })}
                 />
                 {pending > 0 && (
@@ -630,14 +643,14 @@ function WorkspaceShell({
             <View style={{ position: "absolute", left: 0, top: 16 }}>
               <IconButton
                 icon={Menu}
-                label="Open conversations and menu"
+                label={t("Open conversations and menu")}
                 onPress={() => setThreadsOpen(true)}
               />
             </View>
             <View style={{ alignItems: "center", gap: 1 }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Open ${agentName} activity and approvals`}
+                accessibilityLabel={t("Open {name} activity and approvals", { name: agentName })}
                 onPress={() => navigate("activity")}
                 style={({ pressed }) => ({
                   alignItems: "center",
@@ -670,14 +683,14 @@ function WorkspaceShell({
                 <View style={{ position: "absolute", right: 44, top: 0 }}>
                   <IconButton
                     icon={SquarePen}
-                    label="Start a new side chat"
+                    label={t("Start a new side chat")}
                     onPress={startThread}
                   />
                 </View>
               )}
               <IconButton
                 icon={Bell}
-                label={`Notifications, ${pending} unread or pending`}
+                label={t("Notifications, {count} unread or pending", { count: pending })}
                 onPress={() => open({ type: "notifications" })}
               />
               {pending > 0 && (
@@ -712,7 +725,7 @@ function WorkspaceShell({
                     style={{ alignSelf: "flex-start", marginBottom: 18 }}
                     onPress={() => navigate("apps")}
                   >
-                    Back to Apps
+                    {t("Back to Apps")}
                   </Button>
                 )}
                 {!isWide && (
@@ -734,13 +747,13 @@ function WorkspaceShell({
                 <>
                   <ErrorNotice error={threadsError} />
                   {threadsError ? (
-                    <Button onPress={retryThreads}>Retry main chat</Button>
+                    <Button onPress={retryThreads}>{t("Retry main chat")}</Button>
                   ) : threadsLoading ? (
                     <ActivityIndicator color={colors.blueDark} />
                   ) : null}
                   {!threadsLoading && selection.id !== mainId && (
                     <Text style={[s.small, { textAlign: "center", marginBottom: 8 }]}>
-                      Side chat
+                      {t("Side chat")}
                     </Text>
                   )}
                   {visited.map((thread) => (
@@ -777,7 +790,7 @@ function WorkspaceShell({
                 width: "100%",
                 maxWidth: 370,
                 padding: 5,
-                backgroundColor: "#0E0F11",
+                backgroundColor: colors.subtle,
                 borderRadius: 40,
                 shadowColor: "#000000",
                 shadowOffset: { width: 0, height: 2 },
@@ -785,7 +798,7 @@ function WorkspaceShell({
                 shadowRadius: 18,
                 elevation: 3,
                 borderWidth: 1,
-                borderColor: "#1E2024",
+                borderColor: colors.line,
               }}
             >
               {nav.map((item) => {
@@ -794,7 +807,7 @@ function WorkspaceShell({
                   <Pressable
                     key={item.id}
                     accessibilityRole="tab"
-                    accessibilityLabel={item.label}
+                    accessibilityLabel={t(item.label)}
                     accessibilityState={{ selected: active }}
                     onPress={() => navigate(item.id)}
                     style={{
@@ -802,7 +815,7 @@ function WorkspaceShell({
                       height: 47,
                       alignItems: "center",
                       justifyContent: "center",
-                      backgroundColor: active ? "#1D2025" : "transparent",
+                      backgroundColor: active ? colors.selected : "transparent",
                       borderRadius: 28,
                     }}
                   >

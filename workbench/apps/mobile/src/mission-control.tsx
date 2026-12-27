@@ -15,6 +15,7 @@ import { Pressable, Text, TextInput, View } from "react-native";
 import type { AgentTask } from "../../../packages/domain/src/agent";
 import { statusLabel } from "./agent-ui";
 import { useAgentWorkspace } from "./agent-workspace";
+import { t } from "./i18n";
 import { Button, Card, colors, Empty, ErrorNotice, SectionHeading, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
@@ -87,7 +88,7 @@ function TaskMissionCard({
 
   async function decide(decision: "approve" | "deny") {
     if (!action) {
-      setError("This review is no longer available. Open the task for details.");
+      setError(t("This review is no longer available. Open the task for details."));
       return;
     }
     await run(
@@ -96,7 +97,7 @@ function TaskMissionCard({
           decision,
           hash: action.hash,
         }),
-      decision === "approve" ? "Approved. The task will continue." : "Declined.",
+      decision === "approve" ? t("Approved. The task will continue.") : t("Declined."),
     );
   }
 
@@ -106,7 +107,7 @@ function TaskMissionCard({
     await run(async () => {
       await mutate(`/tasks/${task.id}/input`, { answer: value });
       setAnswer("");
-    }, "Answer sent.");
+    }, t("Answer sent."));
   }
 
   const waiting = needsStatus.has(task.status);
@@ -116,10 +117,10 @@ function TaskMissionCard({
       : task.status === "waiting_input"
         ? colors.sky
         : task.status === "failed"
-          ? "#3A1F1B"
+          ? colors.subtle
           : task.status === "succeeded"
             ? colors.green
-            : "#16181C";
+            : colors.subtle;
 
   return (
     <View>
@@ -147,7 +148,7 @@ function TaskMissionCard({
           </View>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={pinned ? `Unpin ${task.title}` : `Pin ${task.title}`}
+            accessibilityLabel={pinned ? t("Unpin {title}", { title: task.title }) : t("Pin {title}", { title: task.title })}
             onPress={() => {
               onTogglePin();
             }}
@@ -164,7 +165,7 @@ function TaskMissionCard({
               style={{
                 height: 4,
                 width: `${p.pct}%`,
-                backgroundColor: "#6AAEE0",
+                backgroundColor: colors.blueDark,
                 borderRadius: 4,
               }}
             />
@@ -182,7 +183,7 @@ function TaskMissionCard({
             <View style={[s.row, { gap: 6 }]}>
               <Clock3 size={13} color={colors.blueDark} />
               <Text style={[s.small, { color: colors.blueDark, fontWeight: "600" }]}>
-                {action ? action.title : "Waiting for your review"}
+                {action ? action.title : t("Waiting for your review")}
               </Text>
             </View>
             <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
@@ -196,7 +197,7 @@ function TaskMissionCard({
               void decide("approve");
                 }}
               >
-                Approve
+                {t("Approve")}
               </Button>
               <Button
                 small
@@ -206,7 +207,7 @@ function TaskMissionCard({
               void decide("deny");
                 }}
               >
-                Decline
+                {t("Decline")}
               </Button>
               <Button
                 small
@@ -217,7 +218,7 @@ function TaskMissionCard({
                   else open({ type: "task", taskId: task.id });
                 }}
               >
-                Review
+                {t("Review")}
               </Button>
             </View>
           </View>
@@ -226,21 +227,21 @@ function TaskMissionCard({
         {task.status === "waiting_input" && (
           <View style={{ gap: 9 }}>
             <Text style={[s.small, { color: colors.blueDark, fontWeight: "600" }]}>
-              Your input is needed
+              {t("Your input is needed")}
             </Text>
             <View style={[s.row, { gap: 8 }]}>
               <TextInput
-                accessibilityLabel={`Answer for ${task.title}`}
+                accessibilityLabel={t("Answer for {title}", { title: task.title })}
                 value={answer}
                 onChangeText={setAnswer}
-                placeholder={task.question || "Type your answer"}
+                placeholder={task.question || t("Type your answer")}
                 placeholderTextColor={colors.muted}
                 onSubmitEditing={() => void sendAnswer()}
                 style={[
                   s.input,
                   {
                     flex: 1,
-                    backgroundColor: "#16181C",
+                    backgroundColor: colors.subtle,
                     borderColor: colors.line,
                     color: colors.text,
                   },
@@ -256,7 +257,7 @@ function TaskMissionCard({
               void sendAnswer();
                 }}
               >
-                Send
+                {t("Send")}
               </Button>
             </View>
             <Button
@@ -266,7 +267,7 @@ function TaskMissionCard({
               open({ type: "task", taskId: task.id });
               }}
             >
-              Open task for details
+              {t("Open task for details")}
             </Button>
           </View>
         )}
@@ -282,11 +283,11 @@ function TaskMissionCard({
               onPress={() => {
               void run(
                   () => mutate(`/tasks/${task.id}/control`, { action: "pause" }),
-                  "Task paused.",
+                  t("Task paused."),
                 );
               }}
             >
-              Pause
+              {t("Pause")}
             </Button>
           )}
           {task.status === "paused" && (
@@ -297,11 +298,11 @@ function TaskMissionCard({
               onPress={() => {
               void run(
                   () => mutate(`/tasks/${task.id}/control`, { action: "resume" }),
-                  "Task resumed.",
+                  t("Task resumed."),
                 );
               }}
             >
-              Resume
+              {t("Resume")}
             </Button>
           )}
           {task.status === "failed" && (
@@ -312,11 +313,11 @@ function TaskMissionCard({
               onPress={() => {
               void run(
                   () => mutate(`/tasks/${task.id}/control`, { action: "retry" }),
-                  "Task retried.",
+                  t("Task retried."),
                 );
               }}
             >
-              Retry
+              {t("Retry")}
             </Button>
           )}
           <Button
@@ -326,7 +327,7 @@ function TaskMissionCard({
               open({ type: "task", taskId: task.id });
             }}
           >
-            Open
+            {t("Open")}
           </Button>
         </View>
         <ErrorNotice error={error} />
@@ -396,21 +397,28 @@ export function MissionControlScreen() {
         <View style={{ flex: 1, minWidth: 200, gap: 5 }}>
           <View style={[s.row, { gap: 6 }]}>
             <Sparkles size={13} color={colors.blueDark} />
-            <Text style={[s.label, { color: colors.blueDark }]}>Cloud mission control</Text>
+            <Text style={[s.label, { color: colors.blueDark }]}>{t("Cloud mission control")}</Text>
           </View>
           <Text style={[s.heading, { fontSize: 19 }]}>
             {needs.length
-              ? `${needs.length} task${needs.length === 1 ? "" : "s"} waiting for you`
+              ? t(needs.length === 1 ? "{count} task waiting for you" : "{count} tasks waiting for you", {
+                  count: needs.length,
+                })
               : running.length + paused.length
-                ? `${running.length + paused.length} task${running.length + paused.length === 1 ? "" : "s"} running`
-                : "Everything is under control"}
+                ? t(
+                    running.length + paused.length === 1
+                      ? "{count} task running"
+                      : "{count} tasks running",
+                    { count: running.length + paused.length },
+                  )
+                : t("Everything is under control")}
           </Text>
           <Text style={s.small}>
-            Your cloud agent keeps working while this app is closed.
+            {t("Your cloud agent keeps working while this app is closed.")}
           </Text>
         </View>
         <Button primary icon={Sparkles} onPress={() => navigate("chat")}>
-          New task
+          {t("New task")}
         </Button>
       </View>
 
@@ -427,7 +435,7 @@ export function MissionControlScreen() {
               borderRadius: 20,
               borderWidth: 1,
               borderColor: filter === item ? colors.blueDark : "transparent",
-              backgroundColor: filter === item ? colors.blue : "#16181C",
+              backgroundColor: filter === item ? colors.blue : colors.subtle,
             }}
           >
             <Text
@@ -448,7 +456,7 @@ export function MissionControlScreen() {
           style={[s.row, { gap: 5, paddingHorizontal: 8, paddingVertical: 8 }]}
         >
           <RefreshCw size={14} color={colors.muted} />
-          <Text style={s.small}>Refresh</Text>
+          <Text style={s.small}>{t("Refresh")}</Text>
         </Pressable>
       </View>
 
@@ -460,7 +468,7 @@ export function MissionControlScreen() {
 
       {filter === "All" && !!pinnedTasks.length && (
         <View style={{ gap: 13 }}>
-          <SectionHeading title="Pinned" />
+          <SectionHeading title={t("Pinned")} />
           {pinnedTasks.map(renderTask)}
         </View>
       )}
@@ -471,7 +479,7 @@ export function MissionControlScreen() {
           {needs.length ? (
             needs.map(renderTask)
           ) : (
-            <Text style={s.muted}>Nothing is waiting for your approval or input.</Text>
+            <Text style={s.muted}>{t("Nothing is waiting for your approval or input.")}</Text>
           )}
         </View>
       )}
@@ -484,7 +492,7 @@ export function MissionControlScreen() {
           {running.length + paused.length ? (
             [...running, ...paused].map(renderTask)
           ) : (
-            <Text style={s.muted}>No tasks are running right now.</Text>
+            <Text style={s.muted}>{t("No tasks are running right now.")}</Text>
           )}
         </View>
       )}
@@ -495,11 +503,11 @@ export function MissionControlScreen() {
           {visibleFinished.length ? (
             visibleFinished.map(renderTask)
           ) : (
-            <Text style={s.muted}>Finished tasks will show up here.</Text>
+            <Text style={s.muted}>{t("Finished tasks will show up here.")}</Text>
           )}
           {finished.length > 8 && !showAllFinished && (
             <Button small onPress={() => setShowAllFinished(true)}>
-              Show all {finished.length} finished tasks
+              {t("Show all {count} finished tasks", { count: finished.length })}
             </Button>
           )}
         </View>
@@ -508,18 +516,18 @@ export function MissionControlScreen() {
       {filter === "All" && !tasks.length && !error && (
         <Empty
           icon={Sparkles}
-          title="Start your first cloud task"
-          detail="Open Chat and tell HyperCode what you need. Your task will keep running on the server."
+          title={t("Start your first cloud task")}
+          detail={t("Open Chat and tell HyperCode what you need. Your task will keep running on the server.")}
         >
           <Button
             primary
             icon={ArrowRight}
             onPress={() => {
-              notify("Tell HyperCode what you need.");
+              notify(t("Tell HyperCode what you need."));
               navigate("chat");
             }}
           >
-            Go to Chat
+            {t("Go to Chat")}
           </Button>
         </Empty>
       )}

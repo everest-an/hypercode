@@ -17,6 +17,7 @@ import {
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import type { AgentTask } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { t } from "./i18n";
 import { useMuseThread } from "./threads";
 import { colors, ErrorNotice, IconButton, Mascot, s } from "./ui";
 import { useWorkspace } from "./workspace";
@@ -49,15 +50,15 @@ const activeTaskStatus = new Set<AgentTask["status"]>([
 ]);
 
 function taskLabel(status: AgentTask["status"]) {
-  if (status === "waiting_approval") return "Needs approval";
-  if (status === "waiting_input") return "Needs input";
-  if (status === "paused") return "Paused";
-  if (status === "queued") return "Queued";
-  return "Running";
+  if (status === "waiting_approval") return t("Needs approval");
+  if (status === "waiting_input") return t("Needs input");
+  if (status === "paused") return t("Paused");
+  if (status === "queued") return t("Queued");
+  return t("Running");
 }
 function taskColor(status: AgentTask["status"]) {
   if (status === "waiting_approval" || status === "waiting_input") return colors.blueDark;
-  if (status === "running") return "#54D18F";
+  if (status === "running") return colors.success;
   return colors.muted;
 }
 
@@ -93,14 +94,14 @@ function SidebarRow({
         paddingHorizontal: 10,
         paddingVertical: 9,
         borderRadius: 12,
-        backgroundColor: active ? "#1D2025" : pressed ? colors.line : "transparent",
+        backgroundColor: active ? colors.selected : pressed ? colors.line : "transparent",
       })}
     >
       <Icon size={17} strokeWidth={1.8} color={active ? colors.text : colors.muted} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
           numberOfLines={1}
-          style={{ color: active ? colors.text : "#D7DBDF", fontSize: 13, fontWeight: active ? "600" : "400" }}
+          style={{ color: active ? colors.text : colors.textSecondary, fontSize: 13, fontWeight: active ? "600" : "400" }}
         >
           {label}
         </Text>
@@ -165,10 +166,10 @@ export function TabletSidebar({
     (task) => task.status === "waiting_approval" || task.status === "waiting_input",
   ).length;
   const status = waiting
-    ? `${waiting} task${waiting === 1 ? "" : "s"} waiting for you`
+    ? t(waiting === 1 ? "{count} task waiting for you" : "{count} tasks waiting for you", { count: waiting })
     : activeTasks.some((task) => task.status === "running")
-      ? "Working on a cloud task"
-      : "Here when you need me";
+      ? t("Working on a cloud task")
+      : t("Here when you need me");
   function dismiss() {
     onCloseMenu();
     close();
@@ -192,7 +193,7 @@ export function TabletSidebar({
           accessibilityLabel={`Open ${agentName} activity`}
           onPress={() => go("activity")}
           style={({ pressed }) => [s.row, { flex: 1, gap: 10, opacity: pressed ? 0.7 : 1 }]}
-        >
+         >
           <Mascot size={36} variant={data?.identity.avatar} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.heading}>{agentName}</Text>
@@ -201,7 +202,7 @@ export function TabletSidebar({
             </Text>
           </View>
         </Pressable>
-        <IconButton icon={Menu} label="More workspace options" onPress={onOpenMenu} />
+        <IconButton icon={Menu} label={t("More workspace options")} onPress={onOpenMenu} />
       </View>
       <ScrollView
         style={{ flex: 1 }}
@@ -214,26 +215,26 @@ export function TabletSidebar({
               key={item.id}
               active={section === item.id || (item.id === "apps" && utility)}
               icon={item.icon}
-              label={item.label}
+              label={t(item.label)}
               badge={item.id === "activity" ? pending : undefined}
               onPress={() => go(item.id)}
             />
           ))}
         </View>
-        <SectionLabel>Workspace</SectionLabel>
+        <SectionLabel>{t("Workspace")}</SectionLabel>
         <View style={{ gap: 2 }}>
           {utilityNav.map((item) => (
             <SidebarRow
               key={item.id}
               active={section === item.id}
               icon={item.icon}
-              label={item.label}
+              label={t(item.label)}
               onPress={() => go(item.id)}
             />
           ))}
         </View>
 
-        <SectionLabel>Cloud tasks</SectionLabel>
+        <SectionLabel>{t("Cloud tasks")}</SectionLabel>
         {activeTasks.length ? (
           <View style={{ gap: 2 }}>
             {activeTasks.map((task) => (
@@ -264,7 +265,7 @@ export function TabletSidebar({
                   }}
                 />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text numberOfLines={1} style={{ color: "#D7DBDF", fontSize: 13 }}>
+                  <Text numberOfLines={1} style={{ color: colors.textSecondary, fontSize: 13 }}>
                     {task.title}
                   </Text>
                   <Text numberOfLines={1} style={s.small}>
@@ -276,15 +277,15 @@ export function TabletSidebar({
           </View>
         ) : (
           <Text style={[s.small, { paddingHorizontal: 10, paddingVertical: 6 }]}>
-            No active cloud tasks.
+            {t("No active cloud tasks.")}
           </Text>
         )}
 
         <View style={[s.between, { paddingHorizontal: 10, marginTop: 16, marginBottom: 4 }]}>
-          <Text style={s.label}>Chats</Text>
+          <Text style={s.label}>{t("Chats")}</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Start a new side chat"
+            accessibilityLabel={t("Start a new side chat")}
             onPress={() => {
               dismiss();
               start();
@@ -292,7 +293,7 @@ export function TabletSidebar({
             style={({ pressed }) => [s.row, { gap: 4, opacity: pressed ? 0.6 : 1 }]}
           >
             <Plus size={13} color={colors.blueDark} />
-            <Text style={{ color: colors.blueDark, fontSize: 11, fontWeight: "600" }}>New</Text>
+            <Text style={{ color: colors.blueDark, fontSize: 11, fontWeight: "600" }}>{t("New")}</Text>
           </Pressable>
         </View>
         {richThreads ? (
@@ -301,8 +302,8 @@ export function TabletSidebar({
           ) : threadsError ? (
             <View style={{ gap: 8, paddingHorizontal: 10 }}>
               <ErrorNotice error={threadsError} />
-              <Pressable accessibilityRole="button" accessibilityLabel="Retry chats" onPress={retryThreads}>
-                <Text style={{ color: colors.blueDark, fontSize: 12 }}>Retry chats</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={t("Retry chats")} onPress={retryThreads}>
+                <Text style={{ color: colors.blueDark, fontSize: 12 }}>{t("Retry chats")}</Text>
               </Pressable>
             </View>
           ) : (
@@ -310,8 +311,8 @@ export function TabletSidebar({
               <SidebarRow
                 active={section === "chat" && selection.id === mainId}
                 icon={MessageCircle}
-                label="Main chat"
-                detail="Ongoing conversation"
+                label={t("Main chat")}
+                detail={t("Ongoing conversation")}
                 onPress={() => {
                   dismiss();
                   select({ id: mainId, existing: true });
@@ -328,8 +329,8 @@ export function TabletSidebar({
                     key={item.id}
                     active={section === "chat" && selection.id === item.id}
                     icon={MessageCircle}
-                    label={`Side chat ${index + 1}`}
-                    detail="Open in this app"
+                    label={t("Side chat {count}", { count: index + 1 })}
+                    detail={t("Open in this app")}
                     onPress={() => {
                       dismiss();
                       select(item);
@@ -348,7 +349,7 @@ export function TabletSidebar({
                     key={thread.id}
                     active={section === "chat" && selection.id === thread.id}
                     icon={MessageCircle}
-                    label={thread.name || "Untitled conversation"}
+                    label={thread.name || t("Untitled conversation")}
                     onPress={() => {
                       dismiss();
                       select({ id: thread.id, existing: true });
@@ -362,8 +363,8 @@ export function TabletSidebar({
           <SidebarRow
             active={section === "chat"}
             icon={MessageCircle}
-            label="Main chat"
-            detail={w.mode === "sample" ? "Saved in this workspace" : "Your conversation"}
+            label={t("Main chat")}
+            detail={w.mode === "sample" ? t("Saved in this workspace") : t("Your conversation")}
             onPress={() => go("chat")}
           />
         )}
