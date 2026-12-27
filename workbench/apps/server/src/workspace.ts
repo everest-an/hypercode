@@ -466,7 +466,7 @@ export class WorkspaceService {
         richThreads: this.config.threadsMode !== "local",
       },
       composer: composerOptions(this.config.model, [
-        ...this.config.modelChoices,
+        ...(this.config.modelChoices ?? []),
         ...liveTrust3Choices,
       ]),
     };

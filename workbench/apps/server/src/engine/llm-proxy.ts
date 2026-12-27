@@ -84,7 +84,7 @@ async function ownerTrust3Keys(store: Store, owner: string): Promise<LinkedTrust
       const parsed = JSON.parse(decryptSecret(linked.keysCipher, encryptionKey)) as unknown;
       if (Array.isArray(parsed)) {
         return parsed
-          .map((entry) => {
+          .map((entry): LinkedTrust3Key | null => {
             if (!entry || typeof entry !== "object") return null;
             const item = entry as Record<string, unknown>;
             const apiKey = typeof item.apiKey === "string" ? item.apiKey.trim() : "";
@@ -95,9 +95,9 @@ async function ownerTrust3Keys(store: Store, owner: string): Promise<LinkedTrust
               groupId: Number.isInteger(groupId) && groupId > 0 ? groupId : null,
               platform: typeof item.platform === "string" ? item.platform : null,
               expiresAt: typeof item.expiresAt === "string" ? item.expiresAt : null,
-            } satisfies LinkedTrust3Key;
+            };
           })
-          .filter((entry): entry is LinkedTrust3Key => Boolean(entry))
+          .filter((entry): entry is LinkedTrust3Key => entry !== null)
           .filter((entry) => futureOrUnset(entry.expiresAt, now));
       }
     } catch (error) {
