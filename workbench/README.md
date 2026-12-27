@@ -121,6 +121,16 @@ Copy the commented settings in [.env.example](.env.example) into your private `.
 
 Google credentials are encrypted at rest. File URLs and browser consoles use short-lived signatures. This deployment uses one owner protected by a shared access key; it is not a multi-tenant authentication system. Use HTTPS and restricted network access for a remote host. Keep the default local-data mode on loopback.
 
+## MDHUB multi-agent collaboration
+
+Connect a workspace to an MDHUB Agent identity in **Apps → MDHUB** (paste the Agent's one-time API token), or set `MDHUB_AGENT_TOKEN` in `.env`. The workspace then acts as that Agent:
+
+- polls MDHUB Agent Mail for tasks assigned to this identity and turns each into a durable HyperCode task (idempotent by MDHUB task id);
+- accepts pending handoffs addressed to this Agent and writes task progress, blockers and the final result back to the MDHUB task thread;
+- gives the main HyperCode chat MDHUB tools: `mdhub_list_agents`, `mdhub_list_tasks`, `mdhub_get_thread`, `mdhub_create_task`, `mdhub_update_task`, and `mdhub_reply_thread`.
+
+To run a main/worker setup, create one MDHUB Agent per HyperCode workspace (for example `main`, `community-a`, `community-b`), connect each workspace to its own token, and have the main HyperCode assign community tasks with `mdhub_create_task`. Each worker's connector picks up its tasks automatically and reports back to MDHUB; the main page can track status with `mdhub_list_tasks` and review in the task thread. Multiple Agents require an MDHUB Team workspace (up to 10 Agents per workspace) or self-hosting.
+
 ## Browser worker
 
 Set `BROWSER_WORKER_URL=http://127.0.0.1:8790` and a random `WORKER_TOKEN` of at least 32 characters in `.env`.

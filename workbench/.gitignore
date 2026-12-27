@@ -5,6 +5,7 @@ build/
 .env
 .env.local
 .env.*.local
+deploy/tenant/trust3-admin.env
 .hypercode/
 apps/mobile/ios/
 apps/mobile/android/

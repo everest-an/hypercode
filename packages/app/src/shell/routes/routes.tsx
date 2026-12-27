@@ -52,7 +52,7 @@ export function preloadRoute(url: string) {
 
   if (pathname === "/automations") return AutomationsScreen.preload().then(() => undefined)
 
-  if (pathname.startsWith("/vault/")) return VaultRoute.preload().then(() => undefined)
+  if (pathname === "/vault" || pathname.startsWith("/vault/")) return VaultRoute.preload().then(() => undefined)
 
   if (/^\/server\/[^/]+\/session\/[^/]+$/.test(pathname))
     return TargetSessionRouteContent.preload().then(() => undefined)
@@ -66,6 +66,7 @@ export function AppRoutes() {
       <Route path="/" component={Home} />
       <Route path="/automations" component={AutomationsScreen} />
       <Route path="/settings" component={SettingsScreen} />
+      <Route path="/vault" component={VaultRoute} />
       <Route path="/vault/:dir" component={VaultRoute} />
       <Route
         path="/server/:serverKey/session/:id"

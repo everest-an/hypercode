@@ -140,7 +140,10 @@ type GateState = { enforced: boolean; enabling?: Promise<void>; top?: string }
  * created where it must refuse, before its first document loads. Its command is dispatched synchronously, so a pop-up
  * enforced while Electron creates it is covered before its opener's script runs again.
  */
-export function guardWebAuthn(cdp: Cdp, input: { native: boolean; refused: (asker: PasskeyAsker) => void }) {
+export function guardWebAuthn(
+  cdp: Cdp,
+  input: { native: boolean; refused: (asker: PasskeyAsker) => void; started?: () => void },
+) {
   const random = () => crypto.randomUUID().replaceAll("-", "")
   const report = `_${random()}`
   const answer = `_${random()}`
@@ -176,6 +179,7 @@ export function guardWebAuthn(cdp: Cdp, input: { native: boolean; refused: (aske
       const allowed = !state.enforced
 
       if (!allowed) input.refused({ origin: context?.origin, mainFrame: !sessionID && !!context && context.frameId === state.top })
+      else if (input.native) input.started?.()
 
       if (!input.native) return
       void cdp

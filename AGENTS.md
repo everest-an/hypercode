@@ -210,6 +210,11 @@ const table = sqliteTable("session", {
 - Local `typecheck` scripts use `bun check`. CI and package publishing run `typecheck:tsc`, which uses the official TypeScript compiler (`@typescript/native`). When the two disagree, `tsc` is the source of truth; reproduce with `bun run typecheck:tsc` from the package directory.
 - `bun check` aims to match TypeScript 7.1, not the `7.0.2` that `process.versions.typescript` reports (oven-sh/bun#46536). When `bun check` and `tsc` from the pinned `@typescript/native` report different errors, file a minimal, dependency-free repro at https://github.com/oven-sh/bun/issues, with the output of both. `bun check` writes no declaration files, so declaration-emit errors such as TS5088 or TS2883 are expected to appear only in `tsc`; do not report those.
 
+## HyperCode fork identity and upstream compatibility
+
+- This repository is the modified HyperCode fork. User-facing assistant and product identity in prompts, skills, notifications, and voice instructions must say **HyperCode**, never OpenCode. When syncing upstream, keep upstream internal identifiers (`@opencode/*` packages, config files such as `opencode.json`, environment variables, protocol fields, state paths, and CLI compatibility names) unchanged unless a migration explicitly requires otherwise.
+- Re-apply and verify the HyperCode branding overrides after any upstream merge: run the system-prompt branding guard test and keep `packages/cli/script/build-node.ts` prompt marker in sync with the prompt files.
+
 ## Plugin Loading
 
 - Plugins load asynchronously. Server handlers never wait for them (`Plugin.awaitActivation`), never retry until something appears, and never turn slow plugins into a timeout or 503. This applies to reads and to actions such as `generate.*`, `rpc.call`, `vcs.init` and `websearch.query`.

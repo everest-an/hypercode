@@ -20,6 +20,7 @@ import { createBrowserFiles } from "./files"
 import { guardFileChoosers } from "./file-choosers"
 import { guardMediaRequests } from "./media-gate"
 import { afterRefusal, agentPasskeyRefusal, guardWebAuthn } from "./webauthn-gate"
+import { createWindowsHelloFocuser } from "./windows-hello"
 import { cookieSite } from "./profile/sites"
 import { createDiagnostics } from "./diagnostics"
 import { loadIcon } from "./icon"
@@ -814,9 +815,11 @@ export function createBrowserPage(
   // why and a running agent command stops with the reason.
   const native = process.platform === "win32"
   const passkeyPage = { noticed: false, interrupted: false }
+  const hello = native ? createWindowsHelloFocuser() : undefined
 
   const passkeys = guardWebAuthn(cdp, {
     native,
+    started: () => hello?.request(),
     refused: (asker) => {
       // Another site's frame does not speak for the page: its request is refused without a word.
       if (!asker.mainFrame && (!asker.origin || asker.origin !== contents.mainFrame.origin)) return
@@ -852,6 +855,8 @@ export function createBrowserPage(
 
   if (!native || agentDriven(options.activity) || options.passkeysRestricted?.())
     void restrictPasskeys().catch(() => undefined)
+
+  constructing.defer(() => hello?.dispose())
 
   constructing.defer(() => prompts.dispose())
   constructing.defer(() => dialogs.dispose())

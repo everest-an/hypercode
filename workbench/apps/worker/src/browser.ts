@@ -37,9 +37,15 @@ export function validateSessionId(id: unknown): string {
 export async function createBrowserManager(options: {
   dataDir: string;
   maxSessions?: number;
+  maxProfiles?: number;
   idleTimeoutMs?: number;
 }) {
-  const { dataDir, maxSessions = 3, idleTimeoutMs = 30 * 60_000 } = options;
+  const {
+    dataDir,
+    maxSessions = 3,
+    maxProfiles = 100,
+    idleTimeoutMs = 30 * 60_000,
+  } = options;
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   const sessions = new Map<string, Session>();
   const running = new Map<string, Running>();
@@ -162,21 +168,56 @@ export async function createBrowserManager(options: {
     await persist(result);
     return result;
   }
+
+  /** Drop the least-recently-used saved profile so new accounts can always open one. */
+  async function evictSavedProfile() {
+    const candidates = [...sessions.values()]
+      .filter((session) => !running.has(session.id) && !queues.has(session.id))
+      .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
+    for (const candidate of candidates) {
+      try {
+        await rm(directory(candidate.id), { recursive: true, force: true });
+        sessions.delete(candidate.id);
+        console.log(`[worker] evicted oldest saved profile ${candidate.id}`);
+        return true;
+      } catch {
+        /* try the next candidate */
+      }
+    }
+    return false;
+  }
+
   async function createSession(id: string, url: string) {
     await validatePublicUrl(url);
     if (running.has(id)) return navigate(id, url);
+    if (running.size >= maxSessions) {
+      // Free a browser slot from the least-recently-used active session instead
+      // of failing a new account while old tabs sit idle.
+      const victim = [...running.entries()]
+        .filter(([candidateId]) => candidateId !== id)
+        .sort((a, b) => a[1].touched - b[1].touched)[0]?.[0];
+      if (victim) {
+        await serial(victim, () => closeSession(victim)).catch(() => {});
+        if (!running.has(victim)) console.log(`[worker] closed idle session ${victim} for a new one`);
+      }
+    }
     if (running.size >= maxSessions)
       throw new WorkerError(
         "SESSION_LIMIT",
         `Close an active session before opening another (limit ${maxSessions}).`,
         409,
       );
-    if (!sessions.has(id) && sessions.size >= 20)
-      throw new WorkerError(
-        "PROFILE_LIMIT",
-        "The worker has reached its 20 saved-profile limit.",
-        409,
-      );
+    if (!sessions.has(id)) {
+      while (sessions.size >= maxProfiles) {
+        if (!(await evictSavedProfile())) break;
+      }
+      if (sessions.size >= maxProfiles)
+        throw new WorkerError(
+          "PROFILE_LIMIT",
+          `The worker has reached its ${maxProfiles} saved-profile limit.`,
+          409,
+        );
+    }
     const previous = sessions.get(id);
     const profileDir = join(directory(id), "profile");
     const tempDirectory = join("/tmp", `hypercode-downloads-${id}`);
@@ -227,7 +268,7 @@ export async function createBrowserManager(options: {
         // screenshots and page reads, so fall back instead of failing every
         // browse request with "Missing X server".
         const message = cause instanceof Error ? cause.message : String(cause);
-        if (headless || !/x server|display|platform failed to initialize/i.test(message)) throw cause;
+        if (headless || !/x\s*server|display|platform failed to initialize/i.test(message)) throw cause;
         context = await launch(true);
       }
     } catch (cause) {

@@ -23,9 +23,9 @@ export const ReportContent = reportContent
 export const SafeCleanupContent = safeCleanupContent
 
 export const OpencodeDescription =
-  "Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
+  "Use this skill for any question about HyperCode itself, including how HyperCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the HyperCode SDK, clients, server, or API, and contributing to the HyperCode codebase. Also use it for HyperCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app."
 const REPORT_DESCRIPTION =
-  "Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
+  "Use when the user wants to report a HyperCode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI."
 export const SafeCleanupDescription =
   "Default safety workflow for any deletion or cleanup. Use by default whenever the user asks to delete, remove, clean, clean up, purge, clear, wipe, reset, or free space from files, folders, caches, temp files, build artifacts, logs, or dependencies — or before you yourself consider deleting or cleaning anything. Always inspect targets first, list the exact files to be touched, give safer suggestions, and require two explicit user confirmations before executing. 中文触发词：删除、删掉、清理、清除、清空、释放空间、缓存、临时文件、构建产物、日志、依赖、重置、卸载残留、批量删除、rm -rf、delete、clean、purge、clear cache。"
 
@@ -42,7 +42,7 @@ export const Plugin = define({
       editor.add(
         Skill.Info.make({
           id: Skill.ID.make("opencode"),
-          name: Skill.Name.make("OpenCode"),
+          name: Skill.Name.make("HyperCode"),
           description: OpencodeDescription,
           path: AbsolutePath.make("skill://opencode/SKILL.md"),
           // With opencode:// fetch, its API section points there instead of the `opencode api` command.
@@ -88,7 +88,7 @@ const reportContentWithDiagnostics = Effect.fn("SkillPlugin.reportContentWithDia
     "",
     "These values were captured when the built-in report skill was registered. Verify them before publishing.",
     "",
-    `- opencode version: ${app.version}`,
+    `- HyperCode version: ${app.version}`,
     `- install/channel: ${app.channel}`,
     `- OS: ${os.type()} ${os.release()} (${os.platform()} ${os.arch()}${emulated ? ", emulated on ARM64" : ""})`,
     `- Terminal: ${terminal()}`,

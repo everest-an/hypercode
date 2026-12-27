@@ -1,10 +1,10 @@
 ## [API](https://opencode.ai/docs/build/api)
 
-OpenCode exposes an HTTP API from its server.
+HyperCode exposes an HTTP API from its server.
 
 Use your built-in tools first (including `tools.opencode.*` and other Code Mode
 namespaces in `search(...)`). Only fall back to `fetch("opencode:///api/...")`
-for things they do not cover. It reaches this OpenCode server,
+for things they do not cover. It reaches this HyperCode server,
 already signed in, and uses the session's directory. The `sessionID` global
 holds the calling session's ID:
 

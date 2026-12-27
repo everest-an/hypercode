@@ -48,6 +48,7 @@ import { localDateTime, zonedInstant } from "./date-time";
 import { waitForGoogleHandback } from "./google-return";
 import { buyPro, finishPurchase, loadProProduct, restorePro, syncPurchase } from "./iap";
 import { MailboxSheet } from "./mailbox-sheet";
+import { MdhubSheet } from "./mdhub-sheet";
 import {
   Button,
   Card,
@@ -1275,6 +1276,13 @@ function AccountCard() {
     limits: { requests: number; tokens: number };
     remaining: { requests: number; tokens: number };
     storage?: { usedBytes: number; limitBytes: number; exceeded: boolean };
+    voice?: {
+      usedSeconds: number;
+      limitSeconds: number;
+      remainingSeconds: number;
+      usedRequests?: number;
+      exceeded: boolean;
+    };
     periodEnd: string;
     exceeded: boolean;
     upgradeUrl: string;
@@ -1398,6 +1406,12 @@ function AccountCard() {
                 Files storage: {formatStorageBytes(account.storage.usedBytes)} /{" "}
                 {formatStorageBytes(account.storage.limitBytes)}
                 {account.storage.exceeded ? " · limit reached" : ""}
+              </Text>
+            ) : null}
+            {account.voice ? (
+              <Text style={s.muted}>
+                Voice dictation: {Math.round(account.voice.usedSeconds)} / {Math.round(account.voice.limitSeconds)} seconds this month
+                {account.voice.exceeded ? " · limit reached" : ""}
               </Text>
             ) : null}
             {Platform.OS === "ios" ? (
@@ -1980,6 +1994,7 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   const connected = google?.status === "connected" || google?.status === "sample";
   const mailbox = w.connections.find((c) => c.id === "mail");
   const awareness = w.connections.find((c) => c.id === "awareness");
+  const mdhub = w.connections.find((c) => c.id === "mdhub");
   const rows = [
     {
       id: "mail",
@@ -1996,6 +2011,14 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
       color: "#6C5CE7",
       connected: awareness?.status === "connected",
       group: "awareness",
+    },
+    {
+      id: "mdhub",
+      name: "MDHUB",
+      icon: Database,
+      color: "#0B7285",
+      connected: mdhub?.status === "connected",
+      group: "mdhub",
     },
     { id: "gmail", name: "Gmail", icon: Mail, color: "#EA5B4D", connected, group: "google" },
     {
@@ -2105,7 +2128,9 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                 ? "HyperCode Mail"
                 : selected === "awareness"
                   ? "Awareness"
-                  : "OpenBot"
+                  : selected === "mdhub"
+                    ? "MDHUB"
+                    : "OpenBot"
           }
           subtitle={
             selected === "google"
@@ -2116,7 +2141,9 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                 ? mailbox?.account
                 : selected === "awareness"
                   ? "Shared AI Database memory & remote triggers"
-                  : "A computer for your agent"
+                  : selected === "mdhub"
+                    ? "Agent Mail, tasks & multi-agent handoffs"
+                    : "A computer for your agent"
           }
           onClose={() => setSelected(undefined)}
         >
@@ -2124,6 +2151,8 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
             <MailboxSheet onClose={() => setSelected(undefined)} />
           ) : selected === "awareness" ? (
             <AwarenessSheet onClose={() => setSelected(undefined)} />
+          ) : selected === "mdhub" ? (
+            <MdhubSheet onClose={() => setSelected(undefined)} />
           ) : selected === "google" ? (
             <View style={{ gap: 18 }}>
               <Text style={s.muted}>

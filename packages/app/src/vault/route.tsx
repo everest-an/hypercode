@@ -13,6 +13,7 @@ import { useLanguage } from "@/runtime/i18n/language"
 import { usePlatform } from "@/runtime/platform/platform"
 import { showToast } from "@/shell/notifications/toast"
 import { buildVaultGraph, type VaultGraphNode } from "./graph-data"
+import { AutoVaultPage } from "./auto"
 
 type Entry = { name: string; path: string; type: "file" | "directory"; ignored: boolean }
 
@@ -25,6 +26,7 @@ function toEntry(entry: { path: string; type: "file" | "directory" }): Entry {
 }
 
 const DEFAULT_PROTECTED = ["TODO-Colonization.md", "sisyphus/plans"]
+
 const DEFAULT_WRITABLE = ["melting-asphalt", "sources"]
 
 function normalizeRel(input: string) {
@@ -36,31 +38,42 @@ function normalizeRel(input: string) {
 
 function classifyPath(relPath: string): "protected" | "writable" | "normal" {
   const target = normalizeRel(relPath)
+
   const under = (entries: string[]) =>
     entries.some((entry) => {
       const base = normalizeRel(entry)
+
       return target === base || target.startsWith(base + "/")
     })
+
   if (under(DEFAULT_PROTECTED)) return "protected"
+
   if (under(DEFAULT_WRITABLE)) return "writable"
+
   return "normal"
 }
 
 const WIKILINK_SCHEME = "wikilink:"
+
 const WIKILINK_PATTERN = /\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g
 
 function transformWikiLinks(text: string): string {
   let fence: string | undefined
+
   return text
     .split("\n")
     .map((line) => {
       const open = line.match(/^\s*(```|~~~)/)
+
       if (open) {
         if (!fence) fence = open[1]
         else if (open[1] === fence) fence = undefined
+
         return line
       }
+
       if (fence) return line
+
       return line.replace(
         WIKILINK_PATTERN,
         (_, target: string, alias: string | undefined) =>
@@ -72,6 +85,7 @@ function transformWikiLinks(text: string): string {
 
 function basename(input: string) {
   const parts = input.replace(/\\/g, "/").split("/")
+
   return parts[parts.length - 1] ?? input
 }
 
@@ -81,19 +95,24 @@ function decode(text: Uint8Array) {
 
 function colorOf(kind: VaultGraphNode["kind"], ghost: boolean, selected: boolean) {
   if (selected) return "var(--v2-text-text-base, #f5f5f5)"
+
   if (ghost) return "color-mix(in srgb, var(--v2-text-text-muted, #888) 45%, transparent)"
+
   if (kind === "protected") return "var(--v2-status-danger, #e5534b)"
+
   if (kind === "writable") return "var(--v2-text-text-accent, #7c9cff)"
+
   return "var(--v2-text-text-muted, #9aa0a6)"
 }
 
 export function VaultRoute() {
-  const params = useParams<{ dir: string }>()
+  const params = useParams<{ dir?: string }>()
   const language = useLanguage()
   const servers = useServers()
 
   const directory = createMemo(() => {
     if (!params.dir) return ""
+
     try {
       return base64Decode(params.dir)
     } catch {
@@ -106,17 +125,7 @@ export function VaultRoute() {
   )
 
   return (
-    <Show
-      when={directory()}
-      fallback={
-        <div
-          class="flex min-h-0 flex-1 items-center justify-center p-6 text-[13px]"
-          style={{ color: "var(--v2-text-text-muted)" }}
-        >
-          {language.t("vault.invalid")}
-        </div>
-      }
-    >
+    <Show when={directory()} fallback={<AutoVaultPage />}>
       {(dir) => (
         <Show
           when={conn()}
@@ -156,7 +165,7 @@ function VaultPage(props: { directory: string }) {
     sdk.api.file
       .list({ path: dir, location: { directory: props.directory } })
       .then((result) => result.data.map(toEntry))
-      .catch(() => [] as Entry[])
+      .catch((): Entry[] => [])
 
   const loadDir = async (dir: string) => {
     if (dirs[dir]?.loading || dirs[dir]?.loaded) return
@@ -176,17 +185,21 @@ function VaultPage(props: { directory: string }) {
   const toggleDir = (path: string) => {
     const next = !expanded[path]
     setExpanded(path, next)
+
     if (next) void loadDir(path)
   }
 
   const vaultName = createMemo(() => basename(props.directory))
+
   const selectedTitle = createMemo(() => {
     const path = selected()
+
     return path ? basename(path).replace(/\.md$/i, "") : undefined
   })
 
   const openInEditor = () => {
     const path = selected()
+
     if (!path) return
     const sep = props.directory.includes("\\") ? "\\" : "/"
     const absolute = `${props.directory.replace(/[/\\]+$/, "")}${sep}${sep === "\\" ? path.replace(/\//g, "\\") : path}`
@@ -318,6 +331,7 @@ function TreeLevel(props: {
   language: ReturnType<typeof useLanguage>
 }) {
   const state = () => props.dirs[props.dir]
+
   return (
     <Show
       when={state()?.loading}
@@ -390,44 +404,60 @@ function VaultPreview(props: { directory: string; path: string; onSelect: (path:
     () =>
       sdk.api.file
         .read({ path: props.path, location: { directory: props.directory } })
-        .then((bytes) => decode(bytes as Uint8Array))
+        .then((bytes) => {
+          // SAFETY: file.read resolves the binary contents of the requested note.
+          return decode(bytes as Uint8Array)
+        })
         .catch(() => undefined),
   )
 
   const processed = createMemo(() => {
     const text = content()
+
     return text === undefined ? undefined : transformWikiLinks(text)
   })
 
   const resolveWikiLink = async (name: string) => {
     const results = await sdk.api.file
       .find({ location: { directory: props.directory }, query: name, type: "file", limit: 30 })
-      .then((x) => ((x as { data?: Array<{ path: string }> }).data ?? []).map((entry) => entry.path))
-      .catch(() => [] as string[])
+      .then((x) => {
+        // SAFETY: the file.find response carries a data array of matching files.
+        return ((x as { data?: Array<{ path: string }> }).data ?? []).map((entry) => entry.path)
+      })
+      .catch((): string[] => [])
+
     const markdown = results.filter((entry) => /\.md$/i.test(entry))
     const wanted = `${name.toLowerCase()}.md`
     const exact = markdown.find((entry) => basename(entry).toLowerCase() === wanted)
     const target = exact ?? markdown[0]
+
     if (!target) {
       showToast({ variant: "error", title: `${language.t("vault.noteNotFound")}: ${name}` })
+
       return
     }
+
     props.onSelect(target)
   }
 
   const onClickCapture = (event: MouseEvent) => {
+    // SAFETY: click events captured on the preview container target DOM elements.
     const target = event.target as HTMLElement | null
     const anchor = target?.closest?.("a")
+
     if (!anchor) return
     const href = anchor.getAttribute("href") ?? ""
     const index = href.indexOf(WIKILINK_SCHEME)
+
     if (index === -1) return
     event.preventDefault()
     event.stopPropagation()
     let name = href.slice(index + WIKILINK_SCHEME.length)
+
     try {
       name = decodeURIComponent(name)
     } catch {}
+
     void resolveWikiLink(name)
   }
 
@@ -466,36 +496,48 @@ function VaultGraph(props: {
 
   const listMarkdownFiles = async (dir: string, depth = 0): Promise<string[]> => {
     if (depth > 12) return []
+
     const entries = await sdk.api.file
       .list({ path: dir, location: { directory: props.directory } })
       .then((result) => result.data.map(toEntry))
-      .catch(() => [] as Entry[])
+      .catch((): Entry[] => [])
+
     const out: string[] = []
+
     for (const entry of entries) {
       if (entry.ignored || entry.name.startsWith(".")) continue
+
       if (entry.type === "directory") out.push(...(await listMarkdownFiles(entry.path, depth + 1)))
       else if (/\.md$/i.test(entry.name)) out.push(entry.path)
     }
+
     return out
   }
 
   const readAll = async (paths: string[]) => {
     const results: { path: string; content: string }[] = []
     const concurrency = 8
+
     for (let start = 0; start < paths.length; start += concurrency) {
       const batch = paths.slice(start, start + concurrency)
+
       const contents = await Promise.all(
         batch.map((path) =>
           sdk.api.file
             .read({ path, location: { directory: props.directory } })
-            .then((bytes) => decode(bytes as Uint8Array))
+            .then((bytes) => {
+              // SAFETY: file.read resolves the binary contents of the requested note.
+              return decode(bytes as Uint8Array)
+            })
             .catch(() => undefined),
         ),
       )
+
       for (let index = 0; index < batch.length; index++) {
         if (contents[index] !== undefined) results.push({ path: batch[index], content: contents[index]! })
       }
     }
+
     return results
   }
 
@@ -505,6 +547,7 @@ function VaultGraph(props: {
       setError("")
       const paths = await listMarkdownFiles("")
       const files = await readAll(paths)
+
       if (disposed) return
       setData(buildVaultGraph(files, classifyPath))
       setLoading(false)
@@ -517,10 +560,12 @@ function VaultGraph(props: {
 
   onMount(() => {
     void rebuild()
+
     const stop = sdk.event.on("filesystem.changed", () => {
       clearTimeout(timer)
       timer = setTimeout(() => void rebuild(), 900)
     })
+
     onCleanup(() => {
       disposed = true
       stop?.()
@@ -532,6 +577,7 @@ function VaultGraph(props: {
     const graph = data()
     const map = new Map<string, { x: number; y: number }>()
     const count = graph.nodes.length
+
     if (!count) return map
     const width = 760
     const height = 520
@@ -540,6 +586,7 @@ function VaultGraph(props: {
       const angle = (index / count) * Math.PI * 2 - Math.PI / 2
       map.set(node.id, { x: width / 2 + Math.cos(angle) * radius, y: height / 2 + Math.sin(angle) * radius })
     })
+
     return map
   })
 
@@ -553,7 +600,9 @@ function VaultGraph(props: {
             {(link) => {
               const from = positions().get(link.source)
               const to = positions().get(link.target)
+
               if (!from || !to) return null
+
               return (
                 <line
                   x1={from.x}
@@ -569,8 +618,10 @@ function VaultGraph(props: {
           <For each={data().nodes}>
             {(node) => {
               const pos = positions().get(node.id)
+
               if (!pos) return null
               const r = 4 + Math.min(node.degree, 12) * 1.2
+
               return (
                 <g
                   transform={`translate(${pos.x} ${pos.y})`}

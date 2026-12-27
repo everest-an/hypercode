@@ -39,6 +39,9 @@ services:
       # Headless Chromium is enough for screenshots, page reads and downloads;
       # headed mode needs Xvfb and was failing closed on stale tenant images.
       WORKER_HEADLESS: "true"
+      WORKER_MAX_PROFILES: ${WORKER_MAX_PROFILES:-100}
+      WORKER_MAX_SESSIONS: ${WORKER_MAX_SESSIONS:-3}
+      WORKER_IDLE_TIMEOUT_MINUTES: ${WORKER_IDLE_TIMEOUT_MINUTES:-30}
     shm_size: 512m
     volumes:
       - browser:/data
@@ -68,6 +71,10 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      # Built-in voice dictation transcription (qwen3-asr-flash via DashScope).
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+      DASHSCOPE_BASE_URL: ${DASHSCOPE_BASE_URL:-}
+      DASHSCOPE_ASR_MODEL: ${DASHSCOPE_ASR_MODEL:-}
       # 内部 LLM 网关所需（agent 调用统一在此计量）
       LLM_UPSTREAM_BASE_URL: ${LLM_UPSTREAM_BASE_URL:-}
       LLM_UPSTREAM_API_KEY: ${LLM_UPSTREAM_API_KEY:-}
@@ -75,7 +82,10 @@ services:
       # 免费额度与升级入口（账户页/402 使用）
       FREE_MONTHLY_REQUESTS: ${FREE_MONTHLY_REQUESTS:-200}
       FREE_MONTHLY_TOKENS: ${FREE_MONTHLY_TOKENS:-500000}
+      FREE_MONTHLY_VOICE_SECONDS: ${FREE_MONTHLY_VOICE_SECONDS:-600}
+      PAID_MONTHLY_VOICE_SECONDS: ${PAID_MONTHLY_VOICE_SECONDS:-7200}
       UPGRADE_URL: ${UPGRADE_URL:-}
+      BILLING_PORTAL_URL: ${BILLING_PORTAL_URL:-}
       PORT: "8787"
       HOST: 0.0.0.0
       PUBLIC_API_URL: ${PUBLIC_API_URL:?}

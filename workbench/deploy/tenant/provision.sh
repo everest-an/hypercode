@@ -64,8 +64,9 @@ else
     echo 'COMPUTER_ENABLED=false' >> "$ENVFILE"
   fi
   PUBLIC_URL="${DOMAIN:+https://$DOMAIN}${DOMAIN:-https://$GATEWAY/t/$SLUG}"
+  PUBLIC_ORIGIN=$(printf '%s' "$PUBLIC_URL" | sed -E 's#^(https?://[^/]+).*#\1#')
   sed -i "s|^PUBLIC_API_URL=.*|PUBLIC_API_URL=$PUBLIC_URL|" "$ENVFILE"
-  sed -i "s|^ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=$PUBLIC_URL,http://localhost:8081,http://127.0.0.1:8081,http://127.0.0.1:8792,http://localhost:8792|" "$ENVFILE"
+  sed -i "s|^ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=$PUBLIC_ORIGIN,https://cloud.awareliquid.ai,https://acme.cloud.awareliquid.ai,http://localhost:8081,http://127.0.0.1:8081,http://127.0.0.1:8792,http://localhost:8792|" "$ENVFILE"
   chmod 600 "$ENVFILE"
   echo "provisioned env: $ENVFILE (port=$PORT)"
 fi

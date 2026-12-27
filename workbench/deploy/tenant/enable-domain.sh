@@ -72,7 +72,7 @@ docker exec "${NGINX_CONTAINER}" nginx -s reload
 
 echo "[3/4] 更新租户 env 并重建 server"
 sed -i "s|^PUBLIC_API_URL=.*|PUBLIC_API_URL=https://${FQDN}|" "${TENANT_ENV}"
-sed -i "s|^ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=https://${FQDN},http://localhost:8081|" "${TENANT_ENV}"
+sed -i "s|^ALLOWED_ORIGINS=.*|ALLOWED_ORIGINS=https://${FQDN},https://cloud.awareliquid.ai,https://acme.cloud.awareliquid.ai,http://localhost:8081|" "${TENANT_ENV}"
 grep -q '^HC_BIND_IP=' "${TENANT_ENV}" || echo "HC_BIND_IP=${GATEWAY_IP}" >> "${TENANT_ENV}"
 cd "${HERE}"
 docker compose -p "hc-${TID}" --env-file "${TENANT_ENV}" -f docker-compose.tenant.yml up -d --force-recreate server

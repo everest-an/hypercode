@@ -9,6 +9,7 @@ export type Section =
   | "calendar"
   | "browser"
   | "files"
+  | "knowledge"
   | "activity"
   | "connections"
   | "ideas"

@@ -7,6 +7,7 @@ import {
   type LucideIcon,
   Menu,
   MessageCircle,
+  Network,
   PanelsTopLeft,
   Shapes,
   SquareCheck,
@@ -60,6 +61,7 @@ import { Details } from "./src/details";
 import { loadLocalWorkspace, saveLocalWorkspace } from "./src/local-cache";
 import { type PairingTarget, parsePairingLink } from "./src/pairing";
 import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
+import { KnowledgeScreen } from "./src/knowledge";
 import { ThreadsProvider, ThreadsSheet, useMuseThread } from "./src/threads";
 import { Button, colors, ErrorNotice, IconButton, InlineSheetContext, Mascot, s } from "./src/ui";
 import { TabletSidebar } from "./src/tablet-sidebar";
@@ -69,6 +71,7 @@ const nav: { id: Section; label: string; icon: LucideIcon }[] = [
   { id: "chat", label: "Chat", icon: MessageCircle },
   { id: "activity", label: "Home", icon: PanelsTopLeft },
   { id: "ideas", label: "Ideas", icon: Lightbulb },
+  { id: "knowledge", label: "Knowledge", icon: Network },
   { id: "goals", label: "Goals", icon: SquareCheck },
   { id: "apps", label: "Apps", icon: Shapes },
 ];
@@ -89,6 +92,10 @@ const titles: Partial<Record<Section, { title: string; subtitle: string }>> = {
   calendar: { title: "Calendar", subtitle: "Time for what matters." },
   browser: { title: "Browser", subtitle: "Your connected browsing sessions." },
   files: { title: "Files", subtitle: "Documents, forms and filled copies." },
+  knowledge: {
+    title: "Knowledge",
+    subtitle: "Your projects, notes, tasks and memories linked automatically.",
+  },
 };
 class AppErrorBoundary extends Component<
   { children: ReactNode; onReset: () => void },
@@ -506,6 +513,8 @@ function WorkspaceShell({
           ? BrowserScreen
           : section === "files"
             ? FilesScreen
+            : section === "knowledge"
+              ? KnowledgeScreen
             : section === "activity"
               ? MissionControlScreen
               : section === "ideas"
@@ -697,7 +706,7 @@ function WorkspaceShell({
                 keyboardShouldPersistTaps="handled"
                 keyboardDismissMode="on-drag"
               >
-                {utility && (
+                {(utility || section === "knowledge") && (
                   <Button
                     small
                     style={{ alignSelf: "flex-start", marginBottom: 18 }}

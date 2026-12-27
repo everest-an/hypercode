@@ -10,6 +10,7 @@ import {
   Lightbulb,
   ListChecks,
   Mail,
+  Network,
   Pause,
   Play,
   Plus,
@@ -1761,6 +1762,12 @@ export function AppsScreen() {
       title: "Files",
       detail: "Photos, PDFs, forms and filled copies",
       icon: FileText,
+    },
+    {
+      section: "knowledge" as const,
+      title: "Knowledge graph",
+      detail: "Automatic links across projects, notes, tasks and memories",
+      icon: Network,
     },
   ];
   return (

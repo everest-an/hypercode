@@ -175,6 +175,7 @@ export function ConnectScreen(props: {
       const { response, data } = await request("verify", {
         email: address,
         code: verifyCode.trim(),
+        ...(password ? { password } : {}),
       });
       if (!response.ok) throw new Error(data.error || "That code is incorrect or has expired.");
       await open(data);
@@ -234,10 +235,6 @@ export function ConnectScreen(props: {
     }
     if (newPassword !== confirmPassword) {
       setError("The two passwords do not match.");
-      return;
-    }
-    if (!normalizeCode(code)) {
-      setError("Enter the code shown under the QR code on your computer.");
       return;
     }
     setBusy(true);

@@ -40,6 +40,8 @@ it.live("lists configured models filtered by type", () =>
     expect(
       body["data"].some((model) => isRecord(model) && model["providerID"] === "custom" && model["id"] === "chat"),
     ).toBeTrue()
+    expect(JSON.stringify(body)).not.toContain("apiKey")
+    expect(JSON.stringify(body)).not.toContain('"secret"')
 
     url.searchParams.set("types", "image")
     const images = yield* Effect.promise(() => server.fetch(url))

@@ -456,6 +456,7 @@ export function ChatScreen({
   );
   const [cursor, setCursor] = useState<{ start: number; end: number }>();
   const [listening, setListening] = useState(false);
+  const [voiceTranscribing, setVoiceTranscribing] = useState(false);
   const [localMode, setLocalMode] = useState(false);
   const [localAvailability, setLocalAvailability] = useState<LocalAiAvailability>();
   const [localBusy, setLocalBusy] = useState(false);
@@ -465,6 +466,19 @@ export function ChatScreen({
   const voiceActive = useRef(false);
   const voiceBase = useRef("");
   const voiceFinal = useRef("");
+  const hexVoice = useRef<{
+    id: number;
+    base: string;
+    heartbeat?: ReturnType<typeof setInterval>;
+    partials?: AbortController;
+  } | null>(null);
+  const mediaVoice = useRef<{
+    recorder: MediaRecorder;
+    stream: MediaStream;
+    chunks: Blob[];
+    mime: string;
+    base: string;
+  } | null>(null);
   const list = useRef<ScrollView>(null);
   const [queue] = useState(() => new ConversationQueue());
   const outbox = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
@@ -604,19 +618,270 @@ export function ChatScreen({
             : `Voice input: ${event.message || event.error}`;
     setComposerError(message);
   });
+  async function streamHexPartials(id: number, controller: AbortController) {
+    try {
+      const response = await fetch(api.url(`/api/voice/hex/${id}/partials`), {
+        headers: { Authorization: `Bearer ${api.token}`, Accept: "text/event-stream" },
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.body) return;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          const line = block.split(/\r?\n/).find((item) => item.startsWith("data:"));
+          if (!line || !hexVoice.current) continue;
+          try {
+            const data = JSON.parse(line.slice(5).trim()) as { stable?: unknown; tentative?: unknown };
+            const stable = typeof data.stable === "string" ? data.stable : "";
+            const tentative = typeof data.tentative === "string" ? data.tentative : "";
+            const next = [hexVoice.current.base, `${stable}${tentative}`].filter(Boolean).join(" ").trim();
+            setDraft(next);
+            setInputHeight(44);
+          } catch {
+            /* partial events are best-effort */
+          }
+        }
+      }
+    } catch {
+      /* stopping dictation aborts this stream */
+    }
+  }
+  async function startHexVoice() {
+    const started = await api.request<{ id: number }>("/api/voice/hex/start", {});
+    const controller = new AbortController();
+    const base = draft.trim();
+    voiceBase.current = base;
+    voiceFinal.current = "";
+    voiceActive.current = true;
+    hexVoice.current = {
+      id: started.id,
+      base,
+      partials: controller,
+      heartbeat: setInterval(() => {
+        void api.request(`/api/voice/hex/${started.id}/heartbeat`, {}).catch(() => {});
+      }, 3000),
+    };
+    setListening(true);
+    void streamHexPartials(started.id, controller);
+  }
+  async function stopHexVoice(cancel = false) {
+    const active = hexVoice.current;
+    if (!active) return;
+    hexVoice.current = null;
+    if (active.heartbeat) clearInterval(active.heartbeat);
+    active.partials?.abort();
+    voiceActive.current = false;
+    setListening(false);
+    if (cancel) {
+      await api.request(`/api/voice/hex/${active.id}/cancel`, {}, "POST").catch(() => {});
+      return;
+    }
+    setVoiceTranscribing(true);
+    try {
+      const result = await api.request<{ text?: string }>(
+        `/api/voice/hex/${active.id}/finish`,
+        {},
+        "POST",
+        180_000,
+      );
+      const transcript = typeof result.text === "string" ? result.text.trim() : "";
+      if (transcript) {
+        setDraft([active.base, transcript].filter(Boolean).join(" ").trim());
+        setInputHeight(44);
+      } else {
+        setComposerError("Didn't catch any speech. Try again closer to the microphone.");
+      }
+    } catch (e) {
+      setComposerError(`Voice input: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setVoiceTranscribing(false);
+    }
+  }
+  function voiceFileName(mime: string) {
+    const type = mime.toLowerCase();
+    if (type.includes("mp4") || type.includes("m4a")) return "dictation.m4a";
+    if (type.includes("ogg") || type.includes("opus")) return "dictation.ogg";
+    if (type.includes("mpeg") || type.includes("mp3")) return "dictation.mp3";
+    if (type.includes("wav")) return "dictation.wav";
+    return "dictation.webm";
+  }
+  async function startMediaVoice() {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      throw new Error("Media recording is not available in this browser");
+    }
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+    });
+    const preferred = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg;codecs=opus",
+    ];
+    const mimeType =
+      preferred.find(
+        (candidate) =>
+          typeof MediaRecorder.isTypeSupported === "function" &&
+          MediaRecorder.isTypeSupported(candidate),
+      ) || "";
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(
+        stream,
+        mimeType ? { mimeType, audioBitsPerSecond: 24_000 } : { audioBitsPerSecond: 24_000 },
+      );
+    } catch {
+      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    }
+    const chunks: Blob[] = [];
+    const base = draft.trim();
+    recorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) chunks.push(event.data);
+    };
+    recorder.start(250);
+    mediaVoice.current = {
+      recorder,
+      stream,
+      chunks,
+      mime: recorder.mimeType || mimeType || "audio/webm",
+      base,
+    };
+    voiceBase.current = base;
+    voiceFinal.current = "";
+    voiceActive.current = true;
+    setListening(true);
+  }
+  async function stopMediaVoice(cancel = false) {
+    const active = mediaVoice.current;
+    if (!active) return;
+    mediaVoice.current = null;
+    voiceActive.current = false;
+    setListening(false);
+    const stopped = new Promise<void>((resolve) => {
+      if (active.recorder.state === "inactive") {
+        resolve();
+        return;
+      }
+      active.recorder.addEventListener("stop", () => resolve(), { once: true });
+      try {
+        active.recorder.stop();
+      } catch {
+        resolve();
+      }
+    });
+    await stopped;
+    for (const track of active.stream.getTracks()) track.stop();
+    if (cancel) return;
+    const type = active.mime.split(";")[0] || "audio/webm";
+    const blob = new Blob(active.chunks, { type });
+    if (blob.size < 200) {
+      setComposerError("Didn't catch that. Try again closer to the microphone.");
+      return;
+    }
+    setVoiceTranscribing(true);
+    try {
+      const form = new FormData();
+      form.append("file", blob, voiceFileName(active.mime));
+      const result = await api.request<{ text?: string }>(
+        "/api/voice/transcribe",
+        form,
+        "POST",
+        120_000,
+      );
+      const transcript = typeof result.text === "string" ? result.text.trim() : "";
+      if (transcript) {
+        setDraft([active.base, transcript].filter(Boolean).join(" ").trim());
+        setInputHeight(44);
+      } else {
+        setComposerError("Didn't catch any speech. Try again closer to the microphone.");
+      }
+    } catch (e) {
+      setComposerError(`Voice input: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setVoiceTranscribing(false);
+    }
+  }
   useEffect(
     () => () => {
       if (voiceActive.current) ExpoSpeechRecognitionModule.abort();
       voiceActive.current = false;
+      const active = hexVoice.current;
+      if (active) {
+        hexVoice.current = null;
+        if (active.heartbeat) clearInterval(active.heartbeat);
+        active.partials?.abort();
+        void api.request(`/api/voice/hex/${active.id}/cancel`, {}, "POST").catch(() => {});
+      }
+      const media = mediaVoice.current;
+      if (media) {
+        mediaVoice.current = null;
+        try {
+          if (media.recorder.state !== "inactive") media.recorder.stop();
+        } catch {
+          /* recorder already stopped */
+        }
+        for (const track of media.stream.getTracks()) track.stop();
+      }
     },
     [],
   );
   async function toggleVoice() {
+    if (voiceTranscribing) return;
     if (listening) {
+      if (hexVoice.current) {
+        void stopHexVoice();
+        return;
+      }
+      if (mediaVoice.current) {
+        void stopMediaVoice();
+        return;
+      }
       ExpoSpeechRecognitionModule.stop();
       return;
     }
     setComposerError("");
+    const capabilities = await api
+      .request<{ hex?: { available?: boolean }; transcribe?: { available?: boolean } }>("/api/voice")
+      .catch(() => undefined);
+    if (capabilities?.hex?.available) {
+      try {
+        await startHexVoice();
+        return;
+      } catch (e) {
+        if (!capabilities.transcribe?.available) {
+          setComposerError(`Voice input: ${e instanceof Error ? e.message : String(e)}`);
+          return;
+        }
+      }
+    } else if (capabilities?.transcribe?.available && Platform.OS === "web") {
+      try {
+        await startMediaVoice();
+        return;
+      } catch (e) {
+        setComposerError(
+          e instanceof Error && /permission|denied|not allowed/i.test(e.message)
+            ? "Microphone permission was not granted. Enable it in your browser settings."
+            : `Voice input is unavailable: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        return;
+      }
+    }
     try {
       const permission = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
       if (!permission.granted) {
@@ -994,6 +1259,14 @@ export function ChatScreen({
     setLocalMode(true);
   }
   function stopVoice() {
+    if (hexVoice.current) {
+      void stopHexVoice(true);
+      return;
+    }
+    if (mediaVoice.current) {
+      void stopMediaVoice(true);
+      return;
+    }
     if (!voiceActive.current) return;
     try {
       ExpoSpeechRecognitionModule.stop();
@@ -1784,9 +2057,15 @@ export function ChatScreen({
           </View>
         )}
         <ErrorNotice error={composerError} />
-        {listening && (
+        {(listening || voiceTranscribing) && (
           <Text style={[s.small, { textAlign: "center", marginBottom: 6 }]}>
-            Listening… tap the microphone to stop.
+            {voiceTranscribing
+              ? "Transcribing…"
+              : hexVoice.current
+                ? "Listening with Hex… tap the microphone to stop."
+                : mediaVoice.current
+                  ? "Recording… tap the microphone to stop."
+                  : "Listening… tap the microphone to stop."}
           </Text>
         )}
         <View
@@ -1927,9 +2206,15 @@ export function ChatScreen({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={listening ? "Stop voice input" : "Speak your message"}
-              accessibilityState={{ selected: listening }}
-              disabled={replying || !composerReady}
+              accessibilityLabel={
+                voiceTranscribing
+                  ? "Transcribing voice input"
+                  : listening
+                    ? "Stop voice input"
+                    : "Speak your message"
+              }
+              accessibilityState={{ selected: listening, busy: voiceTranscribing }}
+              disabled={replying || !composerReady || voiceTranscribing}
               onPress={() => void toggleVoice()}
               style={({ pressed }) => ({
                 width: 44,
@@ -1940,11 +2225,15 @@ export function ChatScreen({
                 backgroundColor: listening ? colors.blue : pressed ? colors.line : "transparent",
               })}
             >
-              <Mic
-                size={21}
-                strokeWidth={1.8}
-                color={listening ? colors.text : replying ? "#53616B" : colors.muted}
-              />
+              {voiceTranscribing ? (
+                <ActivityIndicator size="small" color={colors.muted} />
+              ) : (
+                <Mic
+                  size={21}
+                  strokeWidth={1.8}
+                  color={listening ? colors.text : replying ? "#53616B" : colors.muted}
+                />
+              )}
             </Pressable>
             <Pressable
               accessibilityRole="button"

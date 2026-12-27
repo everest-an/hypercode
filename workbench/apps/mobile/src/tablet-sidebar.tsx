@@ -8,6 +8,7 @@ import {
   Mail as MailIcon,
   Menu,
   MessageCircle,
+  Network,
   PanelsTopLeft,
   Plus,
   Shapes,
@@ -28,11 +29,16 @@ const primaryNav: NavItem[] = [
   { id: "goals", label: "Goals", icon: SquareCheck },
   { id: "apps", label: "Apps", icon: Shapes },
 ];
-const utilityNav: { id: "mail" | "calendar" | "browser" | "files"; label: string; icon: LucideIcon }[] = [
+const utilityNav: {
+  id: "mail" | "calendar" | "browser" | "files" | "knowledge";
+  label: string;
+  icon: LucideIcon;
+}[] = [
   { id: "mail", label: "Mail", icon: MailIcon },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "browser", label: "Browser", icon: Globe2 },
   { id: "files", label: "Files", icon: FileText },
+  { id: "knowledge", label: "Knowledge", icon: Network },
 ];
 const activeTaskStatus = new Set<AgentTask["status"]>([
   "queued",
@@ -167,7 +173,7 @@ export function TabletSidebar({
     onCloseMenu();
     close();
   }
-  function go(next: "activity" | "chat" | "ideas" | "goals" | "apps" | "mail" | "calendar" | "browser" | "files") {
+  function go(next: "activity" | "chat" | "ideas" | "goals" | "apps" | "mail" | "calendar" | "browser" | "files" | "knowledge") {
     dismiss();
     navigate(next);
   }

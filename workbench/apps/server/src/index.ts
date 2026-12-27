@@ -9,9 +9,10 @@ const db = await createStore({
   databaseUrl: config.databaseUrl,
 });
 await db.recoverInterruptedActions();
-const { app, agent, computer, mailbox, awareness } = await createApp(db, config);
+const { app, agent, computer, mailbox, awareness, mdhub } = await createApp(db, config);
 if (config.taskWorkerEnabled) agent.start();
 void awareness?.start();
+void mdhub?.start();
 const stopMailPolling = mailbox.startInboundPolling();
 const idleMinutes = Number(process.env.COMPUTER_IDLE_MINUTES ?? 30);
 const reaper =
@@ -36,7 +37,7 @@ const shutdown = () => {
   stopMailPolling();
   if (reaper) clearInterval(reaper);
   server.close(() => {
-    void Promise.resolve(awareness?.stop())
+    void Promise.all([awareness?.stop(), mdhub?.stop()])
       .then(() => agent.stop())
       .then(() => db.close())
       .then(() => process.exit(0));

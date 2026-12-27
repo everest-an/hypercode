@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import type { AwarenessConfig } from "./awareness.ts";
+import type { MdhubConfig } from "./mdhub.ts";
 
 /** .env keys whose file value loses to a different value already set in the environment. */
 export function shadowedEnvKeys(
@@ -82,6 +83,8 @@ export interface Config {
   paidStorageBytes?: number;
   /** Optional Awareness cloud membership: shared memory + remote triggers. */
   awareness?: AwarenessConfig;
+  /** Optional MDHUB Agent Mail membership: distributed tasks + handoffs. */
+  mdhub?: MdhubConfig;
   allowedOrigins: string[];
 }
 
@@ -175,6 +178,19 @@ export function readConfig(): Config {
           owner: process.env.AWARENESS_HYPERCODE_OWNER?.trim() || undefined,
         }
       : undefined;
+  const mdhubToken = process.env.MDHUB_AGENT_TOKEN?.trim() || undefined;
+  const mdhub: MdhubConfig | undefined = mdhubToken
+    ? {
+        apiBase:
+          process.env.MDHUB_API_BASE?.trim() ||
+          process.env.MDHUB_API_URL?.trim() ||
+          "https://app.mdhub.md",
+        token: mdhubToken,
+        pollIntervalSec: seconds("MDHUB_POLL_SEC", 10, 2),
+        maxConcurrent: Math.max(1, Math.min(10, seconds("MDHUB_MAX_CONCURRENT", 3, 1))),
+        owner: process.env.MDHUB_HYPERCODE_OWNER?.trim() || undefined,
+      }
+    : undefined;
   const config: Config = {
     mode,
     port,
@@ -231,6 +247,7 @@ export function readConfig(): Config {
     freeStorageBytes: storageBytes("FREE_STORAGE_BYTES", DEFAULT_FREE_STORAGE_BYTES),
     paidStorageBytes: storageBytes("PAID_STORAGE_BYTES", DEFAULT_PAID_STORAGE_BYTES),
     awareness,
+    mdhub,
     allowedOrigins: (
       process.env.ALLOWED_ORIGINS ?? "http://localhost:8081,http://127.0.0.1:8081"
     ).split(","),

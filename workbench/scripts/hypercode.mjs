@@ -227,6 +227,11 @@ async function desktop() {
     ...(env("OPENAI_BASE_URL") ? { OPENAI_BASE_URL: env("OPENAI_BASE_URL") } : {}),
     ...(env("LLM_UPSTREAM_BASE_URL") ? { LLM_UPSTREAM_BASE_URL: env("LLM_UPSTREAM_BASE_URL") } : {}),
     ...(env("LLM_UPSTREAM_API_KEY") ? { LLM_UPSTREAM_API_KEY: env("LLM_UPSTREAM_API_KEY") } : {}),
+    ...(env("MDHUB_API_BASE") ? { MDHUB_API_BASE: env("MDHUB_API_BASE") } : {}),
+    ...(env("MDHUB_AGENT_TOKEN") ? { MDHUB_AGENT_TOKEN: env("MDHUB_AGENT_TOKEN") } : {}),
+    ...(env("MDHUB_POLL_SEC") ? { MDHUB_POLL_SEC: env("MDHUB_POLL_SEC") } : {}),
+    ...(env("MDHUB_MAX_CONCURRENT") ? { MDHUB_MAX_CONCURRENT: env("MDHUB_MAX_CONCURRENT") } : {}),
+    ...(env("MDHUB_HYPERCODE_OWNER") ? { MDHUB_HYPERCODE_OWNER: env("MDHUB_HYPERCODE_OWNER") } : {}),
   };
   run(
     "desktop",

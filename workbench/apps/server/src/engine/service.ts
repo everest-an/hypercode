@@ -32,6 +32,7 @@ import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
 import type { Files } from "../files.ts";
 import { backgroundFailure } from "../log.ts";
+import type { MdhubClient } from "../mdhub.ts";
 import { sendPush } from "../push.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
@@ -47,6 +48,10 @@ export class AgentService {
   awareness?: AwarenessClient;
   /** Shared-account runtime: one Awareness client per workspace owner. */
   private readonly awarenessByOwner = new Map<string, AwarenessClient>();
+  /** Set by the MDHUB connector runtime; enables MDHUB collaboration tools + task sync. */
+  mdhub?: MdhubClient;
+  /** Shared-account runtime: one MDHUB client per workspace owner. */
+  private readonly mdhubByOwner = new Map<string, MdhubClient>();
   private maintenance?: ReturnType<typeof setInterval>;
   private refreshing = false;
   constructor(
@@ -82,6 +87,25 @@ export class AgentService {
     }
     if (this.config.sharedAccounts) return undefined;
     return this.awareness;
+  }
+  /** Called by the MDHUB runtime when an owner's workspace connects or disconnects. */
+  setMdhub(owner: string, client?: MdhubClient) {
+    if (client) {
+      this.mdhubByOwner.set(owner, client);
+      if (!this.config.sharedAccounts) this.mdhub = client;
+    } else {
+      this.mdhubByOwner.delete(owner);
+      if (!this.config.sharedAccounts) this.mdhub = undefined;
+    }
+  }
+  /** Resolve the MDHUB client for a specific workspace owner. */
+  mdhubFor(owner?: string): MdhubClient | undefined {
+    if (owner) {
+      const scoped = this.mdhubByOwner.get(owner);
+      if (scoped) return scoped;
+    }
+    if (this.config.sharedAccounts) return undefined;
+    return this.mdhub;
   }
   start() {
     this.worker.start();

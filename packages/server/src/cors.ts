@@ -16,6 +16,8 @@ export function isAllowedCorsOrigin(input: string | undefined, opts?: CorsOption
   if (input === "tauri://localhost" || input === "http://tauri.localhost" || input === "https://tauri.localhost")
     return true
   if (opencodeOrigin.test(input)) return true
+  // Hex web platform for OpenCode V2 (hosted build).
+  if (input === "https://hex-mind.github.io") return true
   return opts?.cors?.includes(input) ?? false
 }
 

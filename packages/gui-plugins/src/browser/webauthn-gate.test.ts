@@ -18,6 +18,7 @@ async function gate(native: boolean, enable: () => Promise<object> = async () =>
   const sent: { method: string; params: { name?: string; expression?: string } }[] = []
   const listeners = new Map<string, ((event: CdpEvent, sessionID?: string) => void)[]>()
   const asked: PasskeyAsker[] = []
+  const started: number[] = []
 
   const cdp = {
     on: (method: string, callback: (event: CdpEvent, sessionID?: string) => void) => {
@@ -34,7 +35,12 @@ async function gate(native: boolean, enable: () => Promise<object> = async () =>
 
   // SAFETY: the gate uses only `on` and `send`, which the object above implements with CDP's shapes.
   // oxlint-disable-next-line anti-slop/no-chained-type-assertions -- see SAFETY above
-  const guard = guardWebAuthn(cdp as unknown as Cdp, { native, refused: (asker) => asked.push(asker) })
+  const guard = guardWebAuthn(cdp as unknown as Cdp, {
+    native,
+    refused: (asker) => asked.push(asker),
+    started: () => started.push(1),
+  })
+
   await guard.attach()
   const report = sent.find((item) => item.method === "Runtime.addBinding")?.params.name ?? ""
   const emit = (method: string, event: CdpEvent, sessionID?: string) => listeners.get(method)?.forEach((listener) => listener(event, sessionID))
@@ -49,7 +55,7 @@ async function gate(native: boolean, enable: () => Promise<object> = async () =>
   const replies = () =>
     sent.flatMap((item) => (item.method === "Runtime.evaluate" ? [item.params.expression?.match(/detail: \[(\d+), (true|false)\]/)?.slice(1)] : []))
 
-  return { guard, sent, call, replies, asked, report }
+  return { guard, sent, call, replies, asked, started, report }
 }
 
 test("lets a request reach the system only until the tab must refuse, which the browser process then enforces", async () => {
@@ -57,6 +63,7 @@ test("lets a request reach the system only until the tab must refuse, which the 
   windows.call(JSON.stringify({ id: 1, kind: "get" }))
   expect(windows.replies()).toEqual([["1", "true"]])
   expect(windows.asked).toEqual([])
+  expect(windows.started).toEqual([1])
   expect(windows.sent.some((item) => item.method === "WebAuthn.enable")).toBe(false)
 
   // The agent drives the tab: the environment turns on once, and every later request is refused.
@@ -65,12 +72,14 @@ test("lets a request reach the system only until the tab must refuse, which the 
   expect(windows.replies()).toEqual([["1", "true"], ["2", "false"]])
   expect(windows.sent.filter((item) => item.method === "WebAuthn.enable")).toHaveLength(1)
   expect(windows.asked).toEqual([{ origin: "https://site.test", mainFrame: true }])
+  expect(windows.started).toEqual([1])
 
   // macOS and Linux refuse from the start; the page refuses on its own, so the pane only hears who asked.
   const mac = await gate(false)
   mac.call(JSON.stringify({ id: 1, kind: "get" }), 2, "frame")
   expect(mac.replies()).toEqual([])
   expect(mac.asked).toEqual([{ origin: "https://ads.test", mainFrame: false }])
+  expect(mac.started).toEqual([])
   expect(mac.guard.enforced()).toBe(true)
 })
 

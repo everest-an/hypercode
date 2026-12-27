@@ -1,6 +1,5 @@
 import { Title } from "@solidjs/meta"
 import { useNavigate } from "@solidjs/router"
-import { base64Encode } from "@opencode/util/encode"
 import { createEffect, createMemo, Show, Suspense, type ParentProps } from "solid-js"
 import { createStore } from "solid-js/store"
 import { createMediaQuery } from "@solid-primitives/media"
@@ -29,8 +28,6 @@ import { createPanelMotion, guardClosingFocus, panelOpacity, setPanelResizing } 
 import { createSidebarPeek } from "@/shell/sidebar-peek"
 import { windowDragEnabled } from "@/session/header/drag-area"
 import { useLayout } from "@/shell/state/layout"
-import { useServers } from "@/runtime/server/registry"
-import { useDirectoryPicker } from "@/workspaces/selection/picker"
 
 type SidebarPose = { closed: number; peek: number | undefined }
 
@@ -141,9 +138,7 @@ function MainShell(props: ParentProps) {
   const language = useLanguage()
   const dialog = useDialog()
   const layout = useLayout()
-  const servers = useServers()
   const navigate = useNavigate()
-  const pickDirectory = useDirectoryPicker()
   const mobile = createMediaQuery("(max-width: 767px)")
 
   createTipToasts()
@@ -298,18 +293,7 @@ function MainShell(props: ParentProps) {
       title: language.t("vault.open"),
       category: language.t("command.category.view"),
       keybind: "mod+shift+g",
-      onSelect: () => {
-        const conn = servers.visible.find((item) => servers.current(item)) ?? servers.visible[0] ?? servers.list[0]
-        if (!conn) return
-        pickDirectory({
-          server: conn,
-          title: language.t("vault.open"),
-          onSelect: (result) => {
-            const directory = Array.isArray(result) ? result[0] : result
-            if (directory) navigate(`/vault/${base64Encode(directory)}`)
-          },
-        })
-      },
+      onSelect: () => navigate("/vault"),
     },
   ])
   const bottomTitlebar = () => mobile() && preferences.general.mobileTitlebarPosition() === "bottom"

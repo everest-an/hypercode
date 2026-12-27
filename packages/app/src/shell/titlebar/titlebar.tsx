@@ -521,7 +521,7 @@ export function Titlebar(props: { verticalTabs?: { mount?: HTMLElement } }) {
                   icon="brain"
                   label={language.t("vault.open")}
                   keybind={command.keybindParts("vault.open")}
-                  current={location.pathname.startsWith("/vault/")}
+                  current={location.pathname === "/vault" || location.pathname.startsWith("/vault/")}
                   onClick={() => command.trigger("vault.open")}
                 />
               ) : (

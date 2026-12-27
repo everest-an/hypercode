@@ -10,6 +10,7 @@ import { chat, maxIterations, type SchemaInput, toolDefinition } from "@tanstack
 import { type AnthropicChatModel, anthropicText } from "@tanstack/ai-anthropic";
 import { type GeminiTextModel, geminiText } from "@tanstack/ai-gemini";
 import {
+  createOpenaiChatCompletions,
   type OpenAIChatModel,
   openaiChatCompletions,
   openaiText,
@@ -191,6 +192,25 @@ function adapter(spec: string, owner?: string) {
       }
       return openaiText(id as OpenAIChatModel, { ...config, fetch: responsesFetch });
     }
+    case "trust3": {
+      // Trust3 is OpenAI-compatible. Route through the local metering proxy so
+      // Trust3 models share the same per-owner quotas and usage ledger.
+      const internalToken = (process.env.INTERNAL_LLM_TOKEN ?? process.env.TOKEN_ENCRYPTION_KEY ?? "").trim();
+      const port = process.env.PORT?.trim() || "8787";
+      const defaultHeaders = {
+        ...(internalToken ? { "x-hypercode-internal": internalToken } : {}),
+        ...(owner ? { "x-hypercode-owner": owner } : {}),
+      };
+      const baseURL =
+        process.env.TRUST3_PROXY_URL?.replace(/\/+$/, "") ??
+        `http://127.0.0.1:${port}/internal/llm/trust3`;
+      const chatAdapter = createOpenaiChatCompletions(id as OpenAIChatModel, "internal-proxy", {
+        baseURL,
+        maxRetries: MODEL_MAX_RETRIES,
+        ...(Object.keys(defaultHeaders).length ? { defaultHeaders } : {}),
+      });
+      return /^deepseek/i.test(id) ? preserveDeepSeekReasoning(chatAdapter) : chatAdapter;
+    }
     case "anthropic":
       // The AI SDK base URL ends in /v1; the Anthropic SDK adds /v1 itself.
       return anthropicText(id as AnthropicChatModel, {
@@ -211,6 +231,30 @@ function adapter(spec: string, owner?: string) {
     default:
       throw unknownProvider(provider, spec);
   }
+}
+
+/**
+ * Whether a configured model spec is expected to accept image content parts.
+ * Unknown models stay text-only until their capability is explicitly known, so
+ * adding an image never breaks a text-only provider request.
+ */
+export function modelSupportsVision(spec: string, env: NodeJS.ProcessEnv = process.env) {
+  if (/^(1|true|yes)$/i.test((env.MODEL_VISION ?? "").trim())) return true;
+  const [, provider = "", model = ""] = spec.trim().match(/^([^/:]*)[/:](.*)$/) ?? [];
+  const p = provider.toLowerCase();
+  const id = model.toLowerCase();
+  if (p === "trust3") {
+    return /^(claude|gpt|gemini|grok|minimax-m4)/.test(id) || /vision/.test(id);
+  }
+  if (p === "anthropic" || p === "google" || p === "gemini" || p === "google-gemini") return true;
+  if (p === "openai") {
+    // DeepSeek's /v1/models reports deepseek-flash as text+image input and it
+    // is the default cloud model behind the internal metering proxy.
+    if (/^deepseek-(flash|v4-flash)/.test(id)) return true;
+    if (env.OPENAI_BASE_URL?.includes("/internal/llm/") === true) return /vision/.test(id);
+    return /^(gpt-4o|gpt-4\.1|gpt-5|o[134])/.test(id) || /vision/.test(id);
+  }
+  return false;
 }
 
 /** With OPENAI_BASE_URL set, a gateway model ID most likely needs the openai/ prefix. */

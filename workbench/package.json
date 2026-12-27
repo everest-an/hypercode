@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit && pnpm --dir apps/mobile typecheck",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "build:server": "tsc -p tsconfig.build.json",
+    "build:server": "tsc -p tsconfig.build.json && node -e \"require('node:fs').cpSync('apps/server/src/certs','dist/apps/server/src/certs',{recursive:true})\"",
     "start": "node dist/apps/server/src/index.js",
     "build:web": "pnpm --dir apps/mobile build:web",
     "build:ios": "pnpm --dir apps/mobile build:ios",
@@ -50,6 +50,7 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.16.3",
     "rxjs": "7.8.1",
+    "unpdf": "^3.1.0",
     "zod": "^4.1.0"
   },
   "devDependencies": {

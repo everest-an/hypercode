@@ -113,3 +113,28 @@ sudo ./tenant.sh destroy acme     # 停栈+删卷，保留 tenants/acme 数据�
 ## 7. 与 `packages/` 的关系
 
 `packages/`（opencode Electron IDE）保留为**本地/高级桌面形态**，不再承担云端主线；未来若把编码能力并入 workbench，把 opencode 作为 tool 接进 `apps/server`（P2）。
+
+## 8. Trust3 账号 / 订阅 / API Key 同步
+
+`provision-api.cjs` 通过 `trust3-sync.cjs` 使用 Trust3 管理 API 同步 HyperCode Cloud 用户（失败不阻塞注册/登录）：
+
+- **注册**：邮箱验证通过后按邮箱查找或创建 Trust3 用户（同邮箱同密码），新用户自动分配 7 天 `HyperCode-Trial`（group 16）并创建 `HyperCode Cloud` API Key（默认绑定 trial 组）。未验证邮箱的注册不会在 Trust3 建号/发试用；新版 Web 在 `/verify` 时携带密码立即开通，旧客户端在验证后的首次登录时开通。
+- **付费/订阅管理（统一走 Trust3）**：云端 App 的升级入口指向 Trust3 购买页（`UPGRADE_URL=https://www.trust3.pro/purchase?tab=subscription&group=18`），付费用户的“管理订阅”指向 Trust3 订阅页（`BILLING_PORTAL_URL=https://www.trust3.pro/subscriptions`），与 Trust3 云端计费/套餐（Basic ¥59 / Pro ¥99）保持一致。provision 服务后台对账循环（`TRUST3_SYNC_INTERVAL_SEC`，默认 15 秒）读取 Trust3 付费分组（17/18）的有效订阅：购买/续费后自动升级共享账户（使用 Trust3 订阅的精确到期时间）、切换托管 Key 分组并推送路由；订阅撤销/到期后自动降回免费并让 Trust3 路由立即过期。登录/重置路径执行同样的对账。保留旧的 Stripe webhook（`checkout.session.completed`）兼容历史付款链接，Trust3 临时失败仍记入 `trust3.pendingPaidMonths` 并在登录时重试。
+- **密码重置**：仅同步 HyperCode 自己创建的 Trust3 用户（`owned=true`），不修改用户原本已有的 Trust3 账号密码。
+- **删除账户**：自己创建的免费/trial 用户（余额 ≤ $0.5 且无付费订阅）直接删除 Trust3 用户；已有余额/付费订阅或外部关联账号保留 Trust3 用户及其付费权益，但撤销/解绑 HyperCode 托管 API Key。
+- **Stripe 幂等**：`stripe-events.json`（root-only 600，保留 30 天）记录已处理的 `checkout.session.completed` 事件/会话 ID；Stripe 重试同一事件直接返回 `{ok:true,duplicate:true}`，不会重复延长共享账户或 Trust3 订阅。
+- **按用户模型路由**：验证/登录/付费/重置后，provision 服务把用户的 Trust3 Key、绑定分组和该分组订阅到期时间推送到共享运行时 `POST /api/admin/accounts/trust3`。共享服务器用 `TOKEN_ENCRYPTION_KEY` 加密存储（`accounts.trust3_key_cipher` 等列），模型网关（`llm-proxy.ts`）在订阅有效期内优先使用该用户的 Trust3 Key 调用 Trust3（`route=trust3-user`）；Trust3 返回非 2xx/网络失败时自动回退到平台 DeepSeek 上游（`route=default`），过期/免费/无 Key 用户直接走平台上游。可用 `TRUST3_USER_ROUTING=0` 关闭按用户路由。Key 仅服务端解密使用，任何 API/日志都不会输出。
+
+部署配置（凭证不入库，权限 600）：
+
+```bash
+cp deploy/tenant/trust3-admin.env.example deploy/tenant/trust3-admin.env
+# 编辑 TRUST3_ADMIN_EMAIL / TRUST3_ADMIN_PASSWORD
+chmod 600 deploy/tenant/trust3-admin.env
+sudo mkdir -p /etc/systemd/system/hypercode-provision.service.d
+printf '[Service]\nEnvironmentFile=/opt/hypercode/workbench/deploy/tenant/trust3-admin.env\n' \
+  | sudo tee /etc/systemd/system/hypercode-provision.service.d/trust3-sync.conf
+sudo systemctl daemon-reload && sudo systemctl restart hypercode-provision.service
+```
+
+`users.json` 中 `trust3` 字段保存关联信息（`userId`、`owned`、`keyId`、`apiKey`、订阅到期时间等），文件为 root-only 600；日志不输出 Key 或密码。

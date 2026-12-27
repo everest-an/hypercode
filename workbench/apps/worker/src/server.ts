@@ -35,6 +35,7 @@ export async function createWorkerServer(options: {
   token: string;
   dataDir: string;
   maxSessions?: number;
+  maxProfiles?: number;
   idleTimeoutMs?: number;
 }) {
   if (options.token.length < 32)
