@@ -53,8 +53,13 @@ function readComposerSettings(input: RunAgentInput, config: Config): ComposerSet
     // Invalid composer context falls back to safe defaults.
   }
   const models = new Set(options.models.map((model) => model.id));
+  const requestedModel = typeof raw?.model === "string" ? raw.model.trim() : "";
+  // Live Trust3 catalog models are added by workspace.snapshot as "trust3/<id>"
+  // and validated again by the Trust3 gateway when the request is routed.
   const model =
-    typeof raw?.model === "string" && models.has(raw.model) ? raw.model : options.defaultModel;
+    requestedModel && (models.has(requestedModel) || requestedModel.startsWith("trust3/"))
+      ? requestedModel
+      : options.defaultModel;
   const thinking =
     raw?.thinking === "fast" || raw?.thinking === "deep" || raw?.thinking === "balanced"
       ? raw.thinking
