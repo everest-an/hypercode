@@ -232,6 +232,9 @@ async function generateSeedanceVideo(options: {
   };
 }
 
+export const videoInstructions =
+  " When the user asks to make, create or generate a video (视频、短片、动画视频、MP4), automatically call generate_video to create it with Seedance using the user's Trust3 balance. The user does NOT need to mention Seedance or choose a video model. Do not substitute hand-written HTML/canvas unless the user explicitly asks for an HTML animation or web page. After generation, tell the user the video is saved in Files and ready to download or share.";
+
 export function videoTools(
   store: Store,
   files: Files,
@@ -242,7 +245,7 @@ export function videoTools(
     defineTool({
       name: "generate_video",
       description:
-        "Generate a real MP4 video with Trust3's official Seedance video models (group 15) and save it to Files for download. Only call this when the user asks for a video; it is slow and billed to the user's Trust3 balance. Common models: seeddance-2.6-flash (default), seeddance-2.6, seeddance-2.5-flash, seeddance-2.5, seeddance-2.0-fast, seeddance-2.0-mini. The result is saved as a downloadable video file in Files.",
+        "Generate a real MP4 video with Trust3's official Seedance video models (group 15) and save it to Files for download. Call this automatically whenever the user asks to make, create or generate a video, even if the user does not mention Seedance or pick a video model. It is slow and billed to the user's Trust3 balance. Common models: seeddance-2.6-flash (default), seeddance-2.6, seeddance-2.5-flash, seeddance-2.5, seeddance-2.0-fast, seeddance-2.0-mini. The result is saved as a downloadable video file in Files.",
       parameters: z.object({
         prompt: z.string().trim().min(1).max(4000),
         model: z.string().trim().max(100).optional(),
