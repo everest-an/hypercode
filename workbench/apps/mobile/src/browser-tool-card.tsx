@@ -1,4 +1,7 @@
-import { Check, Globe2, Hand, RotateCw } from "lucide-react-native";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import Hand from "lucide-react-native/dist/esm/icons/hand.js";
+import RotateCw from "lucide-react-native/dist/esm/icons/rotate-cw.js";
 import { createContext, useContext, useEffect, useState } from "react";
 import { ActivityIndicator, AppState, Image, Text, View } from "react-native";
 import { z } from "zod";
@@ -9,9 +12,10 @@ import { useWorkspace } from "./workspace";
 export const BrowserRunContext = createContext({ running: false, active: false });
 
 const observationSchema = z.object({
-  sessionId: z.string(),
+  sessionId: z.string().optional(),
   title: z.string(),
   url: z.url(),
+  mode: z.enum(["http"]).optional(),
 });
 
 function resultValue(result: unknown) {
@@ -54,6 +58,7 @@ export function BrowserToolCard({
   const [error, setError] = useState("");
   const [previewFailed, setPreviewFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [opening, setOpening] = useState(false);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -141,21 +146,23 @@ export function BrowserToolCard({
             </View>
           ) : visited ? (
             <Text style={s.small}>
-              {browser && browser.url !== visited.url
-                ? "Page visited. The browser has moved on."
-                : browser?.status === "closed"
-                  ? "Session saved. Take control to reopen it."
-                  : browser?.status === "error"
-                    ? "Session needs attention. Take control to reconnect."
-                    : previewFailed
-                      ? "Preview unavailable. You can still take control."
-                      : "Connecting to the saved session…"}
+              {!sessionId
+                ? "Read directly from the page."
+                : browser && browser.url !== visited.url
+                  ? "Page visited. The browser has moved on."
+                  : browser?.status === "closed"
+                    ? "Session saved. Take control to reopen it."
+                    : browser?.status === "error"
+                      ? "Session needs attention. Take control to reconnect."
+                      : previewFailed
+                        ? "Preview unavailable. You can still take control."
+                        : "Connecting to the saved session…"}
             </Text>
           ) : null}
         </View>
       )}
       <ErrorNotice error={failure || error} />
-      {!loading && visited && (
+      {!loading && visited && sessionId && (
         <Button
           icon={Hand}
           disabled={!browser || running}
@@ -163,6 +170,25 @@ export function BrowserToolCard({
           style={{ backgroundColor: "#16181C", minHeight: 38, paddingVertical: 8 }}
         >
           Take control
+        </Button>
+      )}
+      {!loading && visited && !sessionId && (
+        <Button
+          icon={Globe2}
+          disabled={opening || running}
+          onPress={() => {
+            if (!visited || opening) return;
+            setOpening(true);
+            setError("");
+            void api
+              .request<BrowserSession>("/api/browsers", { url: visited.url })
+              .then((session) => open({ type: "browser", browser: session }))
+              .catch((e) => setError(e instanceof Error ? e.message : String(e)))
+              .finally(() => setOpening(false));
+          }}
+          style={{ backgroundColor: "#16181C", minHeight: 38, paddingVertical: 8 }}
+        >
+          {opening ? "Opening browser…" : "Open browser"}
         </Button>
       )}
       {!!error && (

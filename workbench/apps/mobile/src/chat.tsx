@@ -10,28 +10,26 @@ import {
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
-import {
-  ArrowDown,
-  ArrowUp,
-  AtSign,
-  BookOpen,
-  Camera,
-  Check,
-  ChevronDown,
-  Cpu,
-  FileText,
-  Globe2,
-  Image as ImageIcon,
-  ListChecks,
-  type LucideIcon,
-  Mic,
-  RotateCcw,
-  Shield,
-  Slash,
-  Sparkles,
-  Square,
-  X,
-} from "lucide-react-native";
+import type { LucideIcon } from "lucide-react-native";
+import ArrowDown from "lucide-react-native/dist/esm/icons/arrow-down.js";
+import ArrowUp from "lucide-react-native/dist/esm/icons/arrow-up.js";
+import AtSign from "lucide-react-native/dist/esm/icons/at-sign.js";
+import BookOpen from "lucide-react-native/dist/esm/icons/book-open.js";
+import Camera from "lucide-react-native/dist/esm/icons/camera.js";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
+import ChevronDown from "lucide-react-native/dist/esm/icons/chevron-down.js";
+import Cpu from "lucide-react-native/dist/esm/icons/cpu.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import ImageIcon from "lucide-react-native/dist/esm/icons/image.js";
+import ListChecks from "lucide-react-native/dist/esm/icons/list-checks.js";
+import Mic from "lucide-react-native/dist/esm/icons/mic.js";
+import RotateCcw from "lucide-react-native/dist/esm/icons/rotate-ccw.js";
+import Shield from "lucide-react-native/dist/esm/icons/shield.js";
+import Slash from "lucide-react-native/dist/esm/icons/slash.js";
+import Sparkles from "lucide-react-native/dist/esm/icons/sparkles.js";
+import Square from "lucide-react-native/dist/esm/icons/square.js";
+import X from "lucide-react-native/dist/esm/icons/x.js";
 import {
   ExpoSpeechRecognitionModule,
   useSpeechRecognitionEvent,

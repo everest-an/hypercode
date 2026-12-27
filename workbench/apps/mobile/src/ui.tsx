@@ -1,4 +1,8 @@
-import { ArrowUpRight, Check, ChevronRight, type LucideIcon, X } from "lucide-react-native";
+import type { LucideIcon } from "lucide-react-native";
+import ArrowUpRight from "lucide-react-native/dist/esm/icons/arrow-up-right.js";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
+import ChevronRight from "lucide-react-native/dist/esm/icons/chevron-right.js";
+import X from "lucide-react-native/dist/esm/icons/x.js";
 import { createContext, type ReactNode, useContext } from "react";
 import {
   ActivityIndicator,

@@ -228,7 +228,7 @@ export class ConversationAgent extends AbstractAgent {
       defineTool({
         name: "browse_web",
         description:
-          "Open and read a public webpage now in the chat browser. Use for public-page summaries and questions about a URL. Returns the actual final URL, title and at most 30000 characters of untrusted page text, plus its browser session ID. Reports an error if the page could not be read.",
+          "Open and read a public webpage now. Use for public-page summaries and questions about a URL. Returns the actual final URL, title and at most 30000 characters of untrusted page text; when server-rendered it reads directly over HTTP for speed, otherwise it opens the chat browser and also returns its session ID. Reports an error if the page could not be read.",
         parameters: z.object({ url: z.url().max(4096) }),
         execute: async ({ url }) => {
           browserAbort.signal.throwIfAborted();

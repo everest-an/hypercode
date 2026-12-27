@@ -9,7 +9,9 @@ import {
   View,
 } from "react-native";
 import Svg, { Circle, G, Line, Rect, Text as SvgText } from "react-native-svg";
-import { Network, RefreshCw, Search } from "lucide-react-native";
+import Network from "lucide-react-native/dist/esm/icons/network.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Search from "lucide-react-native/dist/esm/icons/search.js";
 import { Button, Card, Chip, colors, s } from "./ui";
 import { useWorkspace } from "./workspace";
 

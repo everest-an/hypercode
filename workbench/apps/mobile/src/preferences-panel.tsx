@@ -1,4 +1,4 @@
-import { Check } from "lucide-react-native";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
 import { Pressable, Text, View } from "react-native";
 import { t, type LanguagePreference } from "./i18n";
 import { type ColorModePreference, usePreferences } from "./preferences";

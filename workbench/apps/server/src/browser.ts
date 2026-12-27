@@ -7,6 +7,7 @@ import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 import type { Files } from "./files.ts";
+import { readPublicPage, type ReadablePage } from "./web-read.ts";
 
 const sessionSchema = z.object({
   id: z.string(),
@@ -38,16 +39,41 @@ const requestTimeoutMs = Math.max(
   Number(process.env.BROWSER_REQUEST_TIMEOUT_MS ?? 180_000) || 180_000,
 );
 
+export type ObservedPage = {
+  sessionId?: string;
+  url: string;
+  title: string;
+  text: string;
+  truncated: boolean;
+  mode?: "http";
+};
+
 export class BrowserService {
   private readonly queues = new Map<string, Promise<unknown>>();
   private health?: { checkedAt: number; reachable: Promise<boolean> };
+  private readonly webReader: (url: string, signal?: AbortSignal) => Promise<ReadablePage>;
   constructor(
     private readonly db: Store,
     private readonly config: Config,
     private readonly auth: Auth,
     private readonly files: Files,
     private readonly now: () => number = Date.now,
-  ) {}
+    options: { webReader?: (url: string, signal?: AbortSignal) => Promise<ReadablePage> } = {},
+  ) {
+    this.webReader = options.webReader ?? readPublicPage;
+  }
+  private async readOverHttp(url: string, signal?: AbortSignal): Promise<ObservedPage | undefined> {
+    if (this.config.browseHttpFirst === false) return undefined;
+    try {
+      signal?.throwIfAborted();
+      const page = await this.webReader(url, signal);
+      signal?.throwIfAborted();
+      return page;
+    } catch (error) {
+      signal?.throwIfAborted();
+      return undefined;
+    }
+  }
   /** Whether the configured worker answers its health check, cached briefly for snapshots. */
   reachable(): Promise<boolean> {
     if (!this.config.workerUrl || !this.config.workerToken) return Promise.resolve(false);
@@ -179,15 +205,30 @@ export class BrowserService {
   read(owner: string, id: string) {
     return this.serial(id, () => this.readOwned(owner, id));
   }
-  async observe(owner: string, url: string, existingId?: string) {
+  async observe(owner: string, url: string, existingId?: string): Promise<ObservedPage> {
+    const quick = await this.readOverHttp(url);
+    if (quick) return quick;
     const id = existingId ?? (await this.create(owner, url)).id;
     return this.serial(id, async () => {
       if (existingId) await this.openOwned(owner, id, url);
       return { sessionId: id, ...(await this.readOwned(owner, id)) };
     });
   }
-  async observeForThread(owner: string, threadId: string, url: string, signal?: AbortSignal) {
+  async observeForThread(
+    owner: string,
+    threadId: string,
+    url: string,
+    signal?: AbortSignal,
+  ): Promise<ObservedPage> {
     signal?.throwIfAborted();
+    const quick = await this.readOverHttp(url, signal);
+    if (quick) {
+      return {
+        ...quick,
+        text: quick.text.slice(0, 30_000),
+        truncated: quick.truncated || quick.text.length > 30_000,
+      };
+    }
     // Persist the association before contacting the worker so failed/lost responses
     // and later chat turns keep using the same profile instead of exhausting its limit.
     const association =

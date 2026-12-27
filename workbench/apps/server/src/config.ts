@@ -74,6 +74,8 @@ export interface Config {
   desktopLaunchToken?: string;
   workerUrl?: string;
   workerToken?: string;
+  /** Read public pages over HTTP before launching the chatbot browser (default true). */
+  browseHttpFirst?: boolean;
   taskWorkerEnabled?: boolean;
   computerEnabled?: boolean;
   computerImage?: string;
@@ -240,6 +242,7 @@ export function readConfig(): Config {
     desktopLaunchToken: process.env.HYPERCODE_DESKTOP_TOKEN?.trim(),
     workerUrl: process.env.BROWSER_WORKER_URL,
     workerToken: process.env.WORKER_TOKEN,
+    browseHttpFirst: process.env.BROWSE_HTTP_FIRST !== "0",
     taskWorkerEnabled: process.env.TASK_WORKER_ENABLED !== "false",
     computerEnabled: process.env.COMPUTER_ENABLED === "true",
     computerImage: process.env.COMPUTER_IMAGE ?? "hypercode-computer:local",

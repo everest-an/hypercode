@@ -1,19 +1,17 @@
 import { useThreads } from "@copilotkit/react-native/headless";
-import {
-  CalendarDays,
-  FileText,
-  Globe2,
-  Lightbulb,
-  type LucideIcon,
-  Mail as MailIcon,
-  Menu,
-  MessageCircle,
-  Network,
-  PanelsTopLeft,
-  Plus,
-  Shapes,
-  SquareCheck,
-} from "lucide-react-native";
+import type { LucideIcon } from "lucide-react-native";
+import CalendarDays from "lucide-react-native/dist/esm/icons/calendar-days.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import Lightbulb from "lucide-react-native/dist/esm/icons/lightbulb.js";
+import MailIcon from "lucide-react-native/dist/esm/icons/mail.js";
+import Menu from "lucide-react-native/dist/esm/icons/menu.js";
+import MessageCircle from "lucide-react-native/dist/esm/icons/message-circle.js";
+import Network from "lucide-react-native/dist/esm/icons/network.js";
+import PanelsTopLeft from "lucide-react-native/dist/esm/icons/panels-top-left.js";
+import Plus from "lucide-react-native/dist/esm/icons/plus.js";
+import Shapes from "lucide-react-native/dist/esm/icons/shapes.js";
+import SquareCheck from "lucide-react-native/dist/esm/icons/square-check.js";
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
 import type { AgentTask } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";

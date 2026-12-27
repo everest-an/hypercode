@@ -1,20 +1,28 @@
 import { CopilotKitProvider } from "@copilotkit/react-native/headless";
 import { StatusBar } from "expo-status-bar";
+import type { LucideIcon } from "lucide-react-native";
+import Bell from "lucide-react-native/dist/esm/icons/bell.js";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
+import Lightbulb from "lucide-react-native/dist/esm/icons/lightbulb.js";
+import Menu from "lucide-react-native/dist/esm/icons/menu.js";
+import MessageCircle from "lucide-react-native/dist/esm/icons/message-circle.js";
+import Network from "lucide-react-native/dist/esm/icons/network.js";
+import PanelsTopLeft from "lucide-react-native/dist/esm/icons/panels-top-left.js";
+import Shapes from "lucide-react-native/dist/esm/icons/shapes.js";
+import SquareCheck from "lucide-react-native/dist/esm/icons/square-check.js";
+import SquarePen from "lucide-react-native/dist/esm/icons/square-pen.js";
+import X from "lucide-react-native/dist/esm/icons/x.js";
 import {
-  Bell,
-  Check,
-  Lightbulb,
-  type LucideIcon,
-  Menu,
-  MessageCircle,
-  Network,
-  PanelsTopLeft,
-  Shapes,
-  SquareCheck,
-  SquarePen,
-  X,
-} from "lucide-react-native";
-import { Component, type ErrorInfo, type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+  Component,
+  type ErrorInfo,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   ActivityIndicator,
   AppState,
@@ -35,7 +43,6 @@ import {
   GoalsScreen,
   IdeasScreen,
 } from "./src/agent-ui";
-import { MissionControlScreen } from "./src/mission-control";
 import { AgentWorkspaceProvider, useAgentWorkspace } from "./src/agent-workspace";
 import {
   createSession,
@@ -57,14 +64,32 @@ import {
   type SavedConnection,
   saveConnection,
 } from "./src/connection";
-import { Details } from "./src/details";
 import { t } from "./src/i18n";
 import { PreferencesProvider, usePreferences } from "./src/preferences";
 import { loadLocalWorkspace, saveLocalWorkspace } from "./src/local-cache";
 import { type PairingTarget, parsePairingLink } from "./src/pairing";
-import { BrowserScreen, CalendarScreen, FilesScreen, MailScreen } from "./src/screens";
-import { KnowledgeScreen } from "./src/knowledge";
+import { nowMs, reportRum } from "./src/rum";
 import { ThreadsProvider, ThreadsSheet, useMuseThread } from "./src/threads";
+
+const BrowserScreen = lazy(() =>
+  import("./src/screens").then((module) => ({ default: module.BrowserScreen })),
+);
+const CalendarScreen = lazy(() =>
+  import("./src/screens").then((module) => ({ default: module.CalendarScreen })),
+);
+const FilesScreen = lazy(() =>
+  import("./src/screens").then((module) => ({ default: module.FilesScreen })),
+);
+const MailScreen = lazy(() =>
+  import("./src/screens").then((module) => ({ default: module.MailScreen })),
+);
+const KnowledgeScreen = lazy(() =>
+  import("./src/knowledge").then((module) => ({ default: module.KnowledgeScreen })),
+);
+const MissionControlScreen = lazy(() =>
+  import("./src/mission-control").then((module) => ({ default: module.MissionControlScreen })),
+);
+const Details = lazy(() => import("./src/details").then((module) => ({ default: module.Details })));
 import { Button, colors, ErrorNotice, IconButton, InlineSheetContext, Mascot, s } from "./src/ui";
 import { TabletSidebar } from "./src/tablet-sidebar";
 import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
@@ -302,6 +327,7 @@ function AppRoot() {
     </SafeAreaProvider>
   );
 }
+const bootReported = new Set<string>();
 function WorkspaceApp({
   connection,
   onExpired,
@@ -319,6 +345,29 @@ function WorkspaceApp({
     void registerPush(api);
   }, [api]);
   const [workspace, setWorkspace] = useState<Workspace>();
+  useEffect(() => {
+    if (bootReported.has(connection.url)) return;
+    bootReported.add(connection.url);
+    reportRum(connection.url, "app_boot", nowMs(), { meta: { platform: Platform.OS } });
+    if (Platform.OS === "web" && typeof performance !== "undefined") {
+      const entries = (
+        performance as unknown as {
+          getEntriesByType?: (type: string) => Array<Record<string, number>>;
+        }
+      ).getEntriesByType?.("navigation");
+      const nav = entries?.[0];
+      if (nav) {
+        const load = Math.round(nav.loadEventEnd || nav.domContentLoadedEventEnd || nav.responseEnd || 0);
+        reportRum(connection.url, "page_load", load, {
+          meta: {
+            ttfb: Math.round(Math.max(0, (nav.responseStart || 0) - (nav.requestStart || 0))),
+            dcl: Math.round(nav.domContentLoadedEventEnd || 0),
+            load,
+          },
+        });
+      }
+    }
+  }, [connection.url]);
   const [section, setSection] = useState<Section>("activity");
   const [detail, setDetail] = useState<Detail>();
   const [toast, setToast] = useState("");
@@ -732,7 +781,15 @@ function WorkspaceShell({
                   <Text style={[s.title, { fontSize: 25, marginBottom: 22 }]}>{title?.title}</Text>
                 )}
                 <ErrorNotice error={error} />
-                <Screen />
+                <Suspense
+                  fallback={
+                    <View style={{ paddingVertical: 36, alignItems: "center" }}>
+                      <ActivityIndicator color={colors.blueDark} />
+                    </View>
+                  }
+                >
+                  <Screen />
+                </Suspense>
               </ScrollView>
             )}
             <View
@@ -841,7 +898,9 @@ function WorkspaceShell({
                 {threadsOpen ? (
                   <ThreadsSheet onClose={() => setThreadsOpen(false)} />
                 ) : detail ? (
-                  <Details key={detailKey} detail={detail} />
+                  <Suspense fallback={null}>
+                    <Details key={detailKey} detail={detail} />
+                  </Suspense>
                 ) : null}
               </InlineSheetContext.Provider>
             </View>
@@ -882,7 +941,11 @@ function WorkspaceShell({
             </View>
           ))}
         {!isWide && threadsOpen && <ThreadsSheet onClose={() => setThreadsOpen(false)} />}
-        {!isWide && detail && <Details key={detailKey} detail={detail} />}
+        {!isWide && detail && (
+          <Suspense fallback={null}>
+            <Details key={detailKey} detail={detail} />
+          </Suspense>
+        )}
       </SafeAreaView>
     </>
   );

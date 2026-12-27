@@ -41,6 +41,7 @@ export async function browserFixture(
     allowedOrigins: [],
     workerUrl: `http://127.0.0.1:${address.port}`,
     workerToken: "test-worker-token-at-least-32-characters",
+    browseHttpFirst: false,
   };
   const auth = new Auth(db, config, "test-signing-key");
   const service = new BrowserService(db, config, auth, new Files(db, config, auth));

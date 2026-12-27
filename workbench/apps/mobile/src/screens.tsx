@@ -2,28 +2,26 @@ import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
-import {
-  ArrowDownToLine,
-  ArrowUpRight,
-  CalendarDays,
-  Check,
-  CheckCheck,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  Database,
-  FileText,
-  Globe2,
-  Image as ImageIcon,
-  Inbox,
-  Link2,
-  Mail,
-  Plus,
-  Search,
-  ShieldCheck,
-  Sparkles,
-  Upload,
-} from "lucide-react-native";
+import ArrowDownToLine from "lucide-react-native/dist/esm/icons/arrow-down-to-line.js";
+import ArrowUpRight from "lucide-react-native/dist/esm/icons/arrow-up-right.js";
+import CalendarDays from "lucide-react-native/dist/esm/icons/calendar-days.js";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
+import CheckCheck from "lucide-react-native/dist/esm/icons/check-check.js";
+import ChevronLeft from "lucide-react-native/dist/esm/icons/chevron-left.js";
+import ChevronRight from "lucide-react-native/dist/esm/icons/chevron-right.js";
+import Clock3 from "lucide-react-native/dist/esm/icons/clock-3.js";
+import Database from "lucide-react-native/dist/esm/icons/database.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import ImageIcon from "lucide-react-native/dist/esm/icons/image.js";
+import Inbox from "lucide-react-native/dist/esm/icons/inbox.js";
+import Link2 from "lucide-react-native/dist/esm/icons/link-2.js";
+import Mail from "lucide-react-native/dist/esm/icons/mail.js";
+import Plus from "lucide-react-native/dist/esm/icons/plus.js";
+import Search from "lucide-react-native/dist/esm/icons/search.js";
+import ShieldCheck from "lucide-react-native/dist/esm/icons/shield-check.js";
+import Sparkles from "lucide-react-native/dist/esm/icons/sparkles.js";
+import Upload from "lucide-react-native/dist/esm/icons/upload.js";
 import { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,

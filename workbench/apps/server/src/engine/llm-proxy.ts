@@ -308,7 +308,7 @@ export function llmProxyRoutes(
     const activeUpstream = upstream;
     const routeLabel = usedRoute?.label ?? "unknown";
 
-    const record = async (usage: ModelUsage) => {
+    const record = async (usage: ModelUsage, ttftMs?: number) => {
       if (usage.promptTokens === 0 && usage.completionTokens === 0) return;
       try {
         await store.recordModelCall({
@@ -319,11 +319,12 @@ export function llmProxyRoutes(
           reasoningTokens: usage.reasoningTokens,
           costCny: costOf(model, usage),
         });
+        const totalMs = Date.now() - started;
         console.log(
           `[metering] model=${model} owner=${owner} route=${routeLabel} in=${usage.promptTokens} out=${usage.completionTokens} cost=${costOf(
             model,
             usage,
-          ).toFixed(6)} ${Date.now() - started}ms`,
+          ).toFixed(6)} ttft=${Math.round(ttftMs ?? totalMs)}ms total=${totalMs}ms`,
         );
       } catch (error) {
         backgroundFailure("llm-proxy metering failed", error);
@@ -332,9 +333,10 @@ export function llmProxyRoutes(
 
     if (!streaming) {
       const text = await activeUpstream.text();
+      const ttftMs = Date.now() - started;
       try {
         const parsed = JSON.parse(text) as { usage?: UsageShape };
-        await record(toUsage(parsed.usage));
+        await record(toUsage(parsed.usage), ttftMs);
       } catch {
         /* 非 JSON 直接透传 */
       }
@@ -351,12 +353,14 @@ export function llmProxyRoutes(
     const reader = activeUpstream.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
+    let firstChunkAt: number | undefined;
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         try {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
+            if (firstChunkAt === undefined && value && value.length > 0) firstChunkAt = Date.now();
             buffer += decoder.decode(value, { stream: true });
             if (buffer.length > 2_000_000) buffer = buffer.slice(-500_000);
             controller.enqueue(value);
@@ -365,7 +369,7 @@ export function llmProxyRoutes(
           backgroundFailure("llm-proxy stream failed", error);
         } finally {
           controller.close();
-          await record(toUsage(usageFromSse(buffer)));
+          await record(toUsage(usageFromSse(buffer)), firstChunkAt ? firstChunkAt - started : undefined);
         }
       },
     });

@@ -173,23 +173,25 @@ test("chat browser reads reuse a persisted owned profile across turns and servic
   const first = await service.observeForThread("owner", "chat-thread", "https://example.org/first");
   assert.equal(first.text.length, 30_000);
   assert.equal(first.truncated, true);
+  const firstSessionId = first.sessionId;
+  assert.ok(firstSessionId);
   const auth = new Auth(db, config, "test-signing-key");
   const restarted = new BrowserService(db, config, auth, new Files(db, config, auth));
   for (const status of ["active", "closed", "error", "idle"] as const) {
-    await db.put("owner", "browsers", { ...(await service.get("owner", first.sessionId)), status });
+    await db.put("owner", "browsers", { ...(await service.get("owner", firstSessionId)), status });
     const next = await restarted.observeForThread(
       "owner",
       "chat-thread",
       `https://example.org/${status}`,
     );
-    assert.equal(next.sessionId, first.sessionId);
+    assert.equal(next.sessionId, firstSessionId);
     assert.equal(next.url, `https://example.org/${status}`);
   }
   assert.equal((await db.list("owner", "browsers")).length, 1);
   assert.equal(calls.filter((call) => call.path === "/sessions").length, 5);
   const otherOwner = await restarted.observeForThread("stranger", "chat-thread", savedSession.url);
-  assert.notEqual(otherOwner.sessionId, first.sessionId);
-  await assert.rejects(restarted.get("stranger", first.sessionId), { status: 404 });
+  assert.notEqual(otherOwner.sessionId, firstSessionId);
+  await assert.rejects(restarted.get("stranger", firstSessionId), { status: 404 });
 });
 
 test("chat browser retries failed navigation using the reserved profile", async (t) => {

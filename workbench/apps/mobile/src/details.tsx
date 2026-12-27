@@ -1,23 +1,21 @@
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import {
-  CalendarDays,
-  Check,
-  Clock3,
-  Download,
-  Edit3,
-  ExternalLink,
-  FileText,
-  Globe2,
-  Mail as MailIcon,
-  Reply,
-  RotateCw,
-  Save,
-  Send,
-  ShieldCheck,
-  Trash2,
-  X,
-} from "lucide-react-native";
+import CalendarDays from "lucide-react-native/dist/esm/icons/calendar-days.js";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
+import Clock3 from "lucide-react-native/dist/esm/icons/clock-3.js";
+import Download from "lucide-react-native/dist/esm/icons/download.js";
+import Edit3 from "lucide-react-native/dist/esm/icons/pen-line.js";
+import ExternalLink from "lucide-react-native/dist/esm/icons/external-link.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import MailIcon from "lucide-react-native/dist/esm/icons/mail.js";
+import Reply from "lucide-react-native/dist/esm/icons/reply.js";
+import RotateCw from "lucide-react-native/dist/esm/icons/rotate-cw.js";
+import Save from "lucide-react-native/dist/esm/icons/save.js";
+import Send from "lucide-react-native/dist/esm/icons/send.js";
+import ShieldCheck from "lucide-react-native/dist/esm/icons/shield-check.js";
+import Trash2 from "lucide-react-native/dist/esm/icons/trash-2.js";
+import X from "lucide-react-native/dist/esm/icons/x.js";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Linking, Platform, Text, View } from "react-native";
 import {

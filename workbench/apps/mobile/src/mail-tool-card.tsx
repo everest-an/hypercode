@@ -1,4 +1,5 @@
-import { Mail, Search } from "lucide-react-native";
+import Mail from "lucide-react-native/dist/esm/icons/mail.js";
+import Search from "lucide-react-native/dist/esm/icons/search.js";
 import { useContext } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { z } from "zod";

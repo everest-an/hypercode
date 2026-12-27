@@ -1,4 +1,7 @@
-import { Copy, MailCheck, RefreshCw, Send } from "lucide-react-native";
+import Copy from "lucide-react-native/dist/esm/icons/copy.js";
+import MailCheck from "lucide-react-native/dist/esm/icons/mail-check.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Send from "lucide-react-native/dist/esm/icons/send.js";
 import { useEffect, useState } from "react";
 import { Share, Text, View } from "react-native";
 import { Button, Card, Chip, colors, ErrorNotice, Field, s } from "./ui";

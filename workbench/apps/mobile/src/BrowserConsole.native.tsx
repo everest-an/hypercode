@@ -1,15 +1,13 @@
 import { fetch as streamingFetch } from "expo/fetch";
-import {
-  ChevronDown,
-  ChevronUp,
-  CornerDownLeft,
-  Delete,
-  ExternalLink,
-  Globe2,
-  Hand,
-  MousePointerClick,
-  RefreshCw,
-} from "lucide-react-native";
+import ChevronDown from "lucide-react-native/dist/esm/icons/chevron-down.js";
+import ChevronUp from "lucide-react-native/dist/esm/icons/chevron-up.js";
+import CornerDownLeft from "lucide-react-native/dist/esm/icons/corner-down-left.js";
+import Delete from "lucide-react-native/dist/esm/icons/delete.js";
+import ExternalLink from "lucide-react-native/dist/esm/icons/external-link.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import Hand from "lucide-react-native/dist/esm/icons/hand.js";
+import MousePointerClick from "lucide-react-native/dist/esm/icons/mouse-pointer-click.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,

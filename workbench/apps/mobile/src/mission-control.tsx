@@ -1,15 +1,13 @@
-import {
-  ArrowRight,
-  Check,
-  Clock3,
-  ListChecks,
-  Pause,
-  Pin,
-  Play,
-  RefreshCw,
-  Sparkles,
-  X,
-} from "lucide-react-native";
+import ArrowRight from "lucide-react-native/dist/esm/icons/arrow-right.js";
+import Check from "lucide-react-native/dist/esm/icons/check.js";
+import Clock3 from "lucide-react-native/dist/esm/icons/clock-3.js";
+import ListChecks from "lucide-react-native/dist/esm/icons/list-checks.js";
+import Pause from "lucide-react-native/dist/esm/icons/pause.js";
+import Pin from "lucide-react-native/dist/esm/icons/pin.js";
+import Play from "lucide-react-native/dist/esm/icons/play.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Sparkles from "lucide-react-native/dist/esm/icons/sparkles.js";
+import X from "lucide-react-native/dist/esm/icons/x.js";
 import { useMemo, useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 import type { AgentTask } from "../../../packages/domain/src/agent";

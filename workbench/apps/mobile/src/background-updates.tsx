@@ -1,4 +1,6 @@
-import { ArrowRight, Bell, X } from "lucide-react-native";
+import ArrowRight from "lucide-react-native/dist/esm/icons/arrow-right.js";
+import Bell from "lucide-react-native/dist/esm/icons/bell.js";
+import X from "lucide-react-native/dist/esm/icons/x.js";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useAgentWorkspace } from "./agent-workspace";

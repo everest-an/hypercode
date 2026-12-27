@@ -36,6 +36,7 @@ import { voiceRoutes } from "./voice.ts";
 import { MdhubRuntime } from "./mdhub.ts";
 import { Pairing } from "./pairing.ts";
 import { sendPlatformMail } from "./system-mail.ts";
+import { createRumLogger } from "./telemetry.ts";
 import { WorkspaceService } from "./workspace.ts";
 import { encryptSecret } from "../../../packages/integrations/src/vault.ts";
 
@@ -232,14 +233,29 @@ export async function createApp(
   const pairing = new Pairing(config);
   const knowledge = new KnowledgeService(db, files, config);
   const app = new Hono<{ Variables: { owner: string } }>();
+  const recordRum = createRumLogger();
   const origins = new Set([...config.allowedOrigins, new URL(config.publicUrl).origin]);
   app.use("*", async (c, next) => {
+    const started = performance.now();
     const origin = c.req.header("origin");
     if (origin && !origins.has(origin)) return c.json({ error: "Origin is not allowed" }, 403);
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Referrer-Policy", "no-referrer");
     c.header("Cache-Control", "no-store");
     await next();
+    const path = c.req.path;
+    if (
+      (path.startsWith("/api/") || path.startsWith("/internal/llm/")) &&
+      path !== "/api/rum" &&
+      !path.includes("/copilotkit/") &&
+      !/\/(?:events|stream)$/.test(path)
+    ) {
+      const ms = Math.round(performance.now() - started);
+      const threshold = Math.max(1, Number(process.env.SLOW_REQUEST_LOG_MS ?? 400) || 400);
+      if (ms >= threshold || c.res.status >= 500) {
+        console.log(`[http] method=${c.req.method} path=${path} status=${c.res.status} ms=${ms}`);
+      }
+    }
   });
   app.use(
     "*",
@@ -694,6 +710,16 @@ export async function createApp(
       results.push(await mailbox.receive(JSON.stringify(event.data ?? event), "application/json"));
     }
     return c.json({ ok: true, processed: results.length, results });
+  });
+  // Client-side latency telemetry: small, anonymous, rate-limited events for RUM.
+  app.post("/api/rum", async (c) => {
+    const ip =
+      (c.req.header("x-forwarded-for") ?? "").split(",")[0].trim() ||
+      c.req.header("x-real-ip") ||
+      "unknown";
+    const payload = await c.req.json().catch(() => null);
+    if (payload) recordRum(ip, payload);
+    return c.json({ ok: true });
   });
   app.use("/api/*", async (c, next) => {
     const signedRoute =

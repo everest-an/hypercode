@@ -1,4 +1,5 @@
-import { ChevronRight, FileText } from "lucide-react-native";
+import ChevronRight from "lucide-react-native/dist/esm/icons/chevron-right.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
 import { useEffect, useState } from "react";
 import { Image, Pressable, Text, View } from "react-native";
 import type { Artifact, BrowserSession } from "../../../packages/domain/src";

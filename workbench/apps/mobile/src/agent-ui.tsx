@@ -1,27 +1,25 @@
-import {
-  ArrowRight,
-  Bell,
-  CalendarDays,
-  ChevronRight,
-  CircleDollarSign,
-  FileText,
-  Globe2,
-  Heart,
-  Lightbulb,
-  ListChecks,
-  Mail,
-  Network,
-  Pause,
-  Play,
-  Plus,
-  RefreshCw,
-  Square,
-  Target,
-  Terminal,
-  Users,
-  X,
-} from "lucide-react-native";
-import { useEffect, useState } from "react";
+import ArrowRight from "lucide-react-native/dist/esm/icons/arrow-right.js";
+import Bell from "lucide-react-native/dist/esm/icons/bell.js";
+import CalendarDays from "lucide-react-native/dist/esm/icons/calendar-days.js";
+import ChevronRight from "lucide-react-native/dist/esm/icons/chevron-right.js";
+import CircleDollarSign from "lucide-react-native/dist/esm/icons/circle-dollar-sign.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import Heart from "lucide-react-native/dist/esm/icons/heart.js";
+import Lightbulb from "lucide-react-native/dist/esm/icons/lightbulb.js";
+import ListChecks from "lucide-react-native/dist/esm/icons/list-checks.js";
+import Mail from "lucide-react-native/dist/esm/icons/mail.js";
+import Network from "lucide-react-native/dist/esm/icons/network.js";
+import Pause from "lucide-react-native/dist/esm/icons/pause.js";
+import Play from "lucide-react-native/dist/esm/icons/play.js";
+import Plus from "lucide-react-native/dist/esm/icons/plus.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Square from "lucide-react-native/dist/esm/icons/square.js";
+import Target from "lucide-react-native/dist/esm/icons/target.js";
+import Terminal from "lucide-react-native/dist/esm/icons/terminal.js";
+import Users from "lucide-react-native/dist/esm/icons/users.js";
+import X from "lucide-react-native/dist/esm/icons/x.js";
+import { lazy, Suspense, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Image,
@@ -48,7 +46,12 @@ import { useAgentWorkspace } from "./agent-workspace";
 import { LocalAiCard } from "./local-ai";
 import { PairPhoneCard } from "./pair-phone";
 import { hostOf } from "./pairing";
-import { ActivityScreen, ConnectionsScreen } from "./screens";
+const ActivityScreen = lazy(() =>
+  import("./screens").then((module) => ({ default: module.ActivityScreen })),
+);
+const ConnectionsScreen = lazy(() =>
+  import("./screens").then((module) => ({ default: module.ConnectionsScreen })),
+);
 import {
   Button,
   Card,
@@ -230,7 +233,9 @@ export function AgentActivityScreen() {
             : "Reviews & receipts"
         }
       />
-      <ActivityScreen />
+      <Suspense fallback={<ActivityIndicator style={{ marginTop: 24 }} />}>
+        <ActivityScreen />
+      </Suspense>
     </View>
   );
 }
@@ -1779,7 +1784,9 @@ export function AppsScreen() {
         onChangeText={setQuery}
         placeholder="Search connectors"
       />
-      <ConnectionsScreen query={query} />
+      <Suspense fallback={<ActivityIndicator style={{ marginVertical: 24 }} />}>
+        <ConnectionsScreen query={query} />
+      </Suspense>
       <Text style={s.heading}>
         {workspace.computerEnabled === false ? "Apps & tools" : "On your computer"}
       </Text>

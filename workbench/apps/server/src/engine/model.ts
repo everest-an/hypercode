@@ -202,7 +202,7 @@ export async function executeModelTask(
           typeof task.state.browserId === "string" ? task.state.browserId : undefined,
         );
         task = await ctx.checkpoint({
-          state: { ...task.state, browserId: page.sessionId },
+          ...(page.sessionId ? { state: { ...task.state, browserId: page.sessionId } } : {}),
           evidence: [
             ...task.evidence,
             {

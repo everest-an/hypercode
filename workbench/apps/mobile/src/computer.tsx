@@ -1,13 +1,11 @@
-import {
-  FileDiff,
-  FileText,
-  FolderOpen,
-  Globe2,
-  Monitor,
-  Plus,
-  RefreshCw,
-  Terminal,
-} from "lucide-react-native";
+import FileDiff from "lucide-react-native/dist/esm/icons/file-diff.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import FolderOpen from "lucide-react-native/dist/esm/icons/folder-open.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import Monitor from "lucide-react-native/dist/esm/icons/monitor.js";
+import Plus from "lucide-react-native/dist/esm/icons/plus.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Terminal from "lucide-react-native/dist/esm/icons/terminal.js";
 import { useEffect, useState } from "react";
 import { AppState, Image, Pressable, Text, View } from "react-native";
 import type { BrowserSession } from "../../../packages/domain/src";

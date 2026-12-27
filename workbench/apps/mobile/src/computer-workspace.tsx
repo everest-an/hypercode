@@ -1,16 +1,14 @@
-import {
-  ArrowLeft,
-  FilePlus2,
-  FileText,
-  Folder,
-  FolderPlus,
-  Play,
-  Power,
-  RefreshCw,
-  Save,
-  Terminal,
-  Upload,
-} from "lucide-react-native";
+import ArrowLeft from "lucide-react-native/dist/esm/icons/arrow-left.js";
+import FilePlus2 from "lucide-react-native/dist/esm/icons/file-plus-2.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import Folder from "lucide-react-native/dist/esm/icons/folder.js";
+import FolderPlus from "lucide-react-native/dist/esm/icons/folder-plus.js";
+import Play from "lucide-react-native/dist/esm/icons/play.js";
+import Power from "lucide-react-native/dist/esm/icons/power.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Save from "lucide-react-native/dist/esm/icons/save.js";
+import Terminal from "lucide-react-native/dist/esm/icons/terminal.js";
+import Upload from "lucide-react-native/dist/esm/icons/upload.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Platform, Text, View } from "react-native";
 import type { Artifact } from "../../../packages/domain/src";

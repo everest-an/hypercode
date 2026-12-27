@@ -1,4 +1,5 @@
-import { ArrowLeft, ScanLine } from "lucide-react-native";
+import ArrowLeft from "lucide-react-native/dist/esm/icons/arrow-left.js";
+import ScanLine from "lucide-react-native/dist/esm/icons/scan-line.js";
 import { useState } from "react";
 import { Linking, Pressable, ScrollView, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";

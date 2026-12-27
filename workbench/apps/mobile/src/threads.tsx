@@ -1,16 +1,14 @@
 import { useThreads } from "@copilotkit/react-native/headless";
-import {
-  Archive,
-  CalendarDays,
-  FileText,
-  Globe2,
-  MessageCircle,
-  Monitor,
-  Plus,
-  RefreshCw,
-  Settings2,
-  Smartphone,
-} from "lucide-react-native";
+import Archive from "lucide-react-native/dist/esm/icons/archive.js";
+import CalendarDays from "lucide-react-native/dist/esm/icons/calendar-days.js";
+import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import MessageCircle from "lucide-react-native/dist/esm/icons/message-circle.js";
+import Monitor from "lucide-react-native/dist/esm/icons/monitor.js";
+import Plus from "lucide-react-native/dist/esm/icons/plus.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Settings2 from "lucide-react-native/dist/esm/icons/settings-2.js";
+import Smartphone from "lucide-react-native/dist/esm/icons/smartphone.js";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { t } from "./i18n";

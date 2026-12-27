@@ -1,10 +1,8 @@
-import {
-  CheckCheck,
-  ChevronDown,
-  ChevronRight,
-  FileDiff,
-  RefreshCw,
-} from "lucide-react-native";
+import CheckCheck from "lucide-react-native/dist/esm/icons/check-check.js";
+import ChevronDown from "lucide-react-native/dist/esm/icons/chevron-down.js";
+import ChevronRight from "lucide-react-native/dist/esm/icons/chevron-right.js";
+import FileDiff from "lucide-react-native/dist/esm/icons/file-diff.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import type {

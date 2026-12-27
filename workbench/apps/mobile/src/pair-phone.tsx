@@ -1,4 +1,6 @@
-import { Copy, RefreshCw, Smartphone } from "lucide-react-native";
+import Copy from "lucide-react-native/dist/esm/icons/copy.js";
+import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
+import Smartphone from "lucide-react-native/dist/esm/icons/smartphone.js";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { SvgXml } from "react-native-svg";
