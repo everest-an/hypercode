@@ -332,6 +332,17 @@ test("shared accounts route model calls through their active Trust3 key with pla
     assert.equal(gpt.status, 200);
     assert.equal(trust3.calls[0].authorization, "Bearer sk-gpt-group23");
 
+    // 6c. Exhausting the free platform quota must not block calls billed to the user's own Trust3 balance.
+    await db.setQuota("u-multi-owner", "free", 1, 1);
+    trust3.calls.length = 0;
+    const overQuota = await trust3Chat({
+      model: "claude-sonnet-5-6",
+      messages: [{ role: "user", content: "hi" }],
+    });
+    assert.equal(overQuota.status, 200);
+    assert.equal(trust3.calls.length, 1);
+    assert.equal(trust3.calls[0].authorization, "Bearer sk-claude-group22");
+
     // 7. Clearing a link removes the stored key and returns to the platform upstream.
     const cleared = await link({
       email: "route@example.test",

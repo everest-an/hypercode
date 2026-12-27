@@ -220,9 +220,15 @@ export function llmProxyRoutes(
       body.stream_options = { ...opts, include_usage: true };
     }
 
-    // 额度校验：超出免费/套餐额度直接拦截（402 + 升级引导）
+    const candidates = await routeCandidates(store, provider, owner, model);
+    if (!candidates.length) return c.json({ error: { message: "upstream api key missing" } }, 500);
+
+    // 额度只约束平台通道；客户用自己的 Trust3 余额/订阅 key 时，由 Trust3 实时校验余额并计费。
     const quota = await store.quotaStatus(owner, monthStart());
-    if (quota.exceeded) {
+    const routedCandidates = quota.exceeded
+      ? candidates.filter((candidate) => candidate.label === "trust3-user")
+      : candidates;
+    if (!routedCandidates.length) {
       return c.json(
         {
           error: {
@@ -243,16 +249,13 @@ export function llmProxyRoutes(
       );
     }
 
-    const candidates = await routeCandidates(store, provider, owner, model);
-    if (!candidates.length) return c.json({ error: { message: "upstream api key missing" } }, 500);
-
     const started = Date.now();
     const bodyText = JSON.stringify(body);
     let upstream: Response | undefined;
     let usedRoute: Upstream | undefined;
     let lastFailure: { status: number; text: string; contentType: string } | undefined;
-    for (let index = 0; index < candidates.length; index += 1) {
-      const candidate = candidates[index];
+    for (let index = 0; index < routedCandidates.length; index += 1) {
+      const candidate = routedCandidates[index];
       const upstreamUrl = `${candidate.base}/chat/completions`;
       if (upstreamUrl.includes("/internal/llm/")) {
         return c.json({ error: { message: "upstream points to itself (loop)" } }, 500);
@@ -276,7 +279,7 @@ export function llmProxyRoutes(
           text: await response.text().catch(() => ""),
           contentType: response.headers.get("content-type") ?? "application/json",
         };
-        if (index < candidates.length - 1) {
+        if (index < routedCandidates.length - 1) {
           console.warn(
             `[llm-proxy] route ${candidate.label} returned ${response.status}; falling back for owner=${owner}`,
           );
@@ -288,7 +291,7 @@ export function llmProxyRoutes(
           contentType: "application/json",
         };
         backgroundFailure("llm-proxy upstream failed", error);
-        if (index < candidates.length - 1) {
+        if (index < routedCandidates.length - 1) {
           console.warn(`[llm-proxy] route ${candidate.label} failed; falling back for owner=${owner}`);
         }
       }
