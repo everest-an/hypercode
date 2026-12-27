@@ -72,6 +72,24 @@ const DISPLAY_NAMES: Record<string, string> = {
   "mimo-v2.5-pro": "MiMo V2.5 Pro",
   "grok-4.6": "Grok 4.6",
   "grok-4.5": "Grok 4.5",
+  "grok-imagine-video": "Grok Imagine Video",
+  "grok-imagine-video-1.5": "Grok Imagine Video 1.5",
+  "grok-imagine-video-1.5-lite": "Grok Imagine Video 1.5 Lite",
+  "dreamina-2.0-fast": "Dreamina 2.0 Fast",
+  "seeddance-2.6": "SeedDance 2.6",
+  "seeddance-2.6-flash": "SeedDance 2.6 Flash",
+  "seeddance-2.5": "SeedDance 2.5",
+  "seeddance-2.5-flash": "SeedDance 2.5 Flash",
+  "seeddance-2.0": "SeedDance 2.0",
+  "seeddance-2.0-fast": "SeedDance 2.0 Fast",
+  "seeddance-2.0-mini": "SeedDance 2.0 Mini",
+  "seedance-2.6": "SeedDance 2.6",
+  "seedance-2.6-flash": "SeedDance 2.6 Flash",
+  "seedance-2.5": "SeedDance 2.5",
+  "seedance-2.5-flash": "SeedDance 2.5 Flash",
+  "seedance-2.0": "SeedDance 2.0",
+  "seedance-2.0-fast": "SeedDance 2.0 Fast",
+  "seedance-2.0-mini": "SeedDance 2.0 Mini",
 }
 
 function family(id: string): string | null {
@@ -90,6 +108,8 @@ function family(id: string): string | null {
   if (lower.startsWith("qwen")) return "qwen"
   if (lower.startsWith("mimo")) return "mimo"
   if (lower.startsWith("grok")) return "grok"
+  if (lower.startsWith("dreamina")) return "dreamina"
+  if (lower.startsWith("seeddance") || lower.startsWith("seedance")) return "seedance"
   if (lower.startsWith("hy") || lower.startsWith("hunyuan")) return "hunyuan"
   return null
 }
@@ -111,7 +131,41 @@ export function modelDisplayName(id: string): string {
   return DISPLAY_NAMES[id.toLowerCase()] ?? id
 }
 
-function model(id: string): LocalModel {
+const SEEDANCE_VIDEO_PACKAGE = "@opencode/ai/providers/byteplus/videos"
+const XAI_VIDEO_PACKAGE = "@opencode/ai/providers/xai/videos"
+
+function videoModel(id: string): LocalModel | undefined {
+  const lower = id.toLowerCase()
+  if (lower.startsWith("seeddance") || lower.startsWith("seedance")) {
+    return {
+      id,
+      name: modelDisplayName(id),
+      family: family(id),
+      tools: false,
+      type: "video",
+      package: SEEDANCE_VIDEO_PACKAGE,
+      input: ["text", "image", "video", "audio"],
+      output: ["video"],
+    }
+  }
+  if (lower.startsWith("dreamina") || lower.startsWith("grok-imagine-video") || lower.startsWith("grok-video")) {
+    return {
+      id,
+      name: modelDisplayName(id),
+      family: family(id),
+      tools: false,
+      type: "video",
+      package: XAI_VIDEO_PACKAGE,
+      input: ["text", "image", "audio"],
+      output: ["video"],
+    }
+  }
+  return undefined
+}
+
+export function trust3Model(id: string): LocalModel {
+  const video = videoModel(id)
+  if (video) return video
   const lower = id.toLowerCase()
   return {
     id,
@@ -143,5 +197,5 @@ export const Trust3Plugin = createLocalProviderPlugin<string>({
         .filter((id) => id.length > 0)
         .toSorted((a, b) => a.localeCompare(b))
     }),
-  model,
+  model: trust3Model,
 })()

@@ -118,6 +118,10 @@ const fromRequest = Effect.fn("XAIVideo.fromRequest")(function* (request: Reques
         Effect.map((reference) => ({ url: reference.value })),
       ),
   )
+  // xAI follows the input image's shape when a start frame is set, which is what `auto` asks for.
+  const aspect = request.aspect === "auto" && request.start !== undefined ? undefined : request.aspect
+  // Trust3's Dreamina route keeps Ark's `ratio` field instead of xAI's `aspect_ratio`.
+  const aspectField = /^dreamina/i.test(request.model.id) ? { ratio: aspect } : { aspect_ratio: aspect }
   return MediaProtocol.json(
     mergeJsonRecords(
       {
@@ -128,8 +132,7 @@ const fromRequest = Effect.fn("XAIVideo.fromRequest")(function* (request: Reques
         reference_images: images.length === 0 ? undefined : images,
         reference_audios: audios.length === 0 ? undefined : audios,
         duration: request.duration,
-        // xAI follows the input image's shape when a start frame is set, which is what `auto` asks for.
-        aspect_ratio: request.aspect === "auto" && request.start !== undefined ? undefined : request.aspect,
+        ...aspectField,
         resolution: request.resolution,
         generate_audio: request.sound,
       },
@@ -199,10 +202,12 @@ const decodeResult = Effect.fn("XAIVideo.decodeResult")(function* (
   const decoded = output.value
   // `respect_moderation: false` marks a filtered result; a URL may still be present, so only a missing one fails.
   const moderated = decoded.video?.respect_moderation === false
-  const url = decoded.video?.url || undefined
-  if (url === undefined && moderated)
+  const rawURL = decoded.video?.url || undefined
+  if (rawURL === undefined && moderated)
     return yield* output.contentPolicy(`${route.name} withheld the video for moderation`)
-  if (url === undefined) return yield* output.invalid(`${route.name} completed without a video URL`)
+  if (rawURL === undefined) return yield* output.invalid(`${route.name} completed without a video URL`)
+  const url = yield* context.resolveUrl(rawURL)
+  const credentials = yield* context.credentials(url)
   const duration = decoded.video?.duration ?? undefined
   const width = decoded.video?.width ?? undefined
   const height = decoded.video?.height ?? undefined
@@ -215,6 +220,7 @@ const decodeResult = Effect.fn("XAIVideo.decodeResult")(function* (
       Media.url(url, {
         mediaType: "video/mp4",
         info,
+        ...credentials,
       }),
     ],
     // xAI reports a USD cost (`cost_in_usd_ticks`) rather than tokens or seconds.

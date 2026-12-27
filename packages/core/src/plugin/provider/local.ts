@@ -18,7 +18,11 @@ export type LocalModel = {
   readonly vision?: boolean
   readonly context?: number | null
   /** Decision models answer typed questions through the host's System One endpoint (`/v1/systemone`). */
-  readonly type?: "chat" | "decision"
+  readonly type?: "chat" | "decision" | "video"
+  /** Provider package used by non-chat models. Chat models keep the OpenAI-compatible provider package. */
+  readonly package?: string
+  readonly input?: readonly string[]
+  readonly output?: readonly string[]
 }
 
 // Remote and tunnelled hosts can take several seconds to connect. Discovery runs in the background, so waiting
@@ -83,10 +87,15 @@ export function createLocalProviderPlugin<Discovered>(input: {
               model.family = spec.family ? Model.Family.make(spec.family) : undefined
               model.capabilities = {
                 tools: spec.tools ?? false,
-                input: ["text", ...(spec.vision ? ["image"] : [])],
-                output: ["text"],
+                input: [...(spec.input ?? ["text", ...(spec.vision ? ["image"] : [])])],
+                output: [...(spec.output ?? ["text"])],
               }
               if (typeof spec.context === "number" && spec.context > 0) model.limit.context = spec.context
+              if (spec.type === "video") {
+                model.type = "video"
+                if (spec.package) model.package = spec.package
+                return
+              }
               if (spec.type !== "decision") return
               model.type = "decision"
               model.package = "@opencode/ai/providers/openai-compatible/decisions"

@@ -181,6 +181,7 @@ export const queued = <Request extends MediaRequest, Response, Token>(
           if (headers === undefined) return {}
           return { headers, middleware: yield* RequestExecutor.CurrentMiddleware }
         }),
+      resolveUrl: (url) => transport.resolveUrl(url),
     }
     // Only the GET exchange retries: a decoded terminal failure (`output.failed`) can be a `Provider` failure too, and
     // re-reading it would spin until the caller's deadline.
@@ -414,6 +415,22 @@ const makeTransport = <Request extends MediaRequest>(
             : Effect.succeed(undefined),
         ),
       ),
+    /** Resolves a provider-issued URL, including a path relative to the route's base URL. */
+    resolveUrl: (url: string) =>
+      /^https?:\/\//i.test(url)
+        ? Effect.succeed(url)
+        : baseURL("").pipe(
+            Effect.flatMap((base) => {
+              const resolved = URL.parse(url, base.href.endsWith("/") ? base.href : `${base.href}/`)
+              return resolved === null
+                ? Effect.fail(
+                    new AIError({
+                      reason: new AIError.InvalidOutput({ message: `The provider returned an invalid URL: ${url}` }),
+                    }),
+                  )
+                : Effect.succeed(resolved.href)
+            }),
+          ),
     /** Bodiless follow-up call (status, result, cancel) with the same auth and headers as `submit`. */
     call: (method: AuthInput["method"], path: string, exchange: Exchange, execute: Execute) =>
       // Provider-issued absolute URLs are used as-is; everything else resolves against the base.

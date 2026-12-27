@@ -99,6 +99,8 @@ export interface PollContext<Token> {
    * on another origin than the route's base URL get neither, so credentials and hooks never leave the provider's host.
    */
   readonly credentials: (url: string) => Effect.Effect<Pick<Media.AssetOptions, "headers" | "middleware">, AIError>
+  /** Resolves a provider-issued URL, including a path relative to the route's base URL. */
+  readonly resolveUrl: (url: string) => Effect.Effect<string, AIError>
 }
 
 /** One read of a queued job: its status and the lazy effect that turns that same document into a result or error. */

@@ -215,12 +215,15 @@ const decodeResult = Effect.fn("SeedanceVideo.decodeResult")(function* (
   context: MediaProtocol.PollContext<Token>,
 ) {
   const task = output.value
-  const videoURL = task.content?.video_url ?? undefined
-  if (videoURL === undefined) return yield* output.invalid(`${route.name} completed without a video URL`)
+  const rawURL = task.content?.video_url ?? undefined
+  if (rawURL === undefined) return yield* output.invalid(`${route.name} completed without a video URL`)
+  const videoURL = yield* context.resolveUrl(rawURL)
+  const credentials = yield* context.credentials(videoURL)
   const duration = durationSeconds(task)
   const options = {
     mediaType: task.output_format === "mov" ? "video/quicktime" : "video/mp4",
     info: duration === undefined ? undefined : { durationSeconds: duration },
+    ...credentials,
   }
   // `updated_at` is when the task reached `succeeded`, which starts the URL's retention window.
   const video =
