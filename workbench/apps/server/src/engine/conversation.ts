@@ -16,6 +16,7 @@ import {
   type ComposerSettings,
 } from "../../../../packages/domain/src/composer.ts";
 import { computerInstructions, computerTools } from "../computer-tools.ts";
+import { videoTools } from "../video-tools.ts";
 import type { Config } from "../config.ts";
 import { enrichAttachmentMessages } from "./attachments.ts";
 import { compactMessages } from "./compaction.ts";
@@ -157,6 +158,7 @@ export class ConversationAgent extends AbstractAgent {
     const mdhubClient = this.service.mdhubFor(this.owner);
     const tools = [
       ...computerTools(this.service.computer, this.service.files, this.owner, `chat:${requestKey}`),
+      ...videoTools(this.service.db, this.service.files, this.owner, { signal: browserAbort.signal }),
       defineTool({
         name: "search_mail",
         description:

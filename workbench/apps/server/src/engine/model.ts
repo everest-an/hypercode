@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { AgentTask } from "../../../../packages/domain/src/agent.ts";
 import { emailDraftSchema, eventDraftSchema } from "../../../../packages/domain/src/index.ts";
 import { computerInstructions, computerTools } from "../computer-tools.ts";
+import { videoTools } from "../video-tools.ts";
 import type { AgentService } from "./service.ts";
 import { tanstackAgent } from "./tanstack-agent.ts";
 import type { TaskContext } from "./worker.ts";
@@ -117,6 +118,7 @@ export async function executeModelTask(
         await ctx.guard();
       },
     }),
+    ...videoTools(service.db, service.files, owner, { signal: ctx.signal }),
     tool(
       "set_plan",
       "Make a concrete plan for the delegated outcome",

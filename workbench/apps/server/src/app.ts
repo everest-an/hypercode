@@ -2,6 +2,7 @@ import { randomUUID, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { Environment, SignedDataVerifier } from "@apple/app-store-server-library";
 import { MessageSchema } from "@ag-ui/core";
 import { serveStatic } from "@hono/node-server/serve-static";
@@ -250,8 +251,8 @@ export async function createApp(
     }),
   );
   const defaultBodyLimit = bodyLimit({
-    maxSize: 12 * 1024 * 1024,
-    onError: (c) => c.json({ error: "Request is too large; PDFs must be 10 MB or smaller" }, 413),
+    maxSize: 128 * 1024 * 1024,
+    onError: (c) => c.json({ error: "Request is too large; files must be 100 MB or smaller" }, 413),
   });
   app.use("*", async (c, next) => {
     // The import route streams its own gzip tar and enforces per-file and account quotas while reading.
@@ -998,11 +999,34 @@ export async function createApp(
       mime.startsWith("image/") ||
       mime.startsWith("text/");
     c.header("Content-Type", mime);
+    c.header("Accept-Ranges", "bytes");
     c.header(
       "Content-Disposition",
       `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
     );
-    return c.body(await files.bytes(c.get("owner"), file.id));
+    let range: { start: number; end: number } | undefined;
+    const rangeHeader = c.req.header("range");
+    if (rangeHeader) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+      if (!match) {
+        c.header("Content-Range", `bytes */${file.size}`);
+        return c.body(null, 416);
+      }
+      const start = match[1] ? Number(match[1]) : Math.max(0, file.size - (Number(match[2]) || 0));
+      const end = match[2] && match[1] ? Math.min(Number(match[2]), file.size - 1) : file.size - 1;
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= file.size) {
+        c.header("Content-Range", `bytes */${file.size}`);
+        return c.body(null, 416);
+      }
+      range = { start, end };
+      c.header("Content-Range", `bytes ${start}-${end}/${file.size}`);
+      c.header("Content-Length", String(end - start + 1));
+      c.status(206);
+    } else {
+      c.header("Content-Length", String(file.size));
+    }
+    const { stream } = await files.stream(c.get("owner"), file.id, range);
+    return c.body(Readable.toWeb(stream) as unknown as ReadableStream);
   });
   app.post("/api/files/:id/fill", async (c) => {
     const body = z

@@ -66,7 +66,8 @@ export async function fetchTrust3CatalogModels(now = Date.now()): Promise<Trust3
 
 export async function trust3ModelChoices(): Promise<string[]> {
   const models = await fetchTrust3CatalogModels();
-  return models.map((model) => `trust3/${model.id}`);
+  // Video models are invoked through the generate_video tool, not chat completions.
+  return models.filter((model) => model.modality !== "video").map((model) => `trust3/${model.id}`);
 }
 
 export async function trust3ModelGroupId(model: string, now = Date.now()): Promise<number | null> {

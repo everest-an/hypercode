@@ -78,8 +78,8 @@ export class Auth {
       throw new AppError("Session expired. Sign in again.", 401);
     return session.owner;
   }
-  sign(owner: string, path: string) {
-    const expires = String(Date.now() + 15 * 60 * 1000);
+  sign(owner: string, path: string, ttlMs = 15 * 60 * 1000) {
+    const expires = String(Date.now() + ttlMs);
     const signature = createHmac("sha256", this.signingKey)
       .update(`${owner}\n${path}\n${expires}`)
       .digest("hex");

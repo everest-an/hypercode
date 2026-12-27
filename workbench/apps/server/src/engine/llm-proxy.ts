@@ -35,7 +35,7 @@ interface Upstream {
   groupId?: number | null;
 }
 
-interface LinkedTrust3Key {
+export interface LinkedTrust3Key {
   apiKey: string;
   groupId?: number | null;
   platform?: string | null;
@@ -66,7 +66,7 @@ function futureOrUnset(expiresAt: string | null | undefined, now = Date.now()) {
   return !Number.isFinite(parsed) || parsed > now;
 }
 
-async function ownerTrust3Keys(store: Store, owner: string): Promise<LinkedTrust3Key[]> {
+export async function ownerTrust3Keys(store: Store, owner: string): Promise<LinkedTrust3Key[]> {
   if (!owner || process.env.TRUST3_USER_ROUTING === "0") return [];
   const encryptionKey = (process.env.TOKEN_ENCRYPTION_KEY ?? "").trim();
   if (!encryptionKey) return [];

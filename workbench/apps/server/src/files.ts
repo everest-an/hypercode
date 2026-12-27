@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import type { Artifact } from "../../../packages/domain/src/index.ts";
@@ -8,7 +9,7 @@ import { storageLimitFor, type Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 
-const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, string> = {
   "image/avif": ".avif",
   "image/gif": ".gif",
@@ -108,7 +109,7 @@ export class Files {
     pdfOnly: boolean,
   ): Promise<Artifact> {
     if (bytes.length > MAX_FILE_BYTES)
-      throw new AppError("Files must be 10 MB or smaller", 413);
+      throw new AppError("Files must be 100 MB or smaller", 413);
     await this.assertStorage(owner, bytes.length);
     const safeName = safeFileName(name, pdfOnly ? "document.pdf" : "file");
     const pdf = pdfOnly || isPdf(safeName, mimeType, bytes);
@@ -162,7 +163,10 @@ export class Files {
     );
   }
   signed(owner: string, file: Artifact): Artifact {
-    return { ...file, url: this.auth.sign(owner, `/api/files/${file.id}/content`) };
+    return {
+      ...file,
+      url: this.auth.sign(owner, `/api/files/${file.id}/content`, 24 * 60 * 60 * 1000),
+    };
   }
   async list(owner: string) {
     return (await this.db.list<Artifact>(owner, "files")).map((file) => this.signed(owner, file));
@@ -216,6 +220,13 @@ export class Files {
   async bytes(owner: string, id: string) {
     const file = await this.get(owner, id);
     return readFile(this.pathFor(file));
+  }
+  async stream(owner: string, id: string, range?: { start: number; end: number }) {
+    const file = await this.get(owner, id);
+    return {
+      file,
+      stream: createReadStream(this.pathFor(file), range),
+    };
   }
   async fill(owner: string, id: string, values: Record<string, string | boolean>) {
     const file = await this.get(owner, id);
