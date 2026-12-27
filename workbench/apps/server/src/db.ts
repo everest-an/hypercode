@@ -192,6 +192,21 @@ export class Store {
     return result.rows.map((row) => (row as unknown as { owner: string }).owner);
   }
 
+  /** Owners whose computers may run: paid plans plus linked Trust3 balance/keys. */
+  async listComputerAccountOwners(): Promise<string[]> {
+    const result = await this.db.query(
+      `SELECT owner FROM accounts
+       WHERE disabled_at IS NULL
+         AND (expires_at IS NULL OR expires_at > now())
+         AND (
+           plan='paid'
+           OR trust3_keys_cipher IS NOT NULL
+           OR (trust3_key_cipher IS NOT NULL AND (trust3_expires_at IS NULL OR trust3_expires_at > now()))
+         )`,
+    );
+    return result.rows.map((row) => (row as unknown as { owner: string }).owner);
+  }
+
   async accountByOwner(
     owner: string,
   ): Promise<{ email: string; plan: string } | null> {

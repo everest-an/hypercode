@@ -228,7 +228,17 @@ export class ComputerService {
   async canUse(owner: string): Promise<boolean> {
     if (!this.config.computerEnabled) return false;
     const account = await this.db.accountByOwner(owner);
-    return account ? account.plan === "paid" : true;
+    if (!account) return true;
+    if (account.plan === "paid") return true;
+    // A linked Trust3 balance/subscription key already represents a paying
+    // customer; keep the Docker computer available until the key expires or is cleared.
+    const trust3 = await this.db.accountTrust3(owner).catch(() => null);
+    if (!trust3) return false;
+    if (trust3.keysCipher) return true;
+    if (!trust3.keyCipher) return false;
+    if (!trust3.expiresAt) return true;
+    const expiresAt = Date.parse(trust3.expiresAt);
+    return !Number.isFinite(expiresAt) || expiresAt > Date.now();
   }
   private async requirePlan(owner: string) {
     if (!(await this.canUse(owner)))
@@ -241,7 +251,7 @@ export class ComputerService {
   async reapIdle(maxIdleMs: number): Promise<string[]> {
     if (!this.config.computerEnabled) return [];
     const stopped: string[] = [];
-    for (const owner of await this.db.listPaidAccountOwners()) {
+    for (const owner of await this.db.listComputerAccountOwners()) {
       try {
         if (!(await this.canUse(owner))) continue;
         if (!(await this.inspect(owner))?.State.Running) continue;

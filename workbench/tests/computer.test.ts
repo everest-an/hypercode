@@ -26,6 +26,35 @@ test("disabled computer reports setup without invoking Docker", async () => {
   assert.equal(f.calls.length, 0);
 });
 
+test("Trust3-key-backed free accounts can use the computer and are reaped", async () => {
+  const owner = "u-trust3-computer";
+  const email = "trust3-computer@example.test";
+  await db.upsertAccount({
+    email,
+    owner,
+    accessKeyHash: "9".repeat(64),
+    plan: "free",
+  });
+  const service = new ComputerService(db, config, fixture().runner);
+  assert.equal(await service.canUse(owner), false);
+  await db.setAccountTrust3(email, owner, {
+    keyCipher: null,
+    keysCipher: "encrypted-keys",
+    groupId: 15,
+    expiresAt: null,
+  });
+  assert.equal(await service.canUse(owner), true);
+  assert.ok((await db.listComputerAccountOwners()).includes(owner));
+  await db.setAccountTrust3(email, owner, {
+    keyCipher: null,
+    keysCipher: null,
+    groupId: null,
+    expiresAt: null,
+  });
+  assert.equal(await service.canUse(owner), false);
+  assert.ok(!(await db.listComputerAccountOwners()).includes(owner));
+});
+
 test("commands execute solely as Docker argv and persist failed exit/output receipts", async () => {
   const f = fixture({
     command: async () => ({ ...ok("partial output"), stderr: "bad input", exitCode: 7 }),
