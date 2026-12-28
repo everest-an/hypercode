@@ -92,7 +92,23 @@ export function fixture(
           },
         ]),
       );
-    if (args[0] === "exec") return options.command ? options.command() : ok("hello\n");
+    if (args[0] === "exec") {
+      if (args.includes("/opt/hypercode/files.py")) {
+        let payload: { operation?: string; path?: string } = {};
+        try {
+          payload = JSON.parse(opts.input ?? "{}") as { operation?: string; path?: string };
+        } catch {
+          /* fall through with defaults */
+        }
+        const path = payload.path ?? "/workspace";
+        if (payload.operation === "list") return ok(JSON.stringify({ path, entries: [] }));
+        if (payload.operation === "read") return ok(JSON.stringify({ path, text: "" }));
+        if (payload.operation === "read_binary" || payload.operation === "read_pdf")
+          return ok(JSON.stringify({ path, base64: "" }));
+        return ok(JSON.stringify({ path }));
+      }
+      return options.command ? options.command() : ok("hello\n");
+    }
     return ok();
   };
   return { runner, calls };

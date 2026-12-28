@@ -75,7 +75,9 @@ test("CopilotKit model worker executes server tools and persists the confirmed o
         (request) => request.body.includes("succeeded") && request.body.includes("hello"),
       ),
     );
-    assert.equal((await server.computer.snapshot("owner")).commands[0]?.status, "succeeded");
+    const receipt = (await server.computer.snapshot("owner")).commands[0];
+    assert.equal(receipt?.status, "succeeded");
+    assert.equal(receipt?.cwd, `/workspace/tasks/${task.id}`);
     assert.ok(!requests[0].body.includes('"name":"approve"'));
     requests.length = 0;
     calls.splice(0, calls.length, {

@@ -6,6 +6,7 @@ import {
   computerCommandSchema,
   computerPathSchema,
   computerWriteSchema,
+  workspacePath,
 } from "./computer.ts";
 import { type Files, mimeForName } from "./files.ts";
 
@@ -25,8 +26,22 @@ export function computerTools(
   files: Files,
   owner: string,
   scope: string,
-  options: { before?: () => Promise<void>; signal?: AbortSignal } = {},
+  options: { before?: () => Promise<void>; signal?: AbortSignal; root?: string } = {},
 ) {
+  const root = options.root ? workspacePath(options.root) : undefined;
+  const scopedPath = (path: string) => {
+    const normalized = workspacePath(path);
+    if (!root) return normalized;
+    const mapped =
+      normalized === "/workspace" ? root : `${root}${normalized.slice("/workspace".length)}`;
+    return workspacePath(mapped);
+  };
+  let rootReady = false;
+  const ensureRoot = async () => {
+    if (!root || rootReady) return;
+    await computer.mkdir(owner, root);
+    rootReady = true;
+  };
   const tool = <T extends z.ZodType>(
     name: string,
     description: string,
@@ -69,48 +84,69 @@ export function computerTools(
       "run_computer_command",
       "Run bash only inside the private computer and return its persisted output and exit receipt",
       computerCommandSchema.extend({ operationId: z.string().min(1).max(120) }),
-      async ({ operationId, ...args }) =>
-        computer.execute(owner, args, {
-          idempotencyKey: `${scope}:${operationId}`,
-          signal: options.signal,
-        }),
+      async ({ operationId, ...args }) => {
+        await ensureRoot();
+        return computer.execute(
+          owner,
+          { ...args, cwd: scopedPath(args.cwd) },
+          {
+            idempotencyKey: `${scope}:${operationId}`,
+            signal: options.signal,
+          },
+        );
+      },
     ),
     tool(
       "list_computer_files",
       "List files in the computer workspace",
       computerPathSchema,
-      async ({ path }) => computer.list(owner, path),
+      async ({ path }) => {
+        await ensureRoot();
+        return computer.list(owner, scopedPath(path));
+      },
     ),
     tool(
       "read_computer_file",
       "Read a UTF-8 file up to 256 KB inside /workspace",
       computerPathSchema,
-      async ({ path }) => computer.read(owner, path),
+      async ({ path }) => {
+        await ensureRoot();
+        return computer.read(owner, scopedPath(path));
+      },
     ),
     tool(
       "write_computer_file",
       "Save a UTF-8 file up to 256 KB inside /workspace",
       computerWriteSchema,
-      async ({ path, text }) => computer.write(owner, path, text),
+      async ({ path, text }) => {
+        await ensureRoot();
+        return computer.write(owner, scopedPath(path), text);
+      },
     ),
     tool(
       "mkdir_computer",
       "Create a directory inside /workspace",
       computerPathSchema,
-      async ({ path }) => computer.mkdir(owner, path),
+      async ({ path }) => {
+        await ensureRoot();
+        return computer.mkdir(owner, scopedPath(path));
+      },
     ),
     tool(
       "import_computer_pdf",
       "Copy an owned app PDF into the computer without network access",
       computerPathSchema.extend({ fileId: z.string().min(1) }),
-      async ({ path, fileId }) => computer.writePdf(owner, path, await files.bytes(owner, fileId)),
+      async ({ path, fileId }) => {
+        await ensureRoot();
+        return computer.writePdf(owner, scopedPath(path), await files.bytes(owner, fileId));
+      },
     ),
     tool(
       "export_computer_file",
       "Export a completed file (PDF, HTML animation, image, video/audio, document or archive) from /workspace into app Files for download or sharing",
       computerPathSchema,
       async ({ path }) => {
-        const { name, bytes } = await computer.fileBytes(owner, path);
+        const { name, bytes } = await computer.fileBytes(owner, scopedPath(path));
         return files.importUpload(
           owner,
           name,
@@ -125,7 +161,7 @@ export function computerTools(
       "Import a completed workspace PDF into app Files",
       computerPathSchema,
       async ({ path }) => {
-        const { name, bytes } = await computer.pdfBytes(owner, path);
+        const { name, bytes } = await computer.pdfBytes(owner, scopedPath(path));
         return files.import(owner, name, bytes, `Computer: ${path}`);
       },
     ),
