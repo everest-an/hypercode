@@ -353,6 +353,7 @@ export async function createApp(
     const body = z
       .object({ owner: z.string().min(3).max(64) })
       .parse(await c.req.json());
+    await browser.purgeOwner(body.owner);
     await files.removeOwner(body.owner);
     await db.deleteOwner(body.owner);
     return c.json({ ok: true });

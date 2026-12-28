@@ -209,6 +209,21 @@ export async function createBrowserManager(options: {
     return result;
   }
 
+  async function removeSession(id: string) {
+    const instance = running.get(id);
+    if (instance) {
+      await instance.context.close().catch(() => {});
+      await Promise.allSettled(instance.pending);
+      running.delete(id);
+    }
+    sessions.delete(id);
+    await rm(directory(id), { recursive: true, force: true });
+    await rm(join("/tmp", `hypercode-downloads-${id}`), { recursive: true, force: true }).catch(
+      () => {},
+    );
+    return { id, deleted: true };
+  }
+
   /** Drop the least-recently-used saved profile so new accounts can always open one. */
   async function evictSavedProfile() {
     const candidates = [...sessions.values()]
@@ -410,6 +425,7 @@ export async function createBrowserManager(options: {
       serial("create", () => serial(id, () => createSession(id, url))),
     navigate: (id: string, url: string) => serial(id, () => navigate(id, url)),
     closeSession: (id: string) => serial(id, () => closeSession(id)),
+    remove: (id: string) => serial(id, () => removeSession(id)),
     screenshot: (id: string) =>
       serial(id, () => active(id).page.screenshot({ type: "png", timeout: 10_000 })),
     /**

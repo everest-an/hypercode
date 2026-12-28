@@ -388,6 +388,28 @@ export class BrowserService {
     }
     return { files: saved, failures };
   }
+  /** Delete every saved browser profile owned by a workspace (account deletion). */
+  async purgeOwner(owner: string) {
+    const sessions = await this.db.list<BrowserSession>(owner, "browsers");
+    const associations = await this.db.list<ChatBrowser>(owner, "chat-browsers");
+    const ids = new Set<string>(sessions.map((session) => session.id));
+    for (const association of associations) ids.add(association.sessionId);
+    await Promise.allSettled(
+      [...ids].map((id) =>
+        this.serial(id, async () => {
+          try {
+            await this.request(
+              `/sessions/${id}/delete`,
+              {},
+              AbortSignal.timeout(10_000),
+            );
+          } catch {
+            /* account erasure still proceeds; worker eviction removes leftovers */
+          }
+        }),
+      ),
+    );
+  }
   console(owner: string, id: string, initialUrl?: string) {
     return browserConsole({
       previewUrl: this.auth.sign(owner, `/api/browsers/${id}/preview`),

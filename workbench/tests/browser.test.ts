@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat, truncate, writeFile } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -386,6 +386,63 @@ test("browser read fails on missing page text instead of inventing observation c
   }));
   await db.put("owner", "browsers", savedSession);
   await assert.rejects(service.read("owner", sessionId));
+});
+
+test("account browser purge deletes owned profiles on the worker and tolerates failures", async (t) => {
+  const calls: string[] = [];
+  const { db, service } = await browserFixture(t, (path) => {
+    calls.push(path);
+    return { data: { id: path.split("/")[2], deleted: true } };
+  });
+  const secondId = "00000000-0000-4000-8000-000000000003";
+  const chatId = "00000000-0000-4000-8000-000000000004";
+  await db.put("owner", "browsers", savedSession);
+  await db.put("owner", "browsers", { ...savedSession, id: secondId });
+  await db.put("owner", "chat-browsers", { id: "thread-1", sessionId: chatId });
+  await service.purgeOwner("owner");
+  assert.deepEqual(calls.sort(), [
+    `/sessions/${savedSession.id}/delete`,
+    `/sessions/${secondId}/delete`,
+    `/sessions/${chatId}/delete`,
+  ].sort());
+  calls.length = 0;
+  const failing = await browserFixture(t, (path) => {
+    calls.push(path);
+    return { status: 503, data: { error: { message: "worker down" } } };
+  });
+  await failing.db.put("owner", "browsers", savedSession);
+  await failing.service.purgeOwner("owner");
+  assert.deepEqual(calls, [`/sessions/${savedSession.id}/delete`]);
+});
+
+test("worker removes a saved browser profile directory on delete", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "hypercode-worker-delete-"));
+  const id = "00000000-0000-4000-8000-000000000005";
+  await mkdir(join(dataDir, id, "profile"), { recursive: true });
+  await writeFile(
+    join(dataDir, id, "session.json"),
+    JSON.stringify({
+      id,
+      title: "Saved",
+      url: "https://example.com/",
+      status: "closed",
+      updatedAt: new Date().toISOString(),
+    }),
+  );
+  const { createBrowserManager } = await import("../apps/worker/src/browser.ts");
+  const manager = await createBrowserManager({ dataDir, maxSessions: 1, maxProfiles: 5 });
+  try {
+    assert.deepEqual(await manager.remove(id), { id, deleted: true });
+    await assert.rejects(stat(join(dataDir, id)));
+    assert.equal(
+      manager.list().some((session) => session.id === id),
+      false,
+    );
+    assert.deepEqual(await manager.remove(id), { id, deleted: true });
+  } finally {
+    await manager.close();
+    await rm(dataDir, { recursive: true, force: true });
+  }
 });
 
 test("browser imports return rejected downloads even when no PDF was accepted", async (t) => {
