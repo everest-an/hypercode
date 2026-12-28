@@ -292,6 +292,89 @@ test("browser reads keep observation identity distinct while reusing one session
   assert.equal(new Set(webEvidence.map((item) => item.id)).size, 2);
 });
 
+test("long task pauses for browser sign-in and resumes with the same signed-in profile", async (t) => {
+  let readCount = 0;
+  const sessionIds = new Set<string>();
+  const browser = await browserFixture(t, (path, body) => {
+    if (path === "/sessions") {
+      const id = String(body.id);
+      sessionIds.add(id);
+      return {
+        data: {
+          id,
+          title: readCount ? "Account" : "Sign in",
+          url: String(body.url),
+          status: "active",
+          updatedAt: new Date().toISOString(),
+        },
+      };
+    }
+    if (path.endsWith("/read")) {
+      readCount += 1;
+      return {
+        data: readCount === 1
+          ? {
+              url: "https://example.org/login",
+              title: "Sign in",
+              text: "Sign in to continue",
+              truncated: false,
+              loginRequired: true,
+            }
+          : {
+              url: "https://example.org/account",
+              title: "Account",
+              text: "Private account page",
+              truncated: false,
+              loginRequired: false,
+            },
+      };
+    }
+    throw new Error(`Unexpected browser path: ${path}`);
+  });
+  const calls: { name: string; arguments: object }[] = [
+    { name: "read_web", arguments: { url: "https://example.org/account" } },
+  ];
+  const { requests } = await modelFixture(t, (index) => calls[index]);
+  const app = await createApp(browser.db, {
+    ...browser.config,
+    agentBackend: "model",
+    model: "openai/fixture",
+  });
+  t.after(() => app.agent.stop());
+
+  const task = await app.agent.createTask("owner", {
+    prompt: "Read my private account page and summarize it.",
+  });
+  await app.agent.worker.tick();
+  const waiting = await app.agent.getTask("owner", task.id);
+  assert.equal(waiting.status, "waiting_input");
+  assert.match(String(waiting.question), /Sign-in required/);
+  assert.equal(waiting.state.pendingBrowserSignIn, true);
+  assert.ok(typeof waiting.state.browserId === "string");
+  assert.equal(sessionIds.size, 1);
+
+  await app.agent.answer("owner", task.id, "continue");
+  requests.length = 0;
+  calls.splice(0, calls.length, {
+    name: "read_web",
+    arguments: { url: "https://example.org/account" },
+  }, {
+    name: "finish_task",
+    arguments: { summary: "Summarized the signed-in account page." },
+  });
+  await app.agent.worker.tick();
+  const finished = await app.agent.detail("owner", task.id);
+  assert.equal(finished.task.status, "succeeded", finished.task.error ?? finished.task.question);
+  assert.equal(finished.task.state.pendingBrowserSignIn, undefined);
+  assert.equal(sessionIds.size, 1, "resume reuses the same task browser profile");
+  assert.ok(
+    finished.task.evidence.some(
+      (item) => item.kind === "web" && item.url === "https://example.org/account",
+    ),
+  );
+  assert.ok(requests.some((request) => request.body.includes("pendingBrowserSignIn")));
+});
+
 test("cloud trigger task treats a text-only model reply as the result instead of waiting", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "hypercode-model-trigger-text-"));
   const db = await createStore();
