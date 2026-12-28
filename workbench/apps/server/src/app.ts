@@ -1210,6 +1210,16 @@ export async function createApp(
   });
   app.get("/api/sites", async (c) => c.json(await sites.list(c.get("owner"))));
   app.get("/api/sites/:id", async (c) => c.json(await sites.get(c.get("owner"), c.req.param("id"))));
+  app.get("/api/sites/:id/diff", async (c) => {
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    return c.json(
+      await sites.diff(c.get("owner"), c.req.param("id"), {
+        ...(from !== undefined ? { from } : {}),
+        ...(to !== undefined ? { to } : {}),
+      }),
+    );
+  });
   app.post("/api/sites/:id/rollback", async (c) => {
     const body = z.object({ versionId: z.string().min(1).max(64) }).parse(await c.req.json());
     return c.json(await sites.rollback(c.get("owner"), c.req.param("id"), body.versionId));

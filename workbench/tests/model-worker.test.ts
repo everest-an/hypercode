@@ -650,6 +650,124 @@ test("long tasks save documents to MDHUB and publish code to GitHub by default",
   }
 });
 
+test("long tasks load an existing site, edit it, publish a new version and sync GitHub", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-model-site-edit-"));
+  const db = await createStore();
+  const calls: { name: string; arguments: object }[] = [
+    { name: "site_list", arguments: {} },
+    { name: "load_site", arguments: { site: "iter-demo", path: "/workspace/site" } },
+    {
+      name: "write_computer_file",
+      arguments: { path: "/workspace/site/index.html", text: "<h1>Version 2</h1>" },
+    },
+    {
+      name: "publish_site",
+      arguments: { path: "/workspace/site", name: "iter-demo", note: "Version 2 blue" },
+    },
+    { name: "finish_task", arguments: { summary: "Published version 2 and synced GitHub." } },
+  ];
+  const { requests } = await modelFixture(t, (index) => calls[index]);
+  const files: Record<string, string> = {};
+  const runner = computerFixture({ files }).runner;
+  const githubCalls: { url: string; method: string; body: unknown }[] = [];
+  const githubFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = String(init?.method ?? "GET");
+    const path = new URL(url).pathname;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    githubCalls.push({ url, method, body });
+    const respond = (value: unknown, status = 200) =>
+      new Response(JSON.stringify(value), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    if (method === "GET" && path === "/user") return respond({ login: "octo" });
+    if (method === "GET" && path === "/repos/octo/iter-demo")
+      return respond({ message: "Not Found" }, 404);
+    if (method === "POST" && path === "/user/repos")
+      return respond({
+        name: "iter-demo",
+        full_name: "octo/iter-demo",
+        html_url: "https://github.com/octo/iter-demo",
+        default_branch: "main",
+        private: true,
+      });
+    if (method === "GET" && path.includes("/git/ref/heads/"))
+      return respond({ message: "Git Repository is empty." }, 409);
+    if (method === "PUT" && path.includes("/contents/index.html"))
+      return respond({ commit: { sha: "seed-1" } });
+    if (method === "GET" && path.endsWith("/git/commits/seed-1"))
+      return respond({ sha: "seed-1", tree: { sha: "tree-seed" } });
+    if (method === "POST" && path.endsWith("/git/blobs")) return respond({ sha: "blob-1" });
+    if (method === "POST" && path.endsWith("/git/trees")) return respond({ sha: "tree-1" });
+    if (method === "POST" && path.endsWith("/git/commits")) return respond({ sha: "commit-1" });
+    if (method === "PATCH" && path.includes("/git/refs/heads/")) return respond({ ok: true });
+    if (method === "POST" && path.endsWith("/git/refs")) return respond({ ok: true });
+    return respond({ message: `unexpected ${method} ${path}` }, 404);
+  }) as typeof fetch;
+
+  const server = await createApp(
+    db,
+    {
+      mode: "sample",
+      port: 8787,
+      host: "127.0.0.1",
+      publicUrl: "http://localhost:8787",
+      dataDir: directory,
+      agentBackend: "model",
+      intelligenceApiKey: "test-project-key-never-sent",
+      model: "openai/fixture",
+      googleRedirectUri: "http://localhost:8787/api/google/callback",
+      allowedOrigins: [],
+      computerEnabled: true,
+      encryptionKey: Buffer.alloc(32, 9).toString("base64"),
+    },
+    { docker: runner, githubFetch },
+  );
+  try {
+    const first = await server.agent.sites?.publish("owner", {
+      name: "iter-demo",
+      note: "Version 1",
+      files: [{ path: "index.html", bytes: Buffer.from("<h1>Version 1</h1>") }],
+    });
+    assert.ok(first);
+    const task = await server.agent.createTask("owner", {
+      prompt: "Change the heading on the iter-demo site and publish a new version.",
+    });
+    assert.ok(server.agent.github);
+    await server.agent.github.connect("owner", "github_pat_site_edit");
+    await server.agent.worker.tick();
+    const result = await server.agent.detail("owner", task.id);
+    assert.equal(result.task.status, "succeeded", result.task.error ?? result.task.question);
+    assert.equal(result.task.state.siteId, first.id);
+    const site = await server.agent.sites?.get("owner", first.id);
+    assert.equal(site?.versions.length, 2);
+    assert.equal(site?.versions[0].note, "Version 2 blue");
+    assert.equal(site?.versions[0].changes?.filesChanged, 1);
+    assert.equal(site?.versions[0].changes?.filesModified, 1);
+    assert.equal(site?.versions[0].changes?.additions, 1);
+    assert.equal(site?.versions[0].changes?.deletions, 1);
+    assert.equal(site?.versions[0].github?.repo, "octo/iter-demo");
+    assert.equal(site?.versions[0].github?.commit, "commit-1");
+    assert.equal(result.task.state.githubRepoUrl, "https://github.com/octo/iter-demo");
+    const source = await server.agent.sites?.source("owner", first.id);
+    assert.equal(Buffer.from(source?.files[0]?.bytes ?? []).toString(), "<h1>Version 2</h1>");
+    const patchRef = githubCalls.find((call) => call.method === "PATCH");
+    assert.ok(patchRef?.url.includes("/repos/octo/iter-demo/git/refs/heads/main"));
+    const treeCall = githubCalls.find((call) => call.url.endsWith("/git/trees"));
+    assert.deepEqual(
+      (treeCall?.body as { tree: { path: string }[] }).tree.map((entry) => entry.path),
+      ["index.html"],
+    );
+    assert.ok(requests[0].body.includes('"name":"load_site"'));
+    assert.ok(requests[0].body.includes('"name":"publish_site"'));
+  } finally {
+    await server.agent.stop();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("cloud trigger task treats a text-only model reply as the result instead of waiting", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "hypercode-model-trigger-text-"));
   const db = await createStore();

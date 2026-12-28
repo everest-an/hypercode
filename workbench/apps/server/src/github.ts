@@ -95,6 +95,16 @@ interface ResolvedGithub {
   connectedAt?: string;
 }
 
+export function githubRepoName(value: string) {
+  const cleaned = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "")
+    .slice(0, 100);
+  return cleaned || "hypercode-site";
+}
+
 export class GithubClient {
   constructor(
     private readonly config: GithubConfig,

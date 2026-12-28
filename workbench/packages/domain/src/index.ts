@@ -179,6 +179,22 @@ export interface SiteFile {
   size: number;
   mimeType: string;
 }
+export interface SiteChanges {
+  filesChanged: number;
+  filesAdded: number;
+  filesRemoved: number;
+  filesModified: number;
+  additions: number;
+  deletions: number;
+}
+export interface SiteGithubLink {
+  repo: string;
+  url: string;
+  branch: string;
+  commit: string;
+  commitUrl: string;
+  linkedAt?: string;
+}
 export interface SiteVersion {
   id: string;
   createdAt: string;
@@ -187,6 +203,38 @@ export interface SiteVersion {
   files: SiteFile[];
   previewToken: string;
   previewUrl?: string;
+  changes?: SiteChanges;
+  github?: SiteGithubLink;
+}
+export interface SiteDiffLine {
+  type: "added" | "removed" | "context";
+  text: string;
+  oldLine?: number;
+  newLine?: number;
+}
+export interface SiteDiffHunk {
+  oldStart: number;
+  oldLines: number;
+  newStart: number;
+  newLines: number;
+  lines: SiteDiffLine[];
+}
+export interface SiteFileDiff {
+  path: string;
+  status: "added" | "removed" | "modified";
+  binary: boolean;
+  additions: number;
+  deletions: number;
+  oldSize?: number;
+  newSize?: number;
+  hunks: SiteDiffHunk[];
+  truncated?: boolean;
+}
+export interface SiteDiff {
+  fromVersionId?: string;
+  toVersionId: string;
+  changes: SiteChanges;
+  files: SiteFileDiff[];
 }
 export interface Site {
   id: string;

@@ -16,6 +16,7 @@ export type Detail =
   | { type: "email"; draft?: Partial<EmailDraft> & { id?: string } }
   | { type: "event"; event?: CalendarEvent; draft?: EventDraft; neighbors?: CalendarEvent[] }
   | { type: "file"; file: Artifact }
+  | { type: "site"; siteId: string }
   | { type: "browser"; browser: BrowserSession }
   | { type: "review"; action: ActionProposal }
   | { type: "task"; taskId: string }

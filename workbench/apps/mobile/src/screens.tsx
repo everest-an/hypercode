@@ -1136,24 +1136,29 @@ export function FilesScreen() {
           <SectionHeading title="Published sites" />
           {w.sites.map((site) => (
             <Card key={site.id} style={{ gap: 10 }}>
-              <View style={[s.between, { gap: 10 }]}>
-                <View style={{ flex: 1, gap: 3 }}>
+              <View style={[s.between, { gap: 10, flexWrap: "wrap" }]}>
+                <View style={{ flex: 1, gap: 3, minWidth: 160 }}>
                   <Text style={s.heading}>{site.name}</Text>
                   <Text style={s.small}>
                     {site.versions.length} version{site.versions.length === 1 ? "" : "s"} ·{" "}
                     {site.entry}
                   </Text>
                 </View>
-                {site.previewUrl && (
-                  <Button
-                    small
-                    primary
-                    icon={Globe2}
-                    onPress={() => void Linking.openURL(site.previewUrl as string)}
-                  >
-                    Open preview
+                <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                  <Button small onPress={() => open({ type: "site", siteId: site.id })}>
+                    Versions
                   </Button>
-                )}
+                  {site.previewUrl && (
+                    <Button
+                      small
+                      primary
+                      icon={Globe2}
+                      onPress={() => void Linking.openURL(site.previewUrl as string)}
+                    >
+                      Open preview
+                    </Button>
+                  )}
+                </View>
               </View>
               {site.versions.length > 1 &&
                 site.versions.slice(0, 4).map((version) => (
@@ -1169,10 +1174,20 @@ export function FilesScreen() {
                       },
                     ]}
                   >
-                    <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
-                      {version.id === site.activeVersionId ? "Active · " : ""}
-                      {version.note || dateLabel(version.createdAt)}
-                    </Text>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text numberOfLines={1} style={s.small}>
+                        {version.id === site.activeVersionId ? "Active · " : ""}
+                        {version.note || dateLabel(version.createdAt)}
+                      </Text>
+                      {version.changes && (
+                        <Text style={s.small}>
+                          {version.changes.filesChanged} file
+                          {version.changes.filesChanged === 1 ? "" : "s"} changed
+                          {version.changes.additions ? ` · +${version.changes.additions}` : ""}
+                          {version.changes.deletions ? ` · −${version.changes.deletions}` : ""}
+                        </Text>
+                      )}
+                    </View>
                     {version.id !== site.activeVersionId && (
                       <Button
                         small

@@ -29,6 +29,8 @@ import {
   eventDraftSchema,
   type Mail,
   type ProposalInput,
+  type Site,
+  type SiteDiff,
 } from "../../../packages/domain/src";
 import { DelegateSheet, NotificationsSheet, TaskDetail } from "./agent-ui";
 import BrowserConsole from "./BrowserConsole";
@@ -68,6 +70,7 @@ export function Details({ detail }: { detail: Detail }) {
   if (detail.type === "event")
     return <EventEditor event={detail.event} draft={detail.draft} neighbors={detail.neighbors} />;
   if (detail.type === "file") return <FileDetail file={detail.file} />;
+  if (detail.type === "site") return <SiteDetail siteId={detail.siteId} />;
   if (detail.type === "review") return <ReviewDetail initial={detail.action} />;
   if (detail.type === "browser") return <BrowserDetail initial={detail.browser} />;
   return (
@@ -734,6 +737,215 @@ function ReviewLine({ label, value }: { label: string; value: string }) {
     </View>
   );
 }
+function versionChangeLabel(changes: NonNullable<Site["versions"][number]["changes"]>) {
+  const parts = [
+    `${changes.filesChanged} file${changes.filesChanged === 1 ? "" : "s"} changed`,
+    ...(changes.additions ? [`+${changes.additions}`] : []),
+    ...(changes.deletions ? [`−${changes.deletions}`] : []),
+  ];
+  return parts.join(" · ");
+}
+
+function SiteDetail({ siteId }: { siteId: string }) {
+  const { api, refresh, close, notify } = useWorkspace();
+  const [site, setSite] = useState<Site>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [diff, setDiff] = useState<SiteDiff>();
+  const [diffVersionId, setDiffVersionId] = useState<string>();
+  useEffect(() => {
+    let active = true;
+    setError("");
+    void api
+      .request<Site>(`/api/sites/${siteId}`)
+      .then((value) => {
+        if (active) setSite(value);
+      })
+      .catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, siteId]);
+  async function compare(versionId: string) {
+    setBusy(`diff:${versionId}`);
+    setError("");
+    try {
+      const value = await api.request<SiteDiff>(
+        `/api/sites/${siteId}/diff?to=${encodeURIComponent(versionId)}`,
+      );
+      setDiff(value);
+      setDiffVersionId(versionId);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  }
+  async function restore(versionId: string) {
+    setBusy(`restore:${versionId}`);
+    setError("");
+    try {
+      const value = await api.request<Site>(`/api/sites/${siteId}/rollback`, { versionId });
+      setSite(value);
+      setDiff(undefined);
+      setDiffVersionId(undefined);
+      await refresh();
+      notify(`Restored ${value.name}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy("");
+    }
+  }
+  const active = site?.versions.find((version) => version.id === site.activeVersionId);
+  return (
+    <Sheet
+      title={site?.name || "Published site"}
+      subtitle={
+        site
+          ? `${site.versions.length} version${site.versions.length === 1 ? "" : "s"} · ${active?.entry ?? site.entry ?? ""}`
+          : "Loading site"
+      }
+      onClose={close}
+      wide
+    >
+      <ErrorNotice error={error} />
+      {!site ? (
+        <ActivityIndicator />
+      ) : (
+        <>
+          <Card style={{ gap: 10 }}>
+            <View style={[s.between, { gap: 10, flexWrap: "wrap" }]}>
+              <View style={{ flex: 1, gap: 4, minWidth: 180 }}>
+                <Text style={s.heading}>{site.name}</Text>
+                <Text style={s.small}>{active?.entry ?? site.entry}</Text>
+                {active?.changes && (
+                  <Text style={s.small}>{versionChangeLabel(active.changes)}</Text>
+                )}
+              </View>
+              <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                {site.previewUrl && (
+                  <Button
+                    small
+                    primary
+                    icon={Globe2}
+                    onPress={() => void Linking.openURL(site.previewUrl as string)}
+                  >
+                    Open preview
+                  </Button>
+                )}
+                {active?.github?.url && (
+                  <Button small onPress={() => void Linking.openURL(active.github!.url)}>
+                    GitHub repo
+                  </Button>
+                )}
+              </View>
+            </View>
+            {!!active?.note && <Text style={s.muted}>{active.note}</Text>}
+          </Card>
+          <View style={{ gap: 10 }}>
+            <SectionHeading title="Versions" />
+            {site.versions.map((version) => (
+              <Card key={version.id} style={{ gap: 8 }}>
+                <View style={[s.between, { gap: 10 }]}>
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <Text style={s.text}>
+                      {version.id === site.activeVersionId ? "Active · " : ""}
+                      {version.note || dateLabel(version.createdAt)}
+                    </Text>
+                    <Text style={s.small}>
+                      {dateLabel(version.createdAt)} · {version.files.length} file
+                      {version.files.length === 1 ? "" : "s"}
+                      {version.changes ? ` · ${versionChangeLabel(version.changes)}` : ""}
+                    </Text>
+                    {version.github?.url && (
+                      <Text style={s.small}>GitHub: {version.github.repo}</Text>
+                    )}
+                  </View>
+                  <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                    <Button
+                      small
+                      busy={busy === `diff:${version.id}`}
+                      onPress={() => void compare(version.id)}
+                    >
+                      Changes
+                    </Button>
+                    {version.id !== site.activeVersionId && (
+                      <Button
+                        small
+                        busy={busy === `restore:${version.id}`}
+                        onPress={() => void restore(version.id)}
+                      >
+                        Restore
+                      </Button>
+                    )}
+                  </View>
+                </View>
+                {diff && diffVersionId === version.id && (
+                  <View style={{ gap: 10, marginTop: 4 }}>
+                    <Text style={s.small}>
+                      Changes vs {diff.fromVersionId ? "previous version" : "an empty site"} ·{" "}
+                      {versionChangeLabel(diff.changes)}
+                    </Text>
+                    {!diff.files.length && <Text style={s.muted}>No content changes.</Text>}
+                    {diff.files.map((file) => (
+                      <View
+                        key={file.path}
+                        style={{
+                          gap: 4,
+                          paddingTop: 8,
+                          borderTopWidth: 1,
+                          borderTopColor: colors.line,
+                        }}
+                      >
+                        <Text selectable style={[s.text, { fontWeight: "600" }]}>
+                          {file.path} · {file.status} · +{file.additions} −{file.deletions}
+                          {file.binary ? " · binary" : ""}
+                          {file.truncated ? " · truncated" : ""}
+                        </Text>
+                        {file.hunks.map((hunk, hunkIndex) => (
+                          <View key={`${file.path}-${hunkIndex}`} style={{ gap: 1 }}>
+                            {hunk.lines.slice(0, 160).map((line, lineIndex) => (
+                              <Text
+                                key={lineIndex}
+                                selectable
+                                style={{
+                                  fontFamily: Platform.OS === "web" ? "monospace" : "Courier",
+                                  fontSize: 12,
+                                  color:
+                                    line.type === "added"
+                                      ? colors.success
+                                      : line.type === "removed"
+                                        ? colors.danger
+                                        : colors.muted,
+                                }}
+                              >
+                                {line.type === "added" ? "+" : line.type === "removed" ? "-" : " "}
+                                {line.text}
+                              </Text>
+                            ))}
+                            {hunk.lines.length > 160 && (
+                              <Text style={s.small}>
+                                … {hunk.lines.length - 160} more lines
+                              </Text>
+                            )}
+                          </View>
+                        ))}
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </Card>
+            ))}
+          </View>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
 function FileDetail({ file: f }: { file: Artifact }) {
   const { api, refresh, open, close } = useWorkspace();
   const [values, setValues] = useState<Record<string, string | boolean>>(() =>

@@ -63,6 +63,36 @@ export async function collectComputerFiles(
   return files;
 }
 
+export async function replaceComputerFolder(
+  computer: ComputerService,
+  owner: string,
+  logicalPath: string,
+  files: { path: string; bytes: Uint8Array }[],
+  root?: string,
+) {
+  const logical = workspacePath(logicalPath);
+  if (logical === "/workspace")
+    throw new Error("Choose a subfolder such as /workspace/site");
+  const physical = root
+    ? logical === "/workspace"
+      ? root
+      : `${root}${logical.slice("/workspace".length)}`
+    : logical;
+  const command = await computer.execute(owner, {
+    cwd: "/workspace",
+    command: `rm -rf -- ${shellQuote(physical)} && mkdir -p -- ${shellQuote(physical)}`,
+  });
+  if (command.status !== "succeeded")
+    throw new Error(command.stderr || "Could not prepare the workspace folder");
+  for (const file of files) {
+    const target = workspacePath(`${physical}/${file.path}`);
+    const directory = target.slice(0, target.lastIndexOf("/"));
+    if (directory && directory !== physical) await computer.mkdir(owner, directory);
+    await computer.writeFile(owner, target, file.bytes);
+  }
+  return { path: logical, files: files.length };
+}
+
 export function computerTools(
   computer: ComputerService,
   files: Files,

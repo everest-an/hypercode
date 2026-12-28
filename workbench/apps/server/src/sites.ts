@@ -1,11 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import type { Site, SiteFile, SiteVersion } from "../../../packages/domain/src/index.ts";
+import type {
+  Site,
+  SiteChanges,
+  SiteDiff,
+  SiteFile,
+  SiteGithubLink,
+  SiteVersion,
+} from "../../../packages/domain/src/index.ts";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 import { mimeForName } from "./files.ts";
+import { diffSiteFiles } from "./site-diff.ts";
 
 const MAX_FILES = 120;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -79,6 +87,102 @@ export class Sites {
     return this.decorate(site);
   }
 
+  private async resolveSite(owner: string, idOrName: string) {
+    const key = idOrName.trim();
+    const sites = await this.db.list<Site>(owner, "sites");
+    const site =
+      sites.find((candidate) => candidate.id === key) ??
+      sites.find((candidate) => candidate.name.toLowerCase() === key.toLowerCase());
+    if (!site) throw new AppError("Site not found", 404);
+    return site;
+  }
+
+  private async readVersionFiles(siteId: string, version: SiteVersion) {
+    const files: { path: string; bytes: Uint8Array; mimeType: string }[] = [];
+    for (const file of version.files) {
+      try {
+        const bytes = await readFile(
+          join(this.versionDir(siteId, version.id), ...file.path.split("/")),
+        );
+        files.push({ path: file.path, bytes, mimeType: file.mimeType });
+      } catch {
+        // A missing file on disk is treated as absent from the version.
+      }
+    }
+    return files;
+  }
+
+  async source(owner: string, idOrName: string, versionId?: string) {
+    const site = await this.resolveSite(owner, idOrName);
+    const decorated = this.decorate(site);
+    const version = versionId
+      ? decorated.versions.find((candidate) => candidate.id === versionId)
+      : decorated.versions.find((candidate) => candidate.id === site.activeVersionId);
+    if (!version) throw new AppError("Site version not found", 404);
+    const rawVersion = site.versions.find((candidate) => candidate.id === version.id);
+    if (!rawVersion) throw new AppError("Site version not found", 404);
+    return {
+      site: decorated,
+      version,
+      files: await this.readVersionFiles(site.id, rawVersion),
+    };
+  }
+
+  async diff(
+    owner: string,
+    idOrName: string,
+    input: { from?: string; to?: string } = {},
+  ): Promise<SiteDiff> {
+    const site = await this.resolveSite(owner, idOrName);
+    const to = input.to
+      ? site.versions.find((version) => version.id === input.to)
+      : site.versions.find((version) => version.id === site.activeVersionId);
+    if (!to) throw new AppError("Site version not found", 404);
+    let from: SiteVersion | undefined;
+    if (input.from !== undefined) {
+      if (input.from && input.from !== "empty") {
+        from = site.versions.find((version) => version.id === input.from);
+        if (!from) throw new AppError("Site version not found", 404);
+      }
+    } else {
+      const index = site.versions.findIndex((version) => version.id === to.id);
+      from = index >= 0 ? site.versions[index + 1] : undefined;
+    }
+    const [oldFiles, newFiles] = await Promise.all([
+      from ? this.readVersionFiles(site.id, from) : Promise.resolve([]),
+      this.readVersionFiles(site.id, to),
+    ]);
+    const result = diffSiteFiles(oldFiles, newFiles);
+    return {
+      ...(from ? { fromVersionId: from.id } : {}),
+      toVersionId: to.id,
+      changes: result.changes,
+      files: result.files,
+    };
+  }
+
+  async setGithub(
+    owner: string,
+    idOrName: string,
+    versionId: string,
+    link: Omit<SiteGithubLink, "linkedAt">,
+  ) {
+    const site = await this.resolveSite(owner, idOrName);
+    const index = site.versions.findIndex((version) => version.id === versionId);
+    if (index < 0) throw new AppError("Site version not found", 404);
+    const versions = site.versions.map((version, current) =>
+      current === index
+        ? {
+            ...version,
+            github: { ...link, linkedAt: new Date(this.now()).toISOString() },
+          }
+        : version,
+    );
+    const next: Site = { ...site, versions };
+    await this.db.put(owner, "sites", next);
+    return this.decorate(next);
+  }
+
   async publish(
     owner: string,
     input: { name: string; note?: string; entry?: string; files: PublishFile[] },
@@ -114,6 +218,18 @@ export class Sites {
     );
     const createdAt = new Date(this.now()).toISOString();
     const siteId = existing?.id ?? randomUUID();
+    const previousVersion = existing?.versions.find(
+      (candidate) => candidate.id === existing.activeVersionId,
+    );
+    const oldFiles = previousVersion
+      ? await this.readVersionFiles(siteId, previousVersion)
+      : [];
+    const newDiffFiles = cleanFiles.map((file, index) => ({
+      path: file.path,
+      bytes: file.bytes,
+      mimeType: metadata[index].mimeType,
+    }));
+    const changes: SiteChanges = diffSiteFiles(oldFiles, newDiffFiles).changes;
     const version: SiteVersion = {
       id: randomUUID(),
       createdAt,
@@ -121,6 +237,7 @@ export class Sites {
       entry,
       files: metadata,
       previewToken: randomBytes(24).toString("hex"),
+      changes,
     };
     await this.writeVersionFiles(siteId, version.id, cleanFiles, metadata);
     const versions = [version, ...(existing?.versions ?? [])].slice(0, MAX_VERSIONS);

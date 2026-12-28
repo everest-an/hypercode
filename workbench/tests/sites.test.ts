@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createApp } from "../apps/server/src/app.ts";
+import type { SiteDiff } from "../packages/domain/src/index.ts";
 import type { Config } from "../apps/server/src/config.ts";
 import { createStore } from "../apps/server/src/db.ts";
 import { Sites } from "../apps/server/src/sites.ts";
@@ -34,6 +35,8 @@ test("sites publish multi-file versions, serve sandboxed previews and roll back"
     });
     assert.equal(first.name, "demo");
     assert.ok(first.previewUrl?.endsWith("/index.html"));
+    assert.equal(first.versions[0].changes?.filesAdded, 2);
+    assert.equal(first.versions[0].changes?.filesChanged, 2);
     const firstToken = first.versions[0].previewToken;
 
     const html = await sites.preview(firstToken, "index.html");
@@ -56,8 +59,52 @@ test("sites publish multi-file versions, serve sandboxed previews and roll back"
     assert.equal(second.versions[0].note, "second version");
     assert.notEqual(second.activeVersionId, first.activeVersionId);
     assert.match(second.previewUrl ?? "", /\/index\.html$/);
+    assert.equal(second.versions[0].changes?.filesChanged, 3);
+    assert.equal(second.versions[0].changes?.filesAdded, 1);
+    assert.equal(second.versions[0].changes?.filesRemoved, 1);
+    assert.equal(second.versions[0].changes?.filesModified, 1);
+    assert.equal(second.versions[0].changes?.additions, 2);
+    assert.equal(second.versions[0].changes?.deletions, 2);
     assert.match(Buffer.from((await sites.preview(second.versions[0].previewToken, "index.html"))?.bytes ?? []).toString(), /Version 2/);
     assert.match(Buffer.from((await sites.preview(firstToken, "index.html"))?.bytes ?? []).toString(), /Version 1/);
+
+    const diff = await sites.diff("owner", first.id);
+    assert.equal(diff.fromVersionId, first.activeVersionId);
+    assert.equal(diff.toVersionId, second.activeVersionId);
+    assert.equal(diff.changes.filesChanged, 3);
+    const htmlDiff = diff.files.find((file) => file.path === "index.html");
+    assert.equal(htmlDiff?.status, "modified");
+    assert.ok(htmlDiff?.hunks.some((hunk) => hunk.lines.some((line) => line.type === "removed" && /Version 1/.test(line.text))));
+    assert.ok(htmlDiff?.hunks.some((hunk) => hunk.lines.some((line) => line.type === "added" && /Version 2/.test(line.text))));
+    assert.equal(diff.files.find((file) => file.path === "assets/app.css")?.status, "removed");
+    assert.equal(diff.files.find((file) => file.path === "app.js")?.status, "added");
+    const explicitDiff = await sites.diff("owner", first.id, {
+      from: first.activeVersionId,
+      to: second.activeVersionId,
+    });
+    assert.deepEqual(explicitDiff.changes, diff.changes);
+    const firstChangeDiff = await sites.diff("owner", first.id, {
+      from: "empty",
+      to: first.activeVersionId,
+    });
+    assert.equal(firstChangeDiff.fromVersionId, undefined);
+    assert.equal(firstChangeDiff.changes.filesAdded, 2);
+
+    const source = await sites.source("owner", "demo");
+    assert.equal(source.version.id, second.activeVersionId);
+    assert.deepEqual(source.files.map((file) => file.path).sort(), ["app.js", "index.html"]);
+    const oldSource = await sites.source("owner", first.id, first.activeVersionId);
+    assert.deepEqual(oldSource.files.map((file) => file.path).sort(), ["assets/app.css", "index.html"]);
+
+    const linked = await sites.setGithub("owner", first.id, second.activeVersionId, {
+      repo: "octo/demo",
+      url: "https://github.com/octo/demo",
+      branch: "main",
+      commit: "abc1234",
+      commitUrl: "https://github.com/octo/demo/commit/abc1234",
+    });
+    assert.equal(linked.versions[0].github?.repo, "octo/demo");
+    assert.ok(linked.versions[0].github?.linkedAt);
 
     const rolledBack = await sites.rollback("owner", first.id, first.activeVersionId);
     assert.equal(rolledBack.activeVersionId, first.activeVersionId);
@@ -78,6 +125,27 @@ test("sites publish multi-file versions, serve sandboxed previews and roll back"
     assert.match(response.headers.get("content-security-policy") ?? "", /sandbox allow-scripts/);
     assert.match(response.headers.get("content-security-policy") ?? "", /connect-src 'none'/);
     assert.equal(await response.text(), "<h1>Route preview</h1>");
+
+    const routeV2 = await app.agent.sites?.publish("owner", {
+      name: "route-demo",
+      note: "route v2",
+      files: [
+        { path: "index.html", bytes: Buffer.from("<h1>Route v2</h1>\n<p>Updated</p>") },
+        { path: "app.js", bytes: Buffer.from("console.log('v2')") },
+      ],
+    });
+    if (!routeV2) throw new Error("Expected second route site version");
+    const session = await app.auth.issue("owner");
+    const diffResponse = await app.app.request(
+      `/api/sites/${routeV2.id}/diff?to=${encodeURIComponent(routeV2.activeVersionId)}`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    );
+    assert.equal(diffResponse.status, 200);
+    const routeDiff = (await diffResponse.json()) as SiteDiff;
+    assert.equal(routeDiff.fromVersionId, published.activeVersionId);
+    assert.equal(routeDiff.toVersionId, routeV2.activeVersionId);
+    assert.equal(routeDiff.files.find((file) => file.path === "app.js")?.status, "added");
+    assert.equal(routeDiff.files.find((file) => file.path === "index.html")?.status, "modified");
 
     await sites.removeOwner("owner");
     assert.deepEqual(await sites.list("owner"), []);

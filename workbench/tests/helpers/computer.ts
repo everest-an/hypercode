@@ -95,9 +95,14 @@ export function fixture(
       );
     if (args[0] === "exec") {
       if (args.includes("/opt/hypercode/files.py")) {
-        let payload: { operation?: string; path?: string } = {};
+        let payload: { operation?: string; path?: string; text?: string; base64?: string } = {};
         try {
-          payload = JSON.parse(opts.input ?? "{}") as { operation?: string; path?: string };
+          payload = JSON.parse(opts.input ?? "{}") as {
+            operation?: string;
+            path?: string;
+            text?: string;
+            base64?: string;
+          };
         } catch {
           /* fall through with defaults */
         }
@@ -131,6 +136,10 @@ export function fixture(
               base64: Buffer.from(files[path] ?? "").toString("base64"),
             }),
           );
+        if (payload.operation === "write_binary") {
+          files[path] = Buffer.from(payload.base64 ?? "", "base64").toString("utf8");
+        }
+        if (payload.operation === "write") files[path] = payload.text ?? "";
         return ok(JSON.stringify({ path }));
       }
       return options.command ? options.command() : ok("hello\n");
