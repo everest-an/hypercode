@@ -34,6 +34,7 @@ import type { Files } from "../files.ts";
 import { backgroundFailure } from "../log.ts";
 import type { MdhubClient } from "../mdhub.ts";
 import { sendPush } from "../push.ts";
+import type { Sites } from "../sites.ts";
 import type { WorkspaceService } from "../workspace.ts";
 import { analyzeSpending } from "./finance.ts";
 import { executeModelTask } from "./model.ts";
@@ -50,6 +51,8 @@ export class AgentService {
   private readonly awarenessByOwner = new Map<string, AwarenessClient>();
   /** Set by the MDHUB connector runtime; enables MDHUB collaboration tools + task sync. */
   mdhub?: MdhubClient;
+  /** Versioned HTML site projects published by tasks/chat (App Builder). */
+  sites?: Sites;
   /** Shared-account runtime: one MDHUB client per workspace owner. */
   private readonly mdhubByOwner = new Map<string, MdhubClient>();
   private maintenance?: ReturnType<typeof setInterval>;

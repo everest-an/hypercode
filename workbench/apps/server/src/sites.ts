@@ -1,0 +1,204 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import type { Site, SiteFile, SiteVersion } from "../../../packages/domain/src/index.ts";
+import type { Config } from "./config.ts";
+import type { Store } from "./db.ts";
+import { AppError } from "./errors.ts";
+import { mimeForName } from "./files.ts";
+
+const MAX_FILES = 120;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
+const MAX_VERSIONS = 10;
+
+export type PublishFile = { path: string; bytes: Uint8Array };
+
+function safeSitePath(value: string) {
+  const normalized = value.replace(/\\/g, "/").replace(/^\/+/, "");
+  const parts = normalized.split("/").filter((part) => part && part !== ".");
+  if (
+    !parts.length ||
+    parts.some((part) => part === ".." || part.startsWith(".git") || part.includes("\0"))
+  )
+    throw new AppError("Invalid site file path", 422);
+  return parts.join("/");
+}
+
+export class Sites {
+  constructor(
+    private readonly db: Store,
+    private readonly config: Config,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private baseUrl() {
+    return this.config.publicUrl.replace(/\/+$/, "");
+  }
+
+  private previewBase(version: SiteVersion) {
+    return `${this.baseUrl()}/api/site-preview/${version.previewToken}`;
+  }
+
+  private decorate(site: Site): Site {
+    const active = site.versions.find((version) => version.id === site.activeVersionId);
+    return {
+      ...site,
+      ...(active ? { entry: active.entry, previewUrl: `${this.previewBase(active)}/${active.entry}` } : {}),
+      versions: site.versions.map((version) => ({
+        ...version,
+        previewUrl: `${this.previewBase(version)}/${version.entry}`,
+      })),
+    };
+  }
+
+  private versionDir(siteId: string, versionId: string) {
+    return join(this.config.dataDir, "sites", siteId, versionId);
+  }
+
+  private async writeVersionFiles(siteId: string, versionId: string, files: PublishFile[], metadata: SiteFile[]) {
+    const root = this.versionDir(siteId, versionId);
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    for (let index = 0; index < files.length; index += 1) {
+      const target = join(root, ...files[index].path.split("/"));
+      await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+      await writeFile(target, files[index].bytes, { mode: 0o600 });
+    }
+  }
+
+  async list(owner: string) {
+    const sites = await this.db.list<Site>(owner, "sites");
+    return sites
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+      .map((site) => this.decorate(site));
+  }
+
+  async get(owner: string, id: string) {
+    const site = await this.db.get<Site>(owner, "sites", id);
+    if (!site) throw new AppError("Site not found", 404);
+    return this.decorate(site);
+  }
+
+  async publish(
+    owner: string,
+    input: { name: string; note?: string; entry?: string; files: PublishFile[] },
+  ) {
+    const name = input.name.trim().slice(0, 120) || "site";
+    if (!input.files.length) throw new AppError("A site needs at least one file", 422);
+    if (input.files.length > MAX_FILES) throw new AppError(`Sites support at most ${MAX_FILES} files`, 413);
+    let total = 0;
+    const seen = new Set<string>();
+    const cleanFiles: PublishFile[] = [];
+    const metadata: SiteFile[] = [];
+    for (const file of input.files) {
+      const path = safeSitePath(file.path);
+      if (seen.has(path)) throw new AppError(`Duplicate site file: ${path}`, 422);
+      seen.add(path);
+      if (file.bytes.length > MAX_FILE_BYTES)
+        throw new AppError(`Site file ${path} exceeds the 10 MB limit`, 413);
+      total += file.bytes.length;
+      if (total > MAX_TOTAL_BYTES) throw new AppError("Site files exceed the 25 MB total limit", 413);
+      cleanFiles.push({ path, bytes: file.bytes });
+      metadata.push({ path, size: file.bytes.length, mimeType: mimeForName(path) });
+    }
+    const requestedEntry = input.entry ? safeSitePath(input.entry) : "";
+    const htmlEntry =
+      metadata.find((file) => file.path === "index.html")?.path ??
+      metadata.find((file) => /\.html?$/i.test(file.path))?.path;
+    const entry = requestedEntry || htmlEntry || metadata[0].path;
+    if (!metadata.some((file) => file.path === entry))
+      throw new AppError("The entry file is not part of the site", 422);
+
+    const existing = (await this.db.list<Site>(owner, "sites")).find(
+      (site) => site.name.toLowerCase() === name.toLowerCase(),
+    );
+    const createdAt = new Date(this.now()).toISOString();
+    const siteId = existing?.id ?? randomUUID();
+    const version: SiteVersion = {
+      id: randomUUID(),
+      createdAt,
+      note: (input.note ?? "").trim().slice(0, 500),
+      entry,
+      files: metadata,
+      previewToken: randomBytes(24).toString("hex"),
+    };
+    await this.writeVersionFiles(siteId, version.id, cleanFiles, metadata);
+    const versions = [version, ...(existing?.versions ?? [])].slice(0, MAX_VERSIONS);
+    const removed = (existing?.versions ?? []).slice(MAX_VERSIONS - 1);
+    for (const old of removed) {
+      await rm(this.versionDir(siteId, old.id), { recursive: true, force: true }).catch(() => {});
+    }
+    const site: Site = {
+      id: siteId,
+      name: existing?.name ?? name,
+      activeVersionId: version.id,
+      versions,
+      createdAt: existing?.createdAt ?? createdAt,
+      updatedAt: createdAt,
+    };
+    await this.db.put(owner, "sites", site);
+    return this.decorate(site);
+  }
+
+  async rollback(owner: string, id: string, versionId: string) {
+    const site = await this.db.get<Site>(owner, "sites", id);
+    if (!site) throw new AppError("Site not found", 404);
+    if (!site.versions.some((version) => version.id === versionId))
+      throw new AppError("Site version not found", 404);
+    const next: Site = {
+      ...site,
+      activeVersionId: versionId,
+      updatedAt: new Date(this.now()).toISOString(),
+    };
+    await this.db.put(owner, "sites", next);
+    return this.decorate(next);
+  }
+
+  async remove(owner: string, id: string) {
+    const site = await this.db.get<Site>(owner, "sites", id);
+    if (!site) throw new AppError("Site not found", 404);
+    await this.db.remove(owner, "sites", id);
+    await rm(join(this.config.dataDir, "sites", id), { recursive: true, force: true }).catch(
+      () => {},
+    );
+    return { ok: true };
+  }
+
+  async removeOwner(owner: string) {
+    const sites = await this.db.list<Site>(owner, "sites");
+    for (const site of sites) {
+      await this.remove(owner, site.id).catch(() => {});
+    }
+  }
+
+  async preview(token: string, rawPath: string) {
+    if (!/^[a-f0-9]{32,64}$/i.test(token)) return undefined;
+    const records = await this.db.scan<Site>("sites");
+    for (const record of records) {
+      const version = record.value.versions.find((candidate) => candidate.previewToken === token);
+      if (!version) continue;
+      let requested = rawPath.replace(/^\/+/, "");
+      try {
+        requested = decodeURIComponent(requested);
+      } catch {
+        return undefined;
+      }
+      const relative = requested ? safeSitePath(requested) : version.entry;
+      const file =
+        version.files.find((candidate) => candidate.path === relative) ??
+        (!relative.includes(".") || !/\.[a-z0-9]+$/i.test(relative)
+          ? version.files.find((candidate) => candidate.path === `${relative}.html`)
+          : undefined);
+      if (!file) return undefined;
+      try {
+        const bytes = await readFile(
+          join(this.versionDir(record.value.id, version.id), ...file.path.split("/")),
+        );
+        return { file, bytes };
+      } catch {
+        return undefined;
+      }
+    }
+    return undefined;
+  }
+}

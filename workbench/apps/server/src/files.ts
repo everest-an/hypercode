@@ -56,6 +56,13 @@ export function mimeForName(name: string): string {
   if (extension === ".csv") return "text/csv";
   if (extension === ".json") return "application/json";
   if (extension === ".html" || extension === ".htm") return "text/html";
+  if (extension === ".css") return "text/css";
+  if (extension === ".js" || extension === ".mjs") return "text/javascript";
+  if (extension === ".svg") return "image/svg+xml";
+  if (extension === ".ico") return "image/x-icon";
+  if (extension === ".webmanifest") return "application/manifest+json";
+  if (extension === ".woff2") return "font/woff2";
+  if (extension === ".map") return "application/json";
   if (extension === ".mp4" || extension === ".m4v") return "video/mp4";
   if (extension === ".webm") return "video/webm";
   if (extension === ".mov") return "video/quicktime";

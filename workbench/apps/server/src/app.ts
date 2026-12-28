@@ -29,6 +29,7 @@ import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
 import { Files, isHtmlArtifact, mimeForName } from "./files.ts";
+import { Sites } from "./sites.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { MailboxService } from "./mailbox.ts";
 import { KnowledgeService } from "./knowledge.ts";
@@ -174,6 +175,7 @@ export async function createApp(
   }
   const auth = await createAuth(db, config),
     files = new Files(db, config, auth),
+    sites = new Sites(db, config),
     google = new GoogleAuth(db, config),
     mailbox = new MailboxService(db, config, files),
     workspace = new WorkspaceService(db, config, files, google, mailbox);
@@ -190,6 +192,7 @@ export async function createApp(
   const browser = new BrowserService(db, config, auth, files);
   const computer = new ComputerService(db, config, options.docker);
   const agent = new AgentService(db, config, workspace, files, actions, browser, computer);
+  agent.sites = sites;
   const awarenessOwner = config.awareness?.owner ?? auth.ownerForAccessKey(config.accessKey);
   if (config.awareness && !awarenessOwner) {
     console.warn(
@@ -354,6 +357,7 @@ export async function createApp(
       .object({ owner: z.string().min(3).max(64) })
       .parse(await c.req.json());
     await browser.purgeOwner(body.owner);
+    await sites.removeOwner(body.owner);
     await files.removeOwner(body.owner);
     await db.deleteOwner(body.owner);
     return c.json({ ok: true });
@@ -722,6 +726,25 @@ export async function createApp(
     if (payload) recordRum(ip, payload);
     return c.json({ ok: true });
   });
+  // Public, unguessable-token preview for versioned site projects. HTML runs
+  // in an opaque sandbox origin and cannot call the app API.
+  app.get("/api/site-preview/:token/*", async (c) => {
+    const token = c.req.param("token");
+    const path = c.req.param("*") || "";
+    const found = await sites.preview(token, path);
+    if (!found) return c.text("Site preview not found", 404);
+    const html = found.file.mimeType === "text/html";
+    c.header("Content-Type", html ? "text/html; charset=utf-8" : found.file.mimeType);
+    c.header("Cache-Control", "no-store");
+    c.header("X-Content-Type-Options", "nosniff");
+    if (html) {
+      c.header(
+        "Content-Security-Policy",
+        "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; font-src data: https:; connect-src 'none'; frame-ancestors 'self'",
+      );
+    }
+    return c.body(new Uint8Array(found.bytes));
+  });
   app.use("/api/*", async (c, next) => {
     const signedRoute =
       /^\/api\/files\/[^/]+\/(?:content|preview)$|^\/api\/browsers\/[^/]+\/(?:preview|console|stream|navigate)$/.test(
@@ -786,10 +809,12 @@ export async function createApp(
   // only ever moves that same owner onto another device.
   app.post("/api/pairing", (c) => c.json(pairing.create(c.get("owner"))));
   app.get("/api/workspace", async (c) => {
-    const [snapshot, reachable] = await Promise.all([
+    const [snapshot, reachable, ownerSites] = await Promise.all([
       workspace.snapshot(c.get("owner"), c.req.query("q")),
       browser.reachable(),
+      sites.list(c.get("owner")),
     ]);
+    snapshot.sites = ownerSites;
     snapshot.browsers = snapshot.browsers.map((s) => browser.decorate(c.get("owner"), s));
     // A configured worker that does not answer is offline, not ready.
     snapshot.connections = snapshot.connections.map((connection) =>
@@ -1149,6 +1174,13 @@ export async function createApp(
       },
     });
   });
+  app.get("/api/sites", async (c) => c.json(await sites.list(c.get("owner"))));
+  app.get("/api/sites/:id", async (c) => c.json(await sites.get(c.get("owner"), c.req.param("id"))));
+  app.post("/api/sites/:id/rollback", async (c) => {
+    const body = z.object({ versionId: z.string().min(1).max(64) }).parse(await c.req.json());
+    return c.json(await sites.rollback(c.get("owner"), c.req.param("id"), body.versionId));
+  });
+  app.delete("/api/sites/:id", async (c) => c.json(await sites.remove(c.get("owner"), c.req.param("id"))));
   app.get("/api/browsers/:id/console", async (c) => {
     const owner = c.get("owner");
     const id = c.req.param("id");

@@ -1129,6 +1129,72 @@ export function FilesScreen() {
           </Pressable>
         ))}
       </View>
+      {!!w.sites?.length && (
+        <View style={{ gap: 12 }}>
+          <SectionHeading title="Published sites" />
+          {w.sites.map((site) => (
+            <Card key={site.id} style={{ gap: 10 }}>
+              <View style={[s.between, { gap: 10 }]}>
+                <View style={{ flex: 1, gap: 3 }}>
+                  <Text style={s.heading}>{site.name}</Text>
+                  <Text style={s.small}>
+                    {site.versions.length} version{site.versions.length === 1 ? "" : "s"} ·{" "}
+                    {site.entry}
+                  </Text>
+                </View>
+                {site.previewUrl && (
+                  <Button
+                    small
+                    primary
+                    icon={Globe2}
+                    onPress={() => void Linking.openURL(site.previewUrl as string)}
+                  >
+                    Open preview
+                  </Button>
+                )}
+              </View>
+              {site.versions.length > 1 &&
+                site.versions.slice(0, 4).map((version) => (
+                  <View
+                    key={version.id}
+                    style={[
+                      s.between,
+                      {
+                        gap: 8,
+                        paddingTop: 8,
+                        borderTopWidth: 1,
+                        borderTopColor: colors.line,
+                      },
+                    ]}
+                  >
+                    <Text numberOfLines={1} style={[s.small, { flex: 1 }]}>
+                      {version.id === site.activeVersionId ? "Active · " : ""}
+                      {version.note || dateLabel(version.createdAt)}
+                    </Text>
+                    {version.id !== site.activeVersionId && (
+                      <Button
+                        small
+                        onPress={() => {
+                          void api
+                            .request(`/api/sites/${site.id}/rollback`, {
+                              versionId: version.id,
+                            })
+                            .then(() => refresh())
+                            .then(() => notify(`Restored ${site.name}`))
+                            .catch((e) =>
+                              setError(e instanceof Error ? e.message : String(e)),
+                            );
+                        }}
+                      >
+                        Restore
+                      </Button>
+                    )}
+                  </View>
+                ))}
+            </Card>
+          ))}
+        </View>
+      )}
       {!w.files.length && (
         <Card>
           <Empty

@@ -174,12 +174,38 @@ export interface Connection {
   account?: string;
   capabilities: string[];
 }
+export interface SiteFile {
+  path: string;
+  size: number;
+  mimeType: string;
+}
+export interface SiteVersion {
+  id: string;
+  createdAt: string;
+  note: string;
+  entry: string;
+  files: SiteFile[];
+  previewToken: string;
+  previewUrl?: string;
+}
+export interface Site {
+  id: string;
+  name: string;
+  activeVersionId: string;
+  versions: SiteVersion[];
+  createdAt: string;
+  updatedAt: string;
+  previewUrl?: string;
+  entry?: string;
+}
+
 export interface Workspace {
   mode: WorkspaceMode;
   profile: { name: string; email: string };
   mail: Mail[];
   events: CalendarEvent[];
   files: Artifact[];
+  sites?: Site[];
   browsers: BrowserSession[];
   actions: ActionProposal[];
   activity: ActivityEntry[];
