@@ -575,6 +575,18 @@ export class ComputerService {
     });
     return this.snapshot(owner);
   }
+  /** Remove the owner's computer container and workspace volume during account deletion. */
+  async removeOwner(owner: string) {
+    if (!this.config.computerEnabled) return;
+    const identity = computerIdentity(this.config, owner);
+    await this.docker(["container", "rm", "-f", identity.container], {
+      timeoutMs: 30_000,
+    }).catch(() => undefined);
+    await this.docker(["volume", "rm", "-f", identity.volume], {
+      timeoutMs: 30_000,
+    }).catch(() => undefined);
+  }
+
   async stop(owner: string) {
     this.enabled();
     let lease = await this.db.get<Lease>(owner, "computer-state", "lease");

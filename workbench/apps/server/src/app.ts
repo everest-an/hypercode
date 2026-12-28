@@ -29,6 +29,7 @@ import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
 import { Files, isHtmlArtifact, mimeForName } from "./files.ts";
+import { extractOfficeText, officePreviewKind } from "./office.ts";
 import { Sites, type SiteDnsResolver } from "./sites.ts";
 import { Shares } from "./shares.ts";
 import { GithubService } from "./github.ts";
@@ -399,6 +400,9 @@ export async function createApp(
     await browser.purgeOwner(body.owner);
     await sites.removeOwner(body.owner);
     await github.removeOwner(body.owner);
+    await awareness.disconnect(body.owner).catch(() => undefined);
+    await mdhub.disconnect(body.owner).catch(() => undefined);
+    await computer.removeOwner(body.owner).catch(() => undefined);
     await files.removeOwner(body.owner);
     await db.deleteOwner(body.owner);
     return c.json({ ok: true });
@@ -1151,6 +1155,7 @@ export async function createApp(
     await db.put(c.get("owner"), "conversations", { id: "default", messages });
     return c.json({ ok: true });
   });
+  app.get("/api/files", async (c) => c.json(await files.list(c.get("owner"))));
   app.post("/api/files", async (c) => {
     const data = await c.req.parseBody();
     const file = data.file;
@@ -1204,6 +1209,28 @@ export async function createApp(
     }
     const { stream } = await files.stream(c.get("owner"), file.id, range);
     return c.body(Readable.toWeb(stream) as unknown as ReadableStream);
+  });
+  app.get("/api/files/:id/text", async (c) => {
+    const owner = c.get("owner");
+    const id = c.req.param("id");
+    const file = await files.get(owner, id);
+    const office = officePreviewKind(file.name, file.mimeType);
+    if (office) {
+      if (file.size > 60 * 1024 * 1024)
+        throw new AppError("Office preview is limited to 60 MB", 413);
+      const result = extractOfficeText(file.name, file.mimeType, await files.bytes(owner, id));
+      return c.json({ kind: office, text: result?.text ?? "" });
+    }
+    const textLike =
+      file.mimeType.startsWith("text/") ||
+      file.mimeType === "application/json" ||
+      file.mimeType === "application/xml" ||
+      /\.(?:md|mdx|txt|log|csv|json|xml|ya?ml)$/i.test(file.name);
+    if (!textLike) throw new AppError("This file type has no text preview", 422);
+    if (file.size > 2 * 1024 * 1024)
+      throw new AppError("Text preview is limited to 2 MB", 413);
+    const bytes = await files.bytes(owner, id);
+    return c.json({ kind: "text", text: Buffer.from(bytes).toString("utf8").slice(0, 200_000) });
   });
   app.get("/api/files/:id/preview", async (c) => {
     const owner = c.get("owner");

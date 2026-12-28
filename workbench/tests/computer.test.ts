@@ -26,6 +26,21 @@ test("disabled computer reports setup without invoking Docker", async () => {
   assert.equal(f.calls.length, 0);
 });
 
+test("account removal force-removes the owner's computer container and workspace volume", async () => {
+  const f = fixture();
+  const service = new ComputerService(db, { ...config, computerEnabled: true }, f.runner);
+  await service.removeOwner("owner");
+  const commands = f.calls.map((call) => call.args);
+  assert.ok(
+    commands.some(
+      (args) => args[0] === "container" && args[1] === "rm" && args.includes("-f"),
+    ),
+  );
+  assert.ok(
+    commands.some((args) => args[0] === "volume" && args[1] === "rm" && args.includes("-f")),
+  );
+});
+
 test("Trust3-key-backed free accounts can use the computer and are reaped", async () => {
   const owner = "u-trust3-computer";
   const email = "trust3-computer@example.test";

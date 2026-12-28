@@ -22,8 +22,32 @@ const IMAGE_TYPES: Record<string, string> = {
 const KNOWN_TYPES: Record<string, string> = {
   ...IMAGE_TYPES,
   "application/json": ".json",
+  "application/msword": ".doc",
+  "application/vnd.ms-powerpoint": ".ppt",
+  "application/vnd.ms-excel": ".xls",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
   "application/pdf": ".pdf",
   "application/zip": ".zip",
+  "application/vnd.rar": ".rar",
+  "application/x-7z-compressed": ".7z",
+  "application/x-tar": ".tar",
+  "application/gzip": ".gz",
+  "application/epub+zip": ".epub",
+  "audio/mpeg": ".mp3",
+  "audio/mp4": ".m4a",
+  "audio/aac": ".aac",
+  "audio/wav": ".wav",
+  "audio/ogg": ".ogg",
+  "audio/flac": ".flac",
+  "video/mp4": ".mp4",
+  "video/webm": ".webm",
+  "video/quicktime": ".mov",
+  "video/x-matroska": ".mkv",
+  "video/x-msvideo": ".avi",
+  "image/bmp": ".bmp",
+  "image/tiff": ".tiff",
   "text/csv": ".csv",
   "text/markdown": ".md",
   "text/plain": ".txt",
@@ -51,27 +75,49 @@ export function mimeForName(name: string): string {
   if (extension === ".heic") return "image/heic";
   if (extension === ".heif") return "image/heif";
   if (extension === ".avif") return "image/avif";
-  if (extension === ".txt") return "text/plain";
-  if (extension === ".md") return "text/markdown";
+  if (extension === ".bmp") return "image/bmp";
+  if (extension === ".tif" || extension === ".tiff") return "image/tiff";
+  if (extension === ".txt" || extension === ".log") return "text/plain";
+  if (extension === ".md" || extension === ".mdx") return "text/markdown";
   if (extension === ".csv") return "text/csv";
   if (extension === ".json") return "application/json";
   if (extension === ".html" || extension === ".htm") return "text/html";
   if (extension === ".css") return "text/css";
-  if (extension === ".js" || extension === ".mjs") return "text/javascript";
+  if (extension === ".js" || extension === ".mjs" || extension === ".cjs") return "text/javascript";
   if (extension === ".svg") return "image/svg+xml";
   if (extension === ".ico") return "image/x-icon";
   if (extension === ".webmanifest") return "application/manifest+json";
   if (extension === ".woff2") return "font/woff2";
   if (extension === ".map") return "application/json";
+  if (extension === ".xml") return "application/xml";
+  if (extension === ".yaml" || extension === ".yml") return "text/yaml";
   if (extension === ".mp4" || extension === ".m4v") return "video/mp4";
   if (extension === ".webm") return "video/webm";
   if (extension === ".mov") return "video/quicktime";
+  if (extension === ".mkv") return "video/x-matroska";
+  if (extension === ".avi") return "video/x-msvideo";
+  if (extension === ".mpg" || extension === ".mpeg") return "video/mpeg";
+  if (extension === ".3gp") return "video/3gpp";
   if (extension === ".mp3") return "audio/mpeg";
   if (extension === ".wav") return "audio/wav";
+  if (extension === ".m4a") return "audio/mp4";
+  if (extension === ".aac") return "audio/aac";
+  if (extension === ".ogg" || extension === ".oga") return "audio/ogg";
+  if (extension === ".opus") return "audio/ogg";
+  if (extension === ".flac") return "audio/flac";
+  if (extension === ".wma") return "audio/x-ms-wma";
   if (extension === ".pptx") return "application/vnd.openxmlformats-officedocument.presentationml.presentation";
   if (extension === ".docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   if (extension === ".xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (extension === ".ppt") return "application/vnd.ms-powerpoint";
+  if (extension === ".doc") return "application/msword";
+  if (extension === ".xls") return "application/vnd.ms-excel";
   if (extension === ".zip") return "application/zip";
+  if (extension === ".rar") return "application/vnd.rar";
+  if (extension === ".7z") return "application/x-7z-compressed";
+  if (extension === ".tar") return "application/x-tar";
+  if (extension === ".gz") return "application/gzip";
+  if (extension === ".epub") return "application/epub+zip";
   return "application/octet-stream";
 }
 
@@ -133,7 +179,16 @@ export class Files {
     const metadata = pdf ? await inspectPdf(bytes) : undefined;
     if (metadata && metadata.pageCount > 500)
       throw new AppError("PDFs must have 500 pages or fewer", 422);
-    const rawMime = pdf ? "application/pdf" : mimeType || mimeForName(safeName);
+    const providedMime = mimeType?.trim().toLowerCase() ?? "";
+    const genericMime =
+      !providedMime ||
+      providedMime === "application/octet-stream" ||
+      providedMime === "binary/octet-stream";
+    const rawMime = pdf
+      ? "application/pdf"
+      : genericMime
+        ? mimeForName(safeName)
+        : providedMime;
     const resolvedMime = ACTIVE_CONTENT.has(rawMime) ? "application/octet-stream" : rawMime;
     const kind: Artifact["kind"] = pdf
       ? "pdf"

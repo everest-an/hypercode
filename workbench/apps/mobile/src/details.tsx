@@ -1194,42 +1194,55 @@ function FileDetail({ file: f }: { file: Artifact }) {
   const isHtml = Boolean(previewUrl);
   const isAudio = f.mimeType.startsWith("audio/");
   const isVideo = f.mimeType.startsWith("video/");
+  const isOffice =
+    /\.(?:docx|pptx|xlsx)$/i.test(f.name) ||
+    f.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    f.mimeType === "application/vnd.openxmlformats-officedocument.presentationml.presentation" ||
+    f.mimeType === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const isLegacyOffice =
+    /\.(?:doc|ppt|xls)$/i.test(f.name) ||
+    ["application/msword", "application/vnd.ms-powerpoint", "application/vnd.ms-excel"].includes(
+      f.mimeType,
+    );
   const isText =
     !isPdf &&
     !isImage &&
     !isHtml &&
     !isAudio &&
     !isVideo &&
+    !isOffice &&
+    !isLegacyOffice &&
     (f.mimeType.startsWith("text/") ||
       f.mimeType === "application/json" ||
-      /\.(?:md|txt|csv|json|log|ya?ml|xml)$/i.test(f.name));
+      f.mimeType === "application/xml" ||
+      /\.(?:md|mdx|txt|csv|json|log|ya?ml|xml)$/i.test(f.name));
+  const hasTextPreview = isText || isOffice;
+  const [textKind, setTextKind] = useState("text");
   const [textPreview, setTextPreview] = useState<string>();
   const [textError, setTextError] = useState("");
   const [textLoading, setTextLoading] = useState(false);
   useEffect(() => {
-    if (!isText) return;
+    if (!hasTextPreview) return;
     let active = true;
-    const controller = new AbortController();
     setTextLoading(true);
     setTextError("");
-    void fetch(url, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw new Error(`Could not load preview (${response.status})`);
-        const text = await response.text();
-        if (active) setTextPreview(text.slice(0, 200_000));
+    void api
+      .request<{ kind: string; text: string }>(`/api/files/${f.id}/text`)
+      .then((result) => {
+        if (!active) return;
+        setTextKind(result.kind);
+        setTextPreview(result.text.slice(0, 200_000));
       })
       .catch((e) => {
-        if (active && !(e instanceof Error && e.name === "AbortError"))
-          setTextError(e instanceof Error ? e.message : String(e));
+        if (active) setTextError(e instanceof Error ? e.message : String(e));
       })
       .finally(() => {
         if (active) setTextLoading(false);
       });
     return () => {
       active = false;
-      controller.abort();
     };
-  }, [isText, url]);
+  }, [api, f.id, hasTextPreview]);
   async function fill() {
     setBusy(true);
     setError("");
@@ -1327,14 +1340,18 @@ function FileDetail({ file: f }: { file: Artifact }) {
             />
           </Card>
         )
-      ) : isText ? (
+      ) : hasTextPreview ? (
         <Card style={{ gap: 8 }}>
-          <Text style={s.small}>Text preview</Text>
+          <Text style={s.small}>
+            {isOffice
+              ? `${textKind === "text" ? "Office" : textKind.toUpperCase()} text preview · layout may differ from the original`
+              : "Text preview"}
+          </Text>
           {textLoading ? (
             <ActivityIndicator />
           ) : textError ? (
             <ErrorNotice error={textError} />
-          ) : (
+          ) : textPreview?.trim() ? (
             <ScrollView style={{ maxHeight: 360 }} nestedScrollEnabled>
               <Text
                 selectable
@@ -1345,13 +1362,25 @@ function FileDetail({ file: f }: { file: Artifact }) {
                   color: colors.text,
                 }}
               >
-                {textPreview ?? ""}
+                {textPreview}
               </Text>
             </ScrollView>
+          ) : (
+            <Text style={s.muted}>
+              No extractable text was found in this document. Download it to open the original.
+            </Text>
           )}
           {(textPreview?.length ?? 0) >= 200_000 && (
             <Text style={s.small}>Preview truncated at 200,000 characters.</Text>
           )}
+        </Card>
+      ) : isLegacyOffice ? (
+        <Card>
+          <Empty
+            icon={FileText}
+            title="Legacy Office document"
+            detail="Upload and download are supported. Download to open .doc, .ppt or .xls in Office; save as .docx, .pptx or .xlsx to get an inline text preview."
+          />
         </Card>
       ) : isAudio || isVideo ? (
         Platform.OS === "web" ? (
