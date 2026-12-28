@@ -20,6 +20,55 @@ const MAX_TEXT_CHARS = 40_000;
 const MAX_IMAGES = 4;
 const MAX_ATTACHMENTS = 6;
 
+type CachedPdf = { pages: number; text: string; truncated: boolean };
+const pdfTextCache = new Map<string, { expiresAt: number; value: CachedPdf }>();
+
+function pdfCacheTtl() {
+  const raw = Number(process.env.PDF_TEXT_CACHE_MS ?? 30 * 60_000);
+  return Number.isFinite(raw) ? Math.max(0, Math.min(3_600_000, raw)) : 1_800_000;
+}
+
+export function clearAttachmentCache() {
+  pdfTextCache.clear();
+}
+
+function readPdfCache(key: string) {
+  const ttl = pdfCacheTtl();
+  if (ttl <= 0) return undefined;
+  const entry = pdfTextCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    pdfTextCache.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+function rememberPdf(key: string, value: CachedPdf) {
+  const ttl = pdfCacheTtl();
+  if (ttl <= 0) return;
+  if (pdfTextCache.size >= 50) {
+    const oldest = pdfTextCache.keys().next().value;
+    if (oldest !== undefined) pdfTextCache.delete(oldest);
+  }
+  pdfTextCache.set(key, { expiresAt: Date.now() + ttl, value });
+}
+
+function pdfAttachmentNote(
+  name: string,
+  pages: number,
+  indexedPages: number | undefined,
+  text: string,
+  truncated: boolean,
+) {
+  return (
+    `[PDF attached: ${name} (${pages} pages${indexedPages ? `, ${indexedPages} in index` : ""})]\n` +
+    (text
+      ? text + (truncated ? "\n[PDF text truncated]" : "")
+      : "[No extractable text in this PDF; it may be a scanned document. OCR is not enabled yet.]")
+  );
+}
+
 function messageText(message: Message): string {
   if (typeof message.content === "string") return message.content;
   if (!Array.isArray(message.content)) return "";
@@ -81,13 +130,31 @@ export async function enrichAttachmentMessages(
 
   for (const id of ids) {
     let file: Awaited<ReturnType<AttachmentFiles["get"]>>;
-    let bytes: Uint8Array;
     try {
       file = await files.get(owner, id);
       if (file.size > MAX_ATTACHMENT_BYTES || file.size <= 0) {
         notes.push(`[Attachment ${file.name}: skipped, size ${file.size} bytes exceeds the 10 MiB limit]`);
         continue;
       }
+    } catch {
+      notes.push(`[Attachment ${id}: not found in this workspace]`);
+      continue;
+    }
+    const mime = (file.mimeType || "application/octet-stream").toLowerCase();
+    const name = file.name || id;
+    const isPdf = mime === "application/pdf" || name.toLowerCase().endsWith(".pdf");
+    const pdfKey = `${owner}:${id}:${file.size}`;
+    if (isPdf) {
+      const cached = readPdfCache(pdfKey);
+      if (cached) {
+        notes.push(
+          pdfAttachmentNote(name, cached.pages, file.pageCount, cached.text, cached.truncated),
+        );
+        continue;
+      }
+    }
+    let bytes: Uint8Array;
+    try {
       bytes = await files.bytes(owner, id);
     } catch {
       notes.push(`[Attachment ${id}: not found in this workspace]`);
@@ -97,8 +164,6 @@ export async function enrichAttachmentMessages(
       notes.push(`[Attachment ${file.name}: skipped, exceeds the 10 MiB limit]`);
       continue;
     }
-    const mime = (file.mimeType || "application/octet-stream").toLowerCase();
-    const name = file.name || id;
     if (mime.startsWith("image/")) {
       if (!options.vision) {
         notes.push(
@@ -116,15 +181,18 @@ export async function enrichAttachmentMessages(
       }
       continue;
     }
-    if (mime === "application/pdf" || name.toLowerCase().endsWith(".pdf")) {
+    if (isPdf) {
       try {
         const extracted = await extractPdfText(bytes);
         const text = extracted.text.trim();
+        const value: CachedPdf = {
+          pages: extracted.pages,
+          text: text.slice(0, MAX_TEXT_CHARS),
+          truncated: text.length > MAX_TEXT_CHARS,
+        };
+        rememberPdf(pdfKey, value);
         notes.push(
-          `[PDF attached: ${name} (${extracted.pages} pages${file.pageCount ? `, ${file.pageCount} in index` : ""})]\n` +
-            (text
-              ? text.slice(0, MAX_TEXT_CHARS) + (text.length > MAX_TEXT_CHARS ? "\n[PDF text truncated]" : "")
-              : "[No extractable text in this PDF; it may be a scanned document. OCR is not enabled yet.]"),
+          pdfAttachmentNote(name, value.pages, file.pageCount, value.text, value.truncated),
         );
       } catch (error) {
         notes.push(`[PDF attached: ${name}; could not extract text: ${error instanceof Error ? error.message : "unknown error"}]`);
