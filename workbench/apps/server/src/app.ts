@@ -30,6 +30,7 @@ import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
 import { Files, isHtmlArtifact, mimeForName } from "./files.ts";
 import { Sites } from "./sites.ts";
+import { GithubService } from "./github.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { MailboxService } from "./mailbox.ts";
 import { KnowledgeService } from "./knowledge.ts";
@@ -162,7 +163,7 @@ export function callbackPage(heading: string, returnOrigin?: string, connected =
 export async function createApp(
   db: Store,
   config: Config,
-  options: { docker?: DockerRunner } = {},
+  options: { docker?: DockerRunner; githubFetch?: typeof fetch } = {},
 ) {
   assertApiDeploymentConfig(config);
   try {
@@ -191,8 +192,10 @@ export async function createApp(
   });
   const browser = new BrowserService(db, config, auth, files);
   const computer = new ComputerService(db, config, options.docker);
+  const github = new GithubService(db, config, { fetchImpl: options.githubFetch });
   const agent = new AgentService(db, config, workspace, files, actions, browser, computer);
   agent.sites = sites;
+  agent.github = github;
   const awarenessOwner = config.awareness?.owner ?? auth.ownerForAccessKey(config.accessKey);
   if (config.awareness && !awarenessOwner) {
     console.warn(
@@ -358,6 +361,7 @@ export async function createApp(
       .parse(await c.req.json());
     await browser.purgeOwner(body.owner);
     await sites.removeOwner(body.owner);
+    await github.removeOwner(body.owner);
     await files.removeOwner(body.owner);
     await db.deleteOwner(body.owner);
     return c.json({ ok: true });
@@ -846,7 +850,20 @@ export async function createApp(
             ? "unavailable"
             : "unconfigured",
       account: mdhubStatus.workspace?.name || mdhubStatus.agent?.handle,
-      capabilities: ["Agent Mail", "Tasks & handoffs", "Shared knowledge base"],
+      capabilities: ["Agent Mail", "Tasks & handoffs", "Documents"],
+    });
+    const githubStatus = await github.status(c.get("owner"));
+    snapshot.connections.push({
+      id: "github",
+      name: "GitHub",
+      status:
+        githubStatus.state === "connected"
+          ? "connected"
+          : githubStatus.state === "error"
+            ? "unavailable"
+            : "unconfigured",
+      account: githubStatus.login,
+      capabilities: ["Code publishing", "Repositories"],
     });
     return c.json({ ...snapshot, computerEnabled: await computer.canUse(c.get("owner")) });
   });
@@ -907,6 +924,23 @@ export async function createApp(
   });
   app.post("/api/mdhub/disconnect", async (c) =>
     c.json(await mdhub.disconnect(c.get("owner"))),
+  );
+  app.get("/api/github", async (c) => c.json(await github.status(c.get("owner"))));
+  app.post("/api/github/connect", async (c) => {
+    const body = z
+      .object({ token: z.string().trim().min(8).max(500) })
+      .parse(await c.req.json());
+    try {
+      return c.json(await github.connect(c.get("owner"), body.token));
+    } catch (error) {
+      throw new AppError(
+        error instanceof Error ? error.message : "Could not connect GitHub",
+        400,
+      );
+    }
+  });
+  app.post("/api/github/disconnect", async (c) =>
+    c.json(await github.disconnect(c.get("owner"))),
   );
   app.get("/api/mailbox", async (c) => c.json(await mailbox.view(c.get("owner"))));
   app.put("/api/mailbox", async (c) => {

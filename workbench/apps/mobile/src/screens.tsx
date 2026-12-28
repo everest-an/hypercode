@@ -12,6 +12,7 @@ import ChevronRight from "lucide-react-native/dist/esm/icons/chevron-right.js";
 import Clock3 from "lucide-react-native/dist/esm/icons/clock-3.js";
 import Database from "lucide-react-native/dist/esm/icons/database.js";
 import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
+import GitBranch from "lucide-react-native/dist/esm/icons/git-branch.js";
 import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
 import ImageIcon from "lucide-react-native/dist/esm/icons/image.js";
 import Inbox from "lucide-react-native/dist/esm/icons/inbox.js";
@@ -45,6 +46,7 @@ import { AwarenessSheet } from "./awareness-sheet";
 import { localDateTime, zonedInstant } from "./date-time";
 import { waitForGoogleHandback } from "./google-return";
 import { buyPro, finishPurchase, loadProProduct, restorePro, syncPurchase } from "./iap";
+import { GithubSheet } from "./github-sheet";
 import { MailboxSheet } from "./mailbox-sheet";
 import { MdhubSheet } from "./mdhub-sheet";
 import {
@@ -2061,6 +2063,7 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
   const mailbox = w.connections.find((c) => c.id === "mail");
   const awareness = w.connections.find((c) => c.id === "awareness");
   const mdhub = w.connections.find((c) => c.id === "mdhub");
+  const github = w.connections.find((c) => c.id === "github");
   const rows = [
     {
       id: "mail",
@@ -2085,6 +2088,14 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
       color: "#0B7285",
       connected: mdhub?.status === "connected",
       group: "mdhub",
+    },
+    {
+      id: "github",
+      name: "GitHub",
+      icon: GitBranch,
+      color: "#24292F",
+      connected: github?.status === "connected",
+      group: "github",
     },
     { id: "gmail", name: "Gmail", icon: Mail, color: "#EA5B4D", connected, group: "google" },
     {
@@ -2196,7 +2207,9 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                   ? "Awareness"
                   : selected === "mdhub"
                     ? "MDHUB"
-                    : "OpenBot"
+                    : selected === "github"
+                      ? "GitHub"
+                      : "OpenBot"
           }
           subtitle={
             selected === "google"
@@ -2208,8 +2221,10 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
                 : selected === "awareness"
                   ? "Shared AI Database memory & remote triggers"
                   : selected === "mdhub"
-                    ? "Agent Mail, tasks & multi-agent handoffs"
-                    : "A computer for your agent"
+                    ? "Documents, Agent Mail, tasks & handoffs"
+                    : selected === "github"
+                      ? "Default home for code & repositories"
+                      : "A computer for your agent"
           }
           onClose={() => setSelected(undefined)}
         >
@@ -2219,6 +2234,8 @@ export function ConnectionsScreen({ query = "" }: { query?: string }) {
             <AwarenessSheet onClose={() => setSelected(undefined)} />
           ) : selected === "mdhub" ? (
             <MdhubSheet onClose={() => setSelected(undefined)} />
+          ) : selected === "github" ? (
+            <GithubSheet onClose={() => setSelected(undefined)} />
           ) : selected === "google" ? (
             <View style={{ gap: 18 }}>
               <Text style={s.muted}>

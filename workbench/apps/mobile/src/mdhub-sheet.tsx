@@ -95,7 +95,7 @@ export function MdhubSheet({ onClose }: { onClose: () => void }) {
         <Text style={s.small}>
           Bind this workspace to an MDHUB Agent identity. Tasks assigned to the Agent in MDHUB Agent
           Mail run here as durable HyperCode tasks, with progress and results written back to the
-          task thread.
+          task thread. Finished documents and reports are saved to MDHUB as drafts by default.
         </Text>
       </Card>
 

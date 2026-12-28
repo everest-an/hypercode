@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { createApp } from "../apps/server/src/app.ts";
 import { createStore } from "../apps/server/src/db.ts";
 import { createDemoModel, demoModel } from "../apps/server/src/demo/model.ts";
+import { MdhubClient } from "../apps/server/src/mdhub.ts";
 import type { ActionProposal } from "../packages/domain/src/index.ts";
 import { browserFixture } from "./helpers/browser.ts";
 import { fixture as computerFixture, ok } from "./helpers/computer.ts";
@@ -493,6 +494,155 @@ test("task-scoped computer workspaces support git snapshot and restore tools", a
     assert.equal(restore.cwd, `/workspace/tasks/${task.id}`);
     assert.match(snapshot.command, /before risky edit/);
     assert.match(restore.command, /abc1234/);
+  } finally {
+    await server.agent.stop();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("long tasks save documents to MDHUB and publish code to GitHub by default", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-model-publish-"));
+  const db = await createStore();
+  const calls: { name: string; arguments: object }[] = [
+    {
+      name: "mdhub_create_doc",
+      arguments: { title: "Quarterly report", path: "/workspace/report.md" },
+    },
+    {
+      name: "github_publish_repo",
+      arguments: {
+        path: "/workspace/site",
+        repo: "demo-site",
+        message: "Publish demo site",
+      },
+    },
+    {
+      name: "finish_task",
+      arguments: { summary: "Saved the report to MDHUB and code to GitHub." },
+    },
+  ];
+  const { requests } = await modelFixture(t, (index) => calls[index]);
+
+  const files: Record<string, string> = {};
+  const runner = computerFixture({ files }).runner;
+  const githubCalls: { url: string; method: string; body: unknown }[] = [];
+  let repoExists = false;
+  const githubFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = String(init?.method ?? "GET");
+    const path = new URL(url).pathname;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    githubCalls.push({ url, method, body });
+    const respond = (value: unknown, status = 200) =>
+      new Response(JSON.stringify(value), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    if (method === "GET" && path === "/user") return respond({ login: "octo", name: "Octo" });
+    if (method === "GET" && path === "/repos/octo/demo-site")
+      return repoExists
+        ? respond({
+            name: "demo-site",
+            full_name: "octo/demo-site",
+            html_url: "https://github.com/octo/demo-site",
+            default_branch: "main",
+            private: true,
+          })
+        : respond({ message: "Not Found" }, 404);
+    if (method === "POST" && path === "/user/repos") {
+      repoExists = true;
+      return respond({
+        name: "demo-site",
+        full_name: "octo/demo-site",
+        html_url: "https://github.com/octo/demo-site",
+        default_branch: "main",
+        private: (body as { private?: boolean }).private,
+      });
+    }
+    if (method === "GET" && path.includes("/git/ref/heads/"))
+      return respond({ message: "Not Found" }, 404);
+    if (method === "PUT" && path.includes("/contents/index.html"))
+      return respond({ commit: { sha: "seed-1" } });
+    if (method === "GET" && path.endsWith("/git/commits/seed-1"))
+      return respond({ sha: "seed-1", tree: { sha: "tree-seed" } });
+    if (method === "POST" && path.endsWith("/git/blobs")) return respond({ sha: "blob-1" });
+    if (method === "POST" && path.endsWith("/git/trees")) return respond({ sha: "tree-1" });
+    if (method === "POST" && path.endsWith("/git/commits")) return respond({ sha: "commit-1" });
+    if (method === "PATCH" && path.includes("/git/refs/heads/")) return respond({ ok: true });
+    if (method === "POST" && path.endsWith("/git/refs")) return respond({ ok: true });
+    return respond({ message: `unexpected ${method} ${path}` }, 404);
+  }) as typeof fetch;
+  const mdhubCalls: { url: string; method: string; body: unknown }[] = [];
+  const mdhubFetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    const method = String(init?.method ?? "GET");
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    mdhubCalls.push({ url, method, body });
+    return new Response(
+      JSON.stringify({ doc: { id: "doc_1", title: "Quarterly report", status: "draft" } }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const server = await createApp(
+    db,
+    {
+      mode: "sample",
+      port: 8787,
+      host: "127.0.0.1",
+      publicUrl: "http://localhost:8787",
+      dataDir: directory,
+      agentBackend: "model",
+      intelligenceApiKey: "test-project-key-never-sent",
+      model: "openai/fixture",
+      googleRedirectUri: "http://localhost:8787/api/google/callback",
+      allowedOrigins: [],
+      computerEnabled: true,
+      encryptionKey: Buffer.alloc(32, 7).toString("base64"),
+    },
+    { docker: runner, githubFetch },
+  );
+  try {
+    const task = await server.agent.createTask("owner", {
+      prompt: "Write a quarterly report and publish the site source.",
+    });
+    files[`/workspace/tasks/${task.id}/report.md`] = "# Quarterly report\n\nFindings.";
+    files[`/workspace/tasks/${task.id}/site/index.html`] = "<h1>Demo</h1>";
+    files[`/workspace/tasks/${task.id}/site/assets/app.js`] = "console.log('demo')";
+    assert.ok(server.agent.github);
+    await server.agent.github.connect("owner", "github_pat_model_test");
+    server.agent.setMdhub(
+      "owner",
+      new MdhubClient(
+        { apiBase: "https://mdhub.test", token: "mdhub_pat_model_test", pollIntervalSec: 10 },
+        mdhubFetch,
+      ),
+    );
+    await server.agent.worker.tick();
+    const result = await server.agent.detail("owner", task.id);
+    assert.equal(result.task.status, "succeeded", result.task.error ?? result.task.question);
+    assert.equal(result.task.state.mdhubDocId, "doc_1");
+    assert.equal(result.task.state.mdhubDocTitle, "Quarterly report");
+    assert.equal(result.task.state.githubRepoUrl, "https://github.com/octo/demo-site");
+    assert.equal(
+      result.task.state.githubCommitUrl,
+      "https://github.com/octo/demo-site/commit/commit-1",
+    );
+    const docCall = mdhubCalls.find((call) => call.method === "POST");
+    assert.deepEqual(docCall?.body, {
+      title: "Quarterly report",
+      markdown: "# Quarterly report\n\nFindings.",
+    });
+    const repoCall = githubCalls.find((call) => call.url.endsWith("/user/repos"));
+    assert.deepEqual(repoCall?.body, { name: "demo-site", private: true, auto_init: false });
+    const treeCall = githubCalls.find((call) => call.url.endsWith("/git/trees"));
+    assert.deepEqual(
+      (treeCall?.body as { tree: { path: string }[] }).tree.map((entry) => entry.path).sort(),
+      ["assets/app.js", "index.html"],
+    );
+    assert.ok(requests[0].body.includes('"name":"mdhub_create_doc"'));
+    assert.ok(requests[0].body.includes('"name":"github_publish_repo"'));
   } finally {
     await server.agent.stop();
     await db.close();

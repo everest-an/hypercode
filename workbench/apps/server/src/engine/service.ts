@@ -31,6 +31,7 @@ import type { Config } from "../config.ts";
 import type { Store } from "../db.ts";
 import { AppError } from "../errors.ts";
 import type { Files } from "../files.ts";
+import type { GithubClient, GithubService } from "../github.ts";
 import { backgroundFailure } from "../log.ts";
 import type { MdhubClient } from "../mdhub.ts";
 import { sendPush } from "../push.ts";
@@ -53,6 +54,8 @@ export class AgentService {
   mdhub?: MdhubClient;
   /** Versioned HTML site projects published by tasks/chat (App Builder). */
   sites?: Sites;
+  /** Per-owner GitHub code publishing connection. */
+  github?: GithubService;
   /** Shared-account runtime: one MDHUB client per workspace owner. */
   private readonly mdhubByOwner = new Map<string, MdhubClient>();
   private maintenance?: ReturnType<typeof setInterval>;
@@ -109,6 +112,11 @@ export class AgentService {
     }
     if (this.config.sharedAccounts) return undefined;
     return this.mdhub;
+  }
+  /** Resolve the GitHub client for a specific workspace owner. */
+  async githubFor(owner?: string): Promise<GithubClient | undefined> {
+    if (!this.github || !owner) return undefined;
+    return this.github.client(owner);
   }
   start() {
     this.worker.start();

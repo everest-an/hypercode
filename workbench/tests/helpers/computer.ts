@@ -69,6 +69,7 @@ export function fixture(
     inspect?: ReturnType<typeof sandbox>;
     missing?: boolean;
     owner?: string;
+    files?: Record<string, string>;
   } = {},
 ) {
   const identity = computerIdentity(config, options.owner ?? "owner");
@@ -101,10 +102,35 @@ export function fixture(
           /* fall through with defaults */
         }
         const path = payload.path ?? "/workspace";
-        if (payload.operation === "list") return ok(JSON.stringify({ path, entries: [] }));
-        if (payload.operation === "read") return ok(JSON.stringify({ path, text: "" }));
+        const files = options.files ?? {};
+        const prefix = path === "/workspace" ? "/workspace/" : `${path.replace(/\/+$/, "")}/`;
+        if (payload.operation === "list") {
+          const entries = Object.entries(files)
+            .filter(([filePath]) => filePath.startsWith(prefix))
+            .map(([filePath, text]) => {
+              const remainder = filePath.slice(prefix.length);
+              const slash = remainder.indexOf("/");
+              if (slash >= 0) {
+                const name = remainder.slice(0, slash);
+                return { name, path: `${prefix}${name}`, type: "directory", size: 0 };
+              }
+              return { name: remainder, path: filePath, type: "file", size: Buffer.byteLength(text) };
+            })
+            .filter(
+              (entry, index, all) =>
+                all.findIndex((candidate) => candidate.path === entry.path) === index,
+            );
+          return ok(JSON.stringify({ path, entries }));
+        }
+        if (payload.operation === "read")
+          return ok(JSON.stringify({ path, text: files[path] ?? "" }));
         if (payload.operation === "read_binary" || payload.operation === "read_pdf")
-          return ok(JSON.stringify({ path, base64: "" }));
+          return ok(
+            JSON.stringify({
+              path,
+              base64: Buffer.from(files[path] ?? "").toString("base64"),
+            }),
+          );
         return ok(JSON.stringify({ path }));
       }
       return options.command ? options.command() : ok("hello\n");

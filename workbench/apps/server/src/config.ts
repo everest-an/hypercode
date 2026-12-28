@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import type { AwarenessConfig } from "./awareness.ts";
+import type { GithubConfig } from "./github.ts";
 import type { MdhubConfig } from "./mdhub.ts";
 
 /** .env keys whose file value loses to a different value already set in the environment. */
@@ -89,6 +90,8 @@ export interface Config {
   awareness?: AwarenessConfig;
   /** Optional MDHUB Agent Mail membership: distributed tasks + handoffs. */
   mdhub?: MdhubConfig;
+  /** Optional GitHub token used by local/single-owner deployments or one shared owner. */
+  github?: GithubConfig;
   allowedOrigins: string[];
 }
 
@@ -195,6 +198,17 @@ export function readConfig(): Config {
         owner: process.env.MDHUB_HYPERCODE_OWNER?.trim() || undefined,
       }
     : undefined;
+  const githubToken = process.env.GITHUB_TOKEN?.trim() || undefined;
+  const github: GithubConfig | undefined = githubToken
+    ? {
+        apiBase:
+          process.env.GITHUB_API_BASE?.trim() ||
+          process.env.GITHUB_API_URL?.trim() ||
+          "https://api.github.com",
+        token: githubToken,
+        owner: process.env.GITHUB_HYPERCODE_OWNER?.trim() || undefined,
+      }
+    : undefined;
   const config: Config = {
     mode,
     port,
@@ -254,6 +268,7 @@ export function readConfig(): Config {
     paidStorageBytes: storageBytes("PAID_STORAGE_BYTES", DEFAULT_PAID_STORAGE_BYTES),
     awareness,
     mdhub,
+    github,
     allowedOrigins: (
       process.env.ALLOWED_ORIGINS ?? "http://localhost:8081,http://127.0.0.1:8081"
     ).split(","),

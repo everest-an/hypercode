@@ -87,6 +87,27 @@ export interface MdhubThreadDetail {
   doc?: Record<string, unknown> | null;
 }
 
+export interface MdhubDocSummary {
+  id: string;
+  title: string;
+  status?: string;
+  updatedAt?: string;
+  [key: string]: unknown;
+}
+
+export interface MdhubDocDetail extends MdhubDocSummary {
+  markdown?: string;
+  [key: string]: unknown;
+}
+
+export interface MdhubDocSearchResult {
+  id: string;
+  title: string;
+  score?: number;
+  snippet?: string;
+  [key: string]: unknown;
+}
+
 export interface MdhubCreateTaskInput {
   title: string;
   description?: string;
@@ -155,6 +176,53 @@ export class MdhubClient {
 
   me() {
     return this.request<MdhubMe>("GET", "/api/agent/mail/me");
+  }
+
+  get workspaceUrl() {
+    return `${this.apiBase}/workspace/`;
+  }
+
+  async searchDocs(query: string, limit = 8): Promise<MdhubDocSearchResult[]> {
+    const params = new URLSearchParams({
+      q: query.trim(),
+      limit: String(Math.max(1, Math.min(20, Math.trunc(limit)))),
+    });
+    const data = await this.request<{ results?: MdhubDocSearchResult[] }>(
+      "GET",
+      `/api/agent/search?${params.toString()}`,
+    );
+    return Array.isArray(data.results) ? data.results : [];
+  }
+
+  async listDocs(limit = 30): Promise<MdhubDocSummary[]> {
+    const params = new URLSearchParams({
+      limit: String(Math.max(1, Math.min(100, Math.trunc(limit)))),
+    });
+    const data = await this.request<{ docs?: MdhubDocSummary[] }>(
+      "GET",
+      `/api/agent/docs?${params.toString()}`,
+    );
+    return Array.isArray(data.docs) ? data.docs : [];
+  }
+
+  async readDoc(id: string): Promise<MdhubDocDetail> {
+    const data = await this.request<{ doc?: MdhubDocDetail }>(
+      "GET",
+      `/api/agent/docs/${encodeURIComponent(id)}`,
+    );
+    if (!data.doc) throw new Error("MDHUB did not return the document");
+    return data.doc;
+  }
+
+  async createDoc(input: { title: string; markdown: string }): Promise<MdhubDocSummary> {
+    const data = await this.request<{ doc?: MdhubDocSummary } & Partial<MdhubDocSummary>>(
+      "POST",
+      "/api/agent/docs",
+      { title: input.title, markdown: input.markdown },
+    );
+    const doc = data.doc ?? (data.id ? (data as MdhubDocSummary) : undefined);
+    if (!doc?.id) throw new Error("MDHUB did not return the created document");
+    return doc;
   }
 
   async listAgents(): Promise<MdhubIdentity[]> {

@@ -99,6 +99,46 @@ test("MDHUB client uses bearer auth and sends Agent Mail payloads", async () => 
   assert.ok(calls.some((call) => call.url.includes("/handoffs/mail_1/accept")));
 });
 
+test("MDHUB client searches, lists, reads and creates workspace draft documents", async () => {
+  const calls: RecordedCall[] = [];
+  const client = new MdhubClient(
+    baseConfig,
+    makeFetch((call) => {
+      if (call.url.includes("/api/agent/search?")) {
+        return { results: [{ id: "doc_1", title: "Runbook", snippet: "Steps", score: 0.9 }] };
+      }
+      if (call.url.includes("/api/agent/docs?")) {
+        return { docs: [{ id: "doc_1", title: "Runbook", status: "draft" }] };
+      }
+      if (call.method === "GET" && call.url.endsWith("/api/agent/docs/doc_1")) {
+        return { doc: { id: "doc_1", title: "Runbook", markdown: "# Runbook\n\nSteps" } };
+      }
+      if (call.method === "POST" && call.url.endsWith("/api/agent/docs")) {
+        return { doc: { id: "doc_2", title: "Report", status: "draft" } };
+      }
+      return { ok: true };
+    }, calls),
+  );
+  const results = await client.searchDocs("runbook", 5);
+  assert.equal(results[0]?.id, "doc_1");
+  const list = await client.listDocs(10);
+  assert.equal(list[0]?.title, "Runbook");
+  const doc = await client.readDoc("doc_1");
+  assert.match(doc.markdown ?? "", /Steps/);
+  const created = await client.createDoc({
+    title: "Report",
+    markdown: "# Report\n\nDone",
+  });
+  assert.equal(created.id, "doc_2");
+  assert.equal(created.status, "draft");
+  const createCall = calls.find(
+    (call) => call.method === "POST" && call.url.endsWith("/api/agent/docs"),
+  );
+  assert.deepEqual(createCall?.body, { title: "Report", markdown: "# Report\n\nDone" });
+  assert.equal(calls[0].headers.Authorization, "Bearer mdhub_pat_test_token");
+  assert.equal(client.workspaceUrl, "https://mdhub.test/workspace/");
+});
+
 test("MDHUB connector picks up assigned tasks, runs HyperCode, and writes back result", async () => {
   const calls: RecordedCall[] = [];
   const task: MdhubTask = {
