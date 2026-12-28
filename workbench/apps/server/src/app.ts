@@ -11,7 +11,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import { emailDraftSchema, proposalSchema, type Artifact } from "../../../packages/domain/src/index.ts";
+import { emailDraftSchema, proposalSchema, type Artifact, type Site } from "../../../packages/domain/src/index.ts";
 import { createBundleStream, gunzipBody, parseBundle } from "./bundle.ts";
 import { storageLimitFor } from "./config.ts";
 import { ActionService } from "./actions.ts";
@@ -29,7 +29,8 @@ import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
 import { Files, isHtmlArtifact, mimeForName } from "./files.ts";
-import { Sites } from "./sites.ts";
+import { Sites, type SiteDnsResolver } from "./sites.ts";
+import { Shares } from "./shares.ts";
 import { GithubService } from "./github.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { MailboxService } from "./mailbox.ts";
@@ -163,7 +164,11 @@ export function callbackPage(heading: string, returnOrigin?: string, connected =
 export async function createApp(
   db: Store,
   config: Config,
-  options: { docker?: DockerRunner; githubFetch?: typeof fetch } = {},
+  options: {
+    docker?: DockerRunner;
+    githubFetch?: typeof fetch;
+    siteDns?: SiteDnsResolver;
+  } = {},
 ) {
   assertApiDeploymentConfig(config);
   try {
@@ -176,7 +181,8 @@ export async function createApp(
   }
   const auth = await createAuth(db, config),
     files = new Files(db, config, auth),
-    sites = new Sites(db, config),
+    sites = new Sites(db, config, Date.now, { dns: options.siteDns }),
+    shares = new Shares(db, config, files),
     google = new GoogleAuth(db, config),
     mailbox = new MailboxService(db, config, files),
     workspace = new WorkspaceService(db, config, files, google, mailbox);
@@ -239,6 +245,20 @@ export async function createApp(
   const pairing = new Pairing(config);
   const knowledge = new KnowledgeService(db, files, config);
   const app = new Hono<{ Variables: { owner: string } }>();
+  const decorateSite = (owner: string, site: Site): Site => ({
+    ...site,
+    downloadUrl: auth.sign(owner, `/api/sites/${site.id}/download`, 24 * 60 * 60 * 1000),
+    versions: site.versions.map((version) => ({
+      ...version,
+      downloadUrl: auth.sign(
+        owner,
+        `/api/sites/${site.id}/versions/${version.id}/download`,
+        24 * 60 * 60 * 1000,
+      ),
+    })),
+  });
+  const decorateSites = (owner: string, list: Site[]) =>
+    list.map((site) => decorateSite(owner, site));
   const recordRum = createRumLogger();
   const origins = new Set([...config.allowedOrigins, new URL(config.publicUrl).origin]);
   app.use("*", async (c, next) => {
@@ -730,13 +750,10 @@ export async function createApp(
     if (payload) recordRum(ip, payload);
     return c.json({ ok: true });
   });
-  // Public, unguessable-token preview for versioned site projects. HTML runs
-  // in an opaque sandbox origin and cannot call the app API.
-  app.get("/api/site-preview/:token/*", async (c) => {
-    const token = c.req.param("token");
-    const path = c.req.param("*") || "";
-    const found = await sites.preview(token, path);
-    if (!found) return c.text("Site preview not found", 404);
+  const siteFileResponse = (
+    c: Context,
+    found: { file: { mimeType: string }; bytes: Uint8Array },
+  ) => {
     const html = found.file.mimeType === "text/html";
     c.header("Content-Type", html ? "text/html; charset=utf-8" : found.file.mimeType);
     c.header("Cache-Control", "no-store");
@@ -748,10 +765,75 @@ export async function createApp(
       );
     }
     return c.body(new Uint8Array(found.bytes));
+  };
+  // Public, unguessable-token preview for versioned site projects. HTML runs
+  // in an opaque sandbox origin and cannot call the app API.
+  app.get("/api/site-preview/:token/*", async (c) => {
+    const token = c.req.param("token");
+    const path = c.req.param("*") || "";
+    const found = await sites.preview(token, path);
+    if (!found) return c.text("Site preview not found", 404);
+    return siteFileResponse(c, found);
+  });
+  // Public share links for Files. Tokens are unguessable and expire; active
+  // content is never served inline.
+  app.get("/api/share/:token", async (c) => {
+    const resolved = await shares.resolve(c.req.param("token"));
+    if (!resolved) return c.text("Share link not found", 404);
+    if (resolved.expired) return c.text("Share link expired", 410);
+    const { file, bytes } = resolved;
+    const mime = file.mimeType || "application/octet-stream";
+    const inline =
+      mime === "application/pdf" || mime === "application/json" || mime.startsWith("image/") || mime.startsWith("text/");
+    c.header("Content-Type", inline ? mime : "application/octet-stream");
+    c.header("Cache-Control", "no-store");
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header(
+      "Content-Disposition",
+      `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+    );
+    if (mime === "text/html")
+      c.header(
+        "Content-Security-Policy",
+        "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; font-src data: https:; connect-src 'none'; frame-ancestors 'self'",
+      );
+    return c.body(new Uint8Array(bytes));
+  });
+  const platformHosts = new Set(
+    [...origins].map((origin) => {
+      try {
+        return new URL(origin).hostname.toLowerCase();
+      } catch {
+        return "";
+      }
+    }),
+  );
+  platformHosts.add(new URL(config.publicUrl).hostname.toLowerCase());
+  platformHosts.add("localhost");
+  platformHosts.add("127.0.0.1");
+  app.use("*", async (c, next) => {
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") return next();
+    if (
+      c.req.path.startsWith("/api/") ||
+      c.req.path.startsWith("/internal/") ||
+      c.req.path.startsWith("/copilotkit")
+    )
+      return next();
+    const forwarded = c.req.header("x-forwarded-host");
+    const rawHost = (forwarded ?? c.req.header("host") ?? new URL(c.req.url).host)
+      .split(",")[0]
+      .trim()
+      .toLowerCase();
+    const host = rawHost.split(":")[0].replace(/\.$/, "");
+    if (!host || platformHosts.has(host)) return next();
+    const found = await sites.publicByHost(host, c.req.path);
+    if (found === undefined) return next();
+    if (found === null) return c.text("Site not found", 404);
+    return siteFileResponse(c, found);
   });
   app.use("/api/*", async (c, next) => {
     const signedRoute =
-      /^\/api\/files\/[^/]+\/(?:content|preview)$|^\/api\/browsers\/[^/]+\/(?:preview|console|stream|navigate)$/.test(
+      /^\/api\/files\/[^/]+\/(?:content|preview)$|^\/api\/browsers\/[^/]+\/(?:preview|console|stream|navigate)$|^\/api\/sites\/[^/]+\/(?:download|versions\/[^/]+\/download)$/.test(
         c.req.path,
       );
     const owner =
@@ -818,7 +900,7 @@ export async function createApp(
       browser.reachable(),
       sites.list(c.get("owner")),
     ]);
-    snapshot.sites = ownerSites;
+    snapshot.sites = decorateSites(c.get("owner"), ownerSites);
     snapshot.browsers = snapshot.browsers.map((s) => browser.decorate(c.get("owner"), s));
     // A configured worker that does not answer is offline, not ready.
     snapshot.connections = snapshot.connections.map((connection) =>
@@ -1208,8 +1290,12 @@ export async function createApp(
       },
     });
   });
-  app.get("/api/sites", async (c) => c.json(await sites.list(c.get("owner"))));
-  app.get("/api/sites/:id", async (c) => c.json(await sites.get(c.get("owner"), c.req.param("id"))));
+  app.get("/api/sites", async (c) =>
+    c.json(decorateSites(c.get("owner"), await sites.list(c.get("owner")))),
+  );
+  app.get("/api/sites/:id", async (c) =>
+    c.json(decorateSite(c.get("owner"), await sites.get(c.get("owner"), c.req.param("id")))),
+  );
   app.get("/api/sites/:id/diff", async (c) => {
     const from = c.req.query("from");
     const to = c.req.query("to");
@@ -1220,11 +1306,73 @@ export async function createApp(
       }),
     );
   });
+  const serveArchive = async (
+    c: Context,
+    owner: string,
+    siteId: string,
+    versionId?: string,
+  ) => {
+    const archive = await sites.archive(owner, siteId, versionId);
+    c.header("Content-Type", "application/zip");
+    c.header(
+      "Content-Disposition",
+      `attachment; filename*=UTF-8''${encodeURIComponent(archive.filename)}`,
+    );
+    return c.body(new Uint8Array(archive.bytes));
+  };
+  app.get("/api/sites/:id/download", async (c) =>
+    serveArchive(c, c.get("owner"), c.req.param("id")),
+  );
+  app.get("/api/sites/:id/versions/:versionId/download", async (c) =>
+    serveArchive(c, c.get("owner"), c.req.param("id"), c.req.param("versionId")),
+  );
+  app.post("/api/sites/:id/domains", async (c) => {
+    const body = z.object({ domain: z.string().trim().min(3).max(260) }).parse(await c.req.json());
+    const result = await sites.bindDomain(c.get("owner"), c.req.param("id"), body.domain);
+    return c.json({ ...result, site: decorateSite(c.get("owner"), result.site) }, 201);
+  });
+  app.post("/api/sites/:id/domains/:domain/verify", async (c) => {
+    const result = await sites.verifyDomain(
+      c.get("owner"),
+      c.req.param("id"),
+      c.req.param("domain"),
+    );
+    return c.json({ ...result, site: decorateSite(c.get("owner"), result.site) });
+  });
+  app.delete("/api/sites/:id/domains/:domain", async (c) => {
+    const result = await sites.removeDomain(
+      c.get("owner"),
+      c.req.param("id"),
+      c.req.param("domain"),
+    );
+    return c.json({ ...result, site: decorateSite(c.get("owner"), result.site) });
+  });
   app.post("/api/sites/:id/rollback", async (c) => {
     const body = z.object({ versionId: z.string().min(1).max(64) }).parse(await c.req.json());
-    return c.json(await sites.rollback(c.get("owner"), c.req.param("id"), body.versionId));
+    return c.json(
+      decorateSite(
+        c.get("owner"),
+        await sites.rollback(c.get("owner"), c.req.param("id"), body.versionId),
+      ),
+    );
   });
   app.delete("/api/sites/:id", async (c) => c.json(await sites.remove(c.get("owner"), c.req.param("id"))));
+  app.get("/api/files/:id/shares", async (c) => {
+    await files.get(c.get("owner"), c.req.param("id"));
+    return c.json(await shares.list(c.get("owner"), c.req.param("id")));
+  });
+  app.post("/api/files/:id/shares", async (c) => {
+    const body = z
+      .object({ expiresInDays: z.number().int().min(1).max(30).optional() })
+      .parse((await c.req.json().catch(() => ({}))) ?? {});
+    return c.json(
+      await shares.create(c.get("owner"), c.req.param("id"), body),
+      201,
+    );
+  });
+  app.delete("/api/shares/:id", async (c) =>
+    c.json(await shares.remove(c.get("owner"), c.req.param("id"))),
+  );
   app.get("/api/browsers/:id/console", async (c) => {
     const owner = c.get("owner");
     const id = c.req.param("id");
@@ -1340,5 +1488,7 @@ export async function createApp(
     pairing,
     awareness,
     mdhub,
+    shares,
+    sites,
   };
 }

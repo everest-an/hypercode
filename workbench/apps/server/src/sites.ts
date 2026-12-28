@@ -1,10 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { resolveCname, resolveTxt } from "node:dns/promises";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type {
   Site,
   SiteChanges,
   SiteDiff,
+  SiteDomain,
   SiteFile,
   SiteGithubLink,
   SiteVersion,
@@ -14,11 +16,35 @@ import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 import { mimeForName } from "./files.ts";
 import { diffSiteFiles } from "./site-diff.ts";
+import { createZip } from "./zip.ts";
 
 const MAX_FILES = 120;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 25 * 1024 * 1024;
 const MAX_VERSIONS = 10;
+const MAX_DOMAINS = 10;
+
+export interface SiteDnsResolver {
+  resolveTxt(host: string): Promise<string[][]>;
+  resolveCname(host: string): Promise<string[]>;
+}
+
+function normalizeDomain(value: string) {
+  const host = value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .split("/")[0]
+    .split(":")[0]
+    .replace(/\.$/, "");
+  if (
+    !host ||
+    host.length > 253 ||
+    !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)
+  )
+    throw new AppError("Enter a valid domain name", 422);
+  return host;
+}
 
 export type PublishFile = { path: string; bytes: Uint8Array };
 
@@ -34,11 +60,36 @@ function safeSitePath(value: string) {
 }
 
 export class Sites {
+  private readonly dns: SiteDnsResolver;
   constructor(
     private readonly db: Store,
     private readonly config: Config,
     private readonly now: () => number = Date.now,
-  ) {}
+    options: { dns?: SiteDnsResolver } = {},
+  ) {
+    this.dns = options.dns ?? { resolveTxt, resolveCname };
+  }
+
+  private domainTarget() {
+    return (
+      this.config.siteDomainTarget?.trim().toLowerCase().replace(/\.$/, "") ||
+      "sites.awareliquid.ai"
+    );
+  }
+
+  private assertOwnedDomain(host: string) {
+    const platformHost = new URL(this.config.publicUrl).hostname.toLowerCase();
+    const blocked = [
+      platformHost,
+      "awareliquid.ai",
+      "cloud.awareliquid.ai",
+      "acme.cloud.awareliquid.ai",
+    ];
+    if (blocked.some((base) => host === base || host.endsWith(`.${base}`)))
+      throw new AppError("Choose a domain you own, not a HyperCode platform domain", 422);
+    if (host === "localhost" || host.endsWith(".localhost"))
+      throw new AppError("Enter a public domain name", 422);
+  }
 
   private baseUrl() {
     return this.config.publicUrl.replace(/\/+$/, "");
@@ -252,9 +303,118 @@ export class Sites {
       versions,
       createdAt: existing?.createdAt ?? createdAt,
       updatedAt: createdAt,
+      ...(existing?.domains?.length ? { domains: existing.domains } : {}),
     };
     await this.db.put(owner, "sites", site);
     return this.decorate(site);
+  }
+
+  async archive(owner: string, idOrName: string, versionId?: string) {
+    const source = await this.source(owner, idOrName, versionId);
+    const safeName =
+      source.site.name
+        .replace(/[^a-zA-Z0-9._-]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 60) || "site";
+    const bytes = createZip(source.files.map((file) => ({ path: file.path, bytes: file.bytes })));
+    return {
+      filename: `${safeName}-${source.version.id.slice(0, 8)}.zip`,
+      bytes,
+      versionId: source.version.id,
+    };
+  }
+
+  async bindDomain(owner: string, idOrName: string, rawDomain: string) {
+    const site = await this.resolveSite(owner, idOrName);
+    const host = normalizeDomain(rawDomain);
+    this.assertOwnedDomain(host);
+    const existing = site.domains?.find((domain) => domain.host === host);
+    if (existing)
+      return this.domainResponse(site, existing);
+    if ((site.domains?.length ?? 0) >= MAX_DOMAINS)
+      throw new AppError(`A site supports at most ${MAX_DOMAINS} custom domains`, 409);
+    const allSites = await this.db.scan<Site>("sites");
+    if (
+      allSites.some((record) =>
+        record.value.domains?.some((domain) => domain.host === host),
+      )
+    )
+      throw new AppError("This domain is already connected to another site", 409);
+    const domain: SiteDomain = {
+      host,
+      token: `hypercode-site-${randomBytes(16).toString("hex")}`,
+      status: "pending",
+      createdAt: new Date(this.now()).toISOString(),
+    };
+    const next: Site = { ...site, domains: [...(site.domains ?? []), domain] };
+    await this.db.put(owner, "sites", next);
+    return this.domainResponse(next, domain);
+  }
+
+  private domainResponse(site: Site, domain: SiteDomain) {
+    const target = this.domainTarget();
+    return {
+      site: this.decorate(site),
+      domain,
+      instructions: {
+        txt: { name: `_hypercode-site.${domain.host}`, value: domain.token },
+        cname: { host: domain.host, target },
+        targetUrl: `https://${domain.host}/`,
+      },
+    };
+  }
+
+  async verifyDomain(owner: string, idOrName: string, rawDomain: string) {
+    const site = await this.resolveSite(owner, idOrName);
+    const host = normalizeDomain(rawDomain);
+    const domain = site.domains?.find((candidate) => candidate.host === host);
+    if (!domain) throw new AppError("Domain is not connected to this site", 404);
+    const target = this.domainTarget();
+    const txtRecords = await this.dns.resolveTxt(`_hypercode-site.${host}`).catch(() => []);
+    const txtMatched = txtRecords.some((record) =>
+      record.join("").split(/\s+/).includes(domain.token),
+    );
+    const cnames = await this.dns.resolveCname(host).catch(() => []);
+    const cnameMatched = cnames.some(
+      (record) => record.toLowerCase().replace(/\.$/, "") === target,
+    );
+    const verified = txtMatched || cnameMatched;
+    const updated: SiteDomain = {
+      ...domain,
+      ...(verified
+        ? { status: "verified" as const, verifiedAt: new Date(this.now()).toISOString() }
+        : {}),
+    };
+    const next: Site = {
+      ...site,
+      domains: (site.domains ?? []).map((candidate) =>
+        candidate.host === host ? updated : candidate,
+      ),
+    };
+    await this.db.put(owner, "sites", next);
+    return {
+      ...this.domainResponse(next, updated),
+      verification: {
+        verified,
+        txtMatched,
+        cnameMatched,
+        expectedTxt: domain.token,
+        target,
+      },
+    };
+  }
+
+  async removeDomain(owner: string, idOrName: string, rawDomain: string) {
+    const site = await this.resolveSite(owner, idOrName);
+    const host = normalizeDomain(rawDomain);
+    if (!site.domains?.some((domain) => domain.host === host))
+      throw new AppError("Domain is not connected to this site", 404);
+    const next: Site = {
+      ...site,
+      domains: (site.domains ?? []).filter((domain) => domain.host !== host),
+    };
+    await this.db.put(owner, "sites", next);
+    return { site: this.decorate(next), removed: host };
   }
 
   async rollback(owner: string, id: string, versionId: string) {
@@ -288,33 +448,60 @@ export class Sites {
     }
   }
 
+  private async readSiteFilePath(siteId: string, version: SiteVersion, rawPath: string) {
+    let requested = rawPath.replace(/^\/+/, "");
+    try {
+      requested = decodeURIComponent(requested);
+    } catch {
+      return undefined;
+    }
+    const relative = requested ? safeSitePath(requested) : version.entry;
+    const file =
+      version.files.find((candidate) => candidate.path === relative) ??
+      (!relative.includes(".") || !/\.[a-z0-9]+$/i.test(relative)
+        ? version.files.find((candidate) => candidate.path === `${relative}.html`)
+        : undefined);
+    if (!file) return undefined;
+    try {
+      const bytes = await readFile(
+        join(this.versionDir(siteId, version.id), ...file.path.split("/")),
+      );
+      return { file, bytes };
+    } catch {
+      return undefined;
+    }
+  }
+
   async preview(token: string, rawPath: string) {
     if (!/^[a-f0-9]{32,64}$/i.test(token)) return undefined;
     const records = await this.db.scan<Site>("sites");
     for (const record of records) {
       const version = record.value.versions.find((candidate) => candidate.previewToken === token);
       if (!version) continue;
-      let requested = rawPath.replace(/^\/+/, "");
-      try {
-        requested = decodeURIComponent(requested);
-      } catch {
-        return undefined;
-      }
-      const relative = requested ? safeSitePath(requested) : version.entry;
-      const file =
-        version.files.find((candidate) => candidate.path === relative) ??
-        (!relative.includes(".") || !/\.[a-z0-9]+$/i.test(relative)
-          ? version.files.find((candidate) => candidate.path === `${relative}.html`)
-          : undefined);
-      if (!file) return undefined;
-      try {
-        const bytes = await readFile(
-          join(this.versionDir(record.value.id, version.id), ...file.path.split("/")),
-        );
-        return { file, bytes };
-      } catch {
-        return undefined;
-      }
+      return await this.readSiteFilePath(record.value.id, version, rawPath);
+    }
+    return undefined;
+  }
+
+  /**
+   * Resolve a request Host header to a verified custom domain.
+   * Returns undefined when the host is not bound, null when bound but the file
+   * is missing, or the file response when found.
+   */
+  async publicByHost(hostHeader: string, rawPath: string) {
+    const host = hostHeader.trim().toLowerCase().replace(/\.$/, "");
+    if (!host) return undefined;
+    const records = await this.db.scan<Site>("sites");
+    for (const record of records) {
+      const bound = record.value.domains?.some(
+        (domain) => domain.host === host && domain.status === "verified",
+      );
+      if (!bound) continue;
+      const active = record.value.versions.find(
+        (version) => version.id === record.value.activeVersionId,
+      );
+      if (!active) return null;
+      return (await this.readSiteFilePath(record.value.id, active, rawPath)) ?? null;
     }
     return undefined;
   }

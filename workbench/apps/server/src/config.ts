@@ -92,6 +92,8 @@ export interface Config {
   mdhub?: MdhubConfig;
   /** Optional GitHub token used by local/single-owner deployments or one shared owner. */
   github?: GithubConfig;
+  /** CNAME target shown for custom site domains. */
+  siteDomainTarget?: string;
   allowedOrigins: string[];
 }
 
@@ -269,6 +271,7 @@ export function readConfig(): Config {
     awareness,
     mdhub,
     github,
+    siteDomainTarget: process.env.SITE_DOMAIN_TARGET?.trim() || undefined,
     allowedOrigins: (
       process.env.ALLOWED_ORIGINS ?? "http://localhost:8081,http://127.0.0.1:8081"
     ).split(","),

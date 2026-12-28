@@ -195,6 +195,13 @@ export interface SiteGithubLink {
   commitUrl: string;
   linkedAt?: string;
 }
+export interface SiteDomain {
+  host: string;
+  token: string;
+  status: "pending" | "verified";
+  createdAt: string;
+  verifiedAt?: string;
+}
 export interface SiteVersion {
   id: string;
   createdAt: string;
@@ -203,6 +210,7 @@ export interface SiteVersion {
   files: SiteFile[];
   previewToken: string;
   previewUrl?: string;
+  downloadUrl?: string;
   changes?: SiteChanges;
   github?: SiteGithubLink;
 }
@@ -244,7 +252,9 @@ export interface Site {
   createdAt: string;
   updatedAt: string;
   previewUrl?: string;
+  downloadUrl?: string;
   entry?: string;
+  domains?: SiteDomain[];
 }
 
 export interface Workspace {

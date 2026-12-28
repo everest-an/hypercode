@@ -8,6 +8,7 @@ import Edit3 from "lucide-react-native/dist/esm/icons/pen-line.js";
 import ExternalLink from "lucide-react-native/dist/esm/icons/external-link.js";
 import FileText from "lucide-react-native/dist/esm/icons/file-text.js";
 import Globe2 from "lucide-react-native/dist/esm/icons/earth.js";
+import Link2 from "lucide-react-native/dist/esm/icons/link-2.js";
 import MailIcon from "lucide-react-native/dist/esm/icons/mail.js";
 import Reply from "lucide-react-native/dist/esm/icons/reply.js";
 import RotateCw from "lucide-react-native/dist/esm/icons/rotate-cw.js";
@@ -746,6 +747,22 @@ function versionChangeLabel(changes: NonNullable<Site["versions"][number]["chang
   return parts.join(" · ");
 }
 
+interface DomainInstructions {
+  txt: { name: string; value: string };
+  cname: { host: string; target: string };
+}
+interface DomainResult {
+  site: Site;
+  instructions?: DomainInstructions;
+  verification?: {
+    verified: boolean;
+    txtMatched: boolean;
+    cnameMatched: boolean;
+    expectedTxt: string;
+    target: string;
+  };
+}
+
 function SiteDetail({ siteId }: { siteId: string }) {
   const { api, refresh, close, notify } = useWorkspace();
   const [site, setSite] = useState<Site>();
@@ -753,6 +770,10 @@ function SiteDetail({ siteId }: { siteId: string }) {
   const [busy, setBusy] = useState("");
   const [diff, setDiff] = useState<SiteDiff>();
   const [diffVersionId, setDiffVersionId] = useState<string>();
+  const [domainInput, setDomainInput] = useState("");
+  const [domainBusy, setDomainBusy] = useState("");
+  const [domainNote, setDomainNote] = useState("");
+  const [instructions, setInstructions] = useState<DomainInstructions>();
   useEffect(() => {
     let active = true;
     setError("");
@@ -799,6 +820,70 @@ function SiteDetail({ siteId }: { siteId: string }) {
       setBusy("");
     }
   }
+  async function addDomain() {
+    if (!site || !domainInput.trim()) return;
+    setDomainBusy("add");
+    setDomainNote("");
+    setError("");
+    try {
+      const result = await api.request<DomainResult>(`/api/sites/${site.id}/domains`, {
+        domain: domainInput.trim(),
+      });
+      setSite(result.site);
+      setDomainInput("");
+      if (result.instructions) setInstructions(result.instructions);
+      setDomainNote("Domain added. Add the DNS records, then verify.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDomainBusy("");
+    }
+  }
+  async function verifyDomain(host: string) {
+    if (!site) return;
+    setDomainBusy(`verify:${host}`);
+    setDomainNote("");
+    setError("");
+    try {
+      const result = await api.request<DomainResult>(
+        `/api/sites/${site.id}/domains/${encodeURIComponent(host)}/verify`,
+        {},
+      );
+      setSite(result.site);
+      if (result.verification?.verified) {
+        setDomainNote(`${host} is verified.`);
+        setInstructions(undefined);
+      } else if (result.verification) {
+        setDomainNote(
+          `Not verified yet — TXT ${result.verification.txtMatched ? "found" : "missing"}, CNAME ${
+            result.verification.cnameMatched ? "found" : "missing"
+          }.`,
+        );
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDomainBusy("");
+    }
+  }
+  async function removeDomain(host: string) {
+    if (!site) return;
+    setDomainBusy(`remove:${host}`);
+    setError("");
+    try {
+      const result = await api.request<DomainResult>(
+        `/api/sites/${site.id}/domains/${encodeURIComponent(host)}`,
+        undefined,
+        "DELETE",
+      );
+      setSite(result.site);
+      setDomainNote(`Removed ${host}.`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDomainBusy("");
+    }
+  }
   const active = site?.versions.find((version) => version.id === site.activeVersionId);
   return (
     <Sheet
@@ -836,6 +921,17 @@ function SiteDetail({ siteId }: { siteId: string }) {
                     Open preview
                   </Button>
                 )}
+                {(active?.downloadUrl || site.downloadUrl) && (
+                  <Button
+                    small
+                    icon={Download}
+                    onPress={() =>
+                      void Linking.openURL((active?.downloadUrl ?? site.downloadUrl) as string)
+                    }
+                  >
+                    Download ZIP
+                  </Button>
+                )}
                 {active?.github?.url && (
                   <Button small onPress={() => void Linking.openURL(active.github!.url)}>
                     GitHub repo
@@ -844,6 +940,85 @@ function SiteDetail({ siteId }: { siteId: string }) {
               </View>
             </View>
             {!!active?.note && <Text style={s.muted}>{active.note}</Text>}
+          </Card>
+          <Card style={{ gap: 10 }}>
+            <SectionHeading title="Custom domains" />
+            <Text style={s.small}>
+              Connect a domain you own. Add the TXT and CNAME records shown below, then verify.
+              Traffic is served by HyperCode after the domain is verified and the edge certificate
+              is enabled for the host.
+            </Text>
+            {(site.domains ?? []).map((domain) => (
+              <View
+                key={domain.host}
+                style={[
+                  s.between,
+                  { gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.line },
+                ]}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text selectable style={s.text}>
+                    {domain.host}
+                  </Text>
+                  <Text style={s.small}>
+                    {domain.status === "verified" ? "Verified" : "Pending DNS verification"}
+                    {domain.verifiedAt ? ` · ${dateLabel(domain.verifiedAt)}` : ""}
+                  </Text>
+                </View>
+                <View style={[s.row, { gap: 6, flexWrap: "wrap" }]}>
+                  <Chip>{domain.status}</Chip>
+                  {domain.status !== "verified" && (
+                    <Button
+                      small
+                      busy={domainBusy === `verify:${domain.host}`}
+                      onPress={() => void verifyDomain(domain.host)}
+                    >
+                      Verify
+                    </Button>
+                  )}
+                  <Button
+                    small
+                    danger
+                    busy={domainBusy === `remove:${domain.host}`}
+                    onPress={() => void removeDomain(domain.host)}
+                  >
+                    Remove
+                  </Button>
+                </View>
+              </View>
+            ))}
+            {instructions && (
+              <View style={{ gap: 4 }}>
+                <Text selectable style={s.small}>
+                  TXT {instructions.txt.name} = {instructions.txt.value}
+                </Text>
+                <Text selectable style={s.small}>
+                  CNAME {instructions.cname.host} → {instructions.cname.target}
+                </Text>
+              </View>
+            )}
+            {!!domainNote && <Text style={s.small}>{domainNote}</Text>}
+            <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+              <View style={{ flex: 1, minWidth: 180 }}>
+                <Field
+                  label="Custom domain"
+                  value={domainInput}
+                  onChangeText={setDomainInput}
+                  placeholder="www.example.com"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+              </View>
+              <Button
+                small
+                primary
+                busy={domainBusy === "add"}
+                disabled={!domainInput.trim()}
+                onPress={() => void addDomain()}
+              >
+                Add domain
+              </Button>
+            </View>
           </Card>
           <View style={{ gap: 10 }}>
             <SectionHeading title="Versions" />
@@ -872,6 +1047,14 @@ function SiteDetail({ siteId }: { siteId: string }) {
                     >
                       Changes
                     </Button>
+                    {version.downloadUrl && (
+                      <Button
+                        small
+                        onPress={() => void Linking.openURL(version.downloadUrl as string)}
+                      >
+                        ZIP
+                      </Button>
+                    )}
                     {version.id !== site.activeVersionId && (
                       <Button
                         small
@@ -946,8 +1129,33 @@ function SiteDetail({ siteId }: { siteId: string }) {
   );
 }
 
+interface FileShareView {
+  id: string;
+  fileId: string;
+  fileName: string;
+  createdAt: string;
+  expiresAt: string;
+  downloads: number;
+  expired: boolean;
+  url: string;
+}
+
 function FileDetail({ file: f }: { file: Artifact }) {
   const { api, refresh, open, close } = useWorkspace();
+  const [shares, setShares] = useState<FileShareView[]>([]);
+  const [shareBusy, setShareBusy] = useState("");
+  useEffect(() => {
+    let active = true;
+    void api
+      .request<FileShareView[]>(`/api/files/${f.id}/shares`)
+      .then((value) => {
+        if (active) setShares(value);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [api, f.id]);
   const [values, setValues] = useState<Record<string, string | boolean>>(() =>
     Object.fromEntries(
       (f.fields || [])
@@ -995,6 +1203,32 @@ function FileDetail({ file: f }: { file: Artifact }) {
       else throw new Error("Sharing is not available on this device.");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+  async function createShareLink() {
+    setShareBusy("create");
+    setError("");
+    try {
+      const share = await api.request<FileShareView>(`/api/files/${f.id}/shares`, {
+        expiresInDays: 7,
+      });
+      setShares((current) => [share, ...current.filter((item) => item.id !== share.id)]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setShareBusy("");
+    }
+  }
+  async function revokeShareLink(id: string) {
+    setShareBusy(`revoke:${id}`);
+    setError("");
+    try {
+      await api.request(`/api/shares/${id}`, undefined, "DELETE");
+      setShares((current) => current.filter((item) => item.id !== id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setShareBusy("");
     }
   }
   return (
@@ -1059,7 +1293,57 @@ function FileDetail({ file: f }: { file: Artifact }) {
         >
           Attach to email
         </Button>
+        <Button
+          icon={Link2}
+          busy={shareBusy === "create"}
+          onPress={() => void createShareLink()}
+        >
+          Create share link
+        </Button>
       </View>
+      {shares.length > 0 && (
+        <Card style={{ gap: 8, marginBottom: 18 }}>
+          <SectionHeading title="Share links" />
+          <Text style={s.small}>
+            Public links expire after 7 days and can be revoked at any time. Anyone with the link
+            can view or download this file.
+          </Text>
+          {shares.map((item) => (
+            <View
+              key={item.id}
+              style={[
+                s.between,
+                { gap: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.line },
+              ]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text selectable numberOfLines={2} style={s.small}>
+                  {item.url}
+                </Text>
+                <Text style={s.small}>
+                  {item.expired ? "Expired" : `Expires ${dateLabel(item.expiresAt)}`} ·{" "}
+                  {item.downloads} download{item.downloads === 1 ? "" : "s"}
+                </Text>
+              </View>
+              <View style={[s.row, { gap: 6 }]}>
+                {!item.expired && (
+                  <Button small onPress={() => void Linking.openURL(item.url)}>
+                    Open
+                  </Button>
+                )}
+                <Button
+                  small
+                  danger
+                  busy={shareBusy === `revoke:${item.id}`}
+                  onPress={() => void revokeShareLink(item.id)}
+                >
+                  Revoke
+                </Button>
+              </View>
+            </View>
+          ))}
+        </Card>
+      )}
       {isPdf && f.fields && f.fields.length > 0 && (
         <Card>
           <SectionHeading title="Fill this form" />

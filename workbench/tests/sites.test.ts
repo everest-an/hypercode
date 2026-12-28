@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { createApp } from "../apps/server/src/app.ts";
-import type { SiteDiff } from "../packages/domain/src/index.ts";
+import type { Site, SiteDiff } from "../packages/domain/src/index.ts";
 import type { Config } from "../apps/server/src/config.ts";
 import { createStore } from "../apps/server/src/db.ts";
 import { Sites } from "../apps/server/src/sites.ts";
@@ -151,6 +151,161 @@ test("sites publish multi-file versions, serve sandboxed previews and roll back"
     assert.deepEqual(await sites.list("owner"), []);
     assert.equal(await sites.preview(firstToken, "index.html"), undefined);
   } finally {
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("sites export ZIPs, bind and verify custom domains and serve verified hosts", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-sites-domain-"));
+  const db = await createStore();
+  let txtRecords: string[][] = [];
+  let cnameRecords: string[] = [];
+  const config: Config = {
+    mode: "sample",
+    port: 8787,
+    host: "127.0.0.1",
+    publicUrl: "http://localhost:8787",
+    dataDir: directory,
+    agentBackend: "sample",
+    intelligenceApiKey: "test-project-key-never-sent",
+    googleRedirectUri: "http://localhost:8787/api/google/callback",
+    allowedOrigins: [],
+    siteDomainTarget: "sites.example.test",
+  };
+  const server = await createApp(db, config, {
+    siteDns: {
+      resolveTxt: async () => txtRecords,
+      resolveCname: async () => cnameRecords,
+    },
+  });
+  try {
+    const site = await server.sites.publish("owner", {
+      name: "Domain Demo",
+      files: [
+        { path: "index.html", bytes: Buffer.from("<h1>Domain demo</h1>") },
+        { path: "app.js", bytes: Buffer.from("console.log('domain')") },
+      ],
+    });
+    const archive = await server.sites.archive("owner", site.id);
+    assert.match(archive.filename, /^Domain-Demo-[a-f0-9]{8}\.zip$/);
+    assert.equal(archive.bytes.readUInt32LE(0), 0x04034b50);
+    const downloadUrl = server.auth.sign("owner", `/api/sites/${site.id}/download`, 600_000);
+    const parsedDownload = new URL(downloadUrl);
+    const downloadResponse = await server.app.request(
+      parsedDownload.pathname + parsedDownload.search,
+    );
+    assert.equal(downloadResponse.status, 200);
+    assert.match(downloadResponse.headers.get("content-type") ?? "", /application\/zip/);
+
+    const session = await server.auth.issue("owner");
+    const headers = {
+      Authorization: `Bearer ${session.token}`,
+      "Content-Type": "application/json",
+    };
+    const bindResponse = await server.app.request(`/api/sites/${site.id}/domains`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ domain: "www.Example.com" }),
+    });
+    assert.equal(bindResponse.status, 201);
+    const bound = (await bindResponse.json()) as {
+      site: Site;
+      domain: { host: string; token: string; status: string };
+      instructions: {
+        txt: { name: string; value: string };
+        cname: { host: string; target: string };
+      };
+    };
+    assert.equal(bound.domain.host, "www.example.com");
+    assert.equal(bound.domain.status, "pending");
+    assert.equal(bound.instructions.txt.name, "_hypercode-site.www.example.com");
+    assert.equal(bound.instructions.txt.value, bound.domain.token);
+    assert.equal(bound.instructions.cname.target, "sites.example.test");
+
+    const unverifiedResponse = await server.app.request(
+      `/api/sites/${site.id}/domains/www.example.com/verify`,
+      { method: "POST", headers, body: "{}" },
+    );
+    assert.equal(unverifiedResponse.status, 200);
+    const unverified = (await unverifiedResponse.json()) as {
+      domain: { status: string };
+      verification: { verified: boolean };
+    };
+    assert.equal(unverified.verification.verified, false);
+    assert.equal(unverified.domain.status, "pending");
+
+    txtRecords = [[bound.domain.token]];
+    const verifiedResponse = await server.app.request(
+      `/api/sites/${site.id}/domains/www.example.com/verify`,
+      { method: "POST", headers, body: "{}" },
+    );
+    assert.equal(verifiedResponse.status, 200);
+    const verified = (await verifiedResponse.json()) as {
+      site: Site;
+      domain: { status: string };
+      verification: { verified: boolean; txtMatched: boolean; cnameMatched: boolean };
+    };
+    assert.equal(verified.verification.verified, true);
+    assert.equal(verified.verification.txtMatched, true);
+    assert.equal(verified.verification.cnameMatched, false);
+    assert.equal(verified.domain.status, "verified");
+    assert.equal(verified.site.domains?.[0]?.status, "verified");
+
+    const hostResponse = await server.app.request("http://www.example.com/");
+    assert.equal(hostResponse.status, 200);
+    assert.match(hostResponse.headers.get("content-type") ?? "", /text\/html/);
+    assert.match(hostResponse.headers.get("content-security-policy") ?? "", /sandbox allow-scripts/);
+    assert.equal(await hostResponse.text(), "<h1>Domain demo</h1>");
+    const missingHost = await server.app.request("http://www.example.com/missing.txt");
+    assert.equal(missingHost.status, 404);
+    assert.equal(await server.sites.publicByHost("unknown.example.com", "/"), undefined);
+
+    const secondSite = await server.sites.publish("owner", {
+      name: "Other site",
+      files: [{ path: "index.html", bytes: Buffer.from("<h1>Other</h1>") }],
+    });
+    const conflictResponse = await server.app.request(`/api/sites/${secondSite.id}/domains`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ domain: "www.example.com" }),
+    });
+    assert.equal(conflictResponse.status, 409);
+    const platformResponse = await server.app.request(`/api/sites/${site.id}/domains`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ domain: "cloud.awareliquid.ai" }),
+    });
+    assert.equal(platformResponse.status, 422);
+
+    const republished = await server.sites.publish("owner", {
+      name: "Domain Demo",
+      files: [{ path: "index.html", bytes: Buffer.from("<h1>Domain demo v2</h1>") }],
+    });
+    assert.equal(republished.domains?.[0]?.status, "verified");
+
+    cnameRecords = ["sites.example.test."];
+    txtRecords = [];
+    const cnameVerifyResponse = await server.app.request(
+      `/api/sites/${site.id}/domains/www.example.com/verify`,
+      { method: "POST", headers, body: "{}" },
+    );
+    const cnameVerified = (await cnameVerifyResponse.json()) as {
+      verification: { verified: boolean; cnameMatched: boolean };
+    };
+    assert.equal(cnameVerified.verification.verified, true);
+    assert.equal(cnameVerified.verification.cnameMatched, true);
+
+    const removeResponse = await server.app.request(
+      `/api/sites/${site.id}/domains/www.example.com`,
+      { method: "DELETE", headers },
+    );
+    assert.equal(removeResponse.status, 200);
+    const removed = (await removeResponse.json()) as { site: Site };
+    assert.deepEqual(removed.site.domains ?? [], []);
+    assert.equal(await server.sites.publicByHost("www.example.com", "/"), undefined);
+  } finally {
+    await server.agent.stop();
     await db.close();
     await rm(directory, { recursive: true, force: true });
   }
