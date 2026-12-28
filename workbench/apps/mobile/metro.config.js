@@ -7,6 +7,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (platform === "web" && (moduleName === "text-encoding" || moduleName.startsWith("text-encoding/"))) {
     return { type: "sourceFile", filePath: path.resolve(__dirname, "src/text-encoding-web.ts") };
   }
+  if (platform === "web" && (moduleName === "graphql" || moduleName.startsWith("graphql/"))) {
+    return { type: "sourceFile", filePath: path.resolve(__dirname, "src/graphql-web-shim.ts") };
+  }
   if (moduleName === "jose" || moduleName.startsWith("jose/")) {
     return context.resolveRequest(
       { ...context, unstable_conditionNames: ["browser", "require", "import"] },
