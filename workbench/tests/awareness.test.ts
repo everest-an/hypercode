@@ -655,6 +655,42 @@ test("stopping the connector cancels and reports an in-flight trigger", async ()
   assert.equal((result.body as { status: string }).status, "cancelled");
 });
 
+test("recall caches briefly, bypasses with force, invalidates on record and backs off after failures", async () => {
+  const calls: RecordedCall[] = [];
+  let fail = false;
+  const client = new AwarenessClient(
+    { ...baseConfig, apiKey: "aw_test_key", memoryId: "mem_cache" },
+    makeFetch((call) => {
+      if (call.url.endsWith("/memories/mem_cache/retrieve")) {
+        if (fail)
+          return new Response(JSON.stringify({ error: "down" }), {
+            status: 503,
+            headers: { "Content-Type": "application/json" },
+          });
+        return { results: [{ content: "cached fact", score: 0.8 }] };
+      }
+      if (call.url.endsWith("/memories/mem_cache/content")) return { ok: true };
+      return {};
+    }, calls),
+  );
+  const retrieves = () => calls.filter((call) => call.url.endsWith("/memories/mem_cache/retrieve")).length;
+  assert.equal((await client.recall("same question", 3))[0]?.content, "cached fact");
+  assert.equal((await client.recall(" Same Question ", 3))[0]?.content, "cached fact");
+  assert.equal(retrieves(), 1, "cache hit avoids a second network call");
+  await client.recall("same question", 3, undefined, { force: true });
+  assert.equal(retrieves(), 2, "force bypasses the cache");
+  await client.record("new fact");
+  await client.recall("same question", 3);
+  assert.equal(retrieves(), 3, "record invalidates the recall cache");
+  fail = true;
+  await assert.rejects(client.recall("failing query", 3));
+  fail = false;
+  assert.deepEqual(await client.recall("failing query", 3), []);
+  assert.equal(retrieves(), 4, "a failure opens backoff so chat does not wait again");
+  await client.recall("failing query", 3, undefined, { force: true });
+  assert.equal(retrieves(), 5, "explicit recall bypasses backoff");
+});
+
 test("a failed human response delivery is retried instead of being consumed", async () => {
   const calls: RecordedCall[] = [];
   const trigger: AwarenessTrigger = { id: "trg_answer", prompt: "ask me", title: "Answer" };

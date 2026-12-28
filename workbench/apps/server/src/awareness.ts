@@ -96,10 +96,20 @@ function trimTrailingSlash(value: string) {
   return value.replace(/\/+$/, "");
 }
 
+function envMs(name: string, fallback: number, min = 0, max = 3_600_000) {
+  const raw = Number(process.env[name]);
+  return Number.isFinite(raw) ? Math.max(min, Math.min(max, raw)) : fallback;
+}
+
 export class AwarenessClient {
   private key: string;
   private memory: string;
   private resolving?: Promise<void>;
+  private readonly recallCache = new Map<
+    string,
+    { expiresAt: number; results: AwarenessRecallItem[] }
+  >();
+  private recallFailedAt = 0;
 
   constructor(
     readonly config: AwarenessConfig,
@@ -186,35 +196,66 @@ export class AwarenessClient {
     }
   }
 
-  async recall(query: string, limit = 5, memoryId?: string): Promise<AwarenessRecallItem[]> {
+  async recall(
+    query: string,
+    limit = 5,
+    memoryId?: string,
+    options: { timeoutMs?: number; force?: boolean } = {},
+  ): Promise<AwarenessRecallItem[]> {
     await this.resolveCredentials();
     const mid = memoryId?.trim() || this.memory;
     if (!mid) return [];
-    const data = await this.request<{ results?: AwarenessRecallItem[] }>(
-      "POST",
-      `/memories/${encodeURIComponent(mid)}/retrieve`,
-      {
-        query,
-        custom_kwargs: {
-          limit: Math.max(1, Math.min(20, Number(limit) || 5)),
-          use_hybrid_search: true,
+    const boundedLimit = Math.max(1, Math.min(20, Number(limit) || 5));
+    const cacheKey = `${mid}|${boundedLimit}|${query.trim().toLowerCase()}`;
+    const now = Date.now();
+    if (!options.force) {
+      const cached = this.recallCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) return cached.results;
+      if (cached) this.recallCache.delete(cacheKey);
+      const backoffMs = envMs("AWARENESS_RECALL_BACKOFF_MS", 60_000);
+      if (this.recallFailedAt && now - this.recallFailedAt < backoffMs) return [];
+    }
+    try {
+      const data = await this.request<{ results?: AwarenessRecallItem[] }>(
+        "POST",
+        `/memories/${encodeURIComponent(mid)}/retrieve`,
+        {
+          query,
+          custom_kwargs: {
+            limit: boundedLimit,
+            use_hybrid_search: true,
+          },
         },
-      },
-    );
-    const results = Array.isArray(data?.results) ? data.results : [];
-    return results
-      .filter((item) => item && typeof item.content === "string" && item.content.trim())
-      .map((item) => ({
-        content: String(item.content).slice(0, 1600),
-        score: typeof item.score === "number" ? item.score : undefined,
-        metadata: item.metadata ?? null,
-      }));
+        { timeoutMs: options.timeoutMs ?? 30_000 },
+      );
+      const results = Array.isArray(data?.results) ? data.results : [];
+      const items = results
+        .filter((item) => item && typeof item.content === "string" && item.content.trim())
+        .map((item) => ({
+          content: String(item.content).slice(0, 1600),
+          score: typeof item.score === "number" ? item.score : undefined,
+          metadata: item.metadata ?? null,
+        }));
+      this.recallFailedAt = 0;
+      const ttl = envMs("AWARENESS_RECALL_CACHE_MS", 120_000);
+      if (ttl > 0) {
+        if (this.recallCache.size >= 100) {
+          const oldest = this.recallCache.keys().next().value;
+          if (oldest !== undefined) this.recallCache.delete(oldest);
+        }
+        this.recallCache.set(cacheKey, { expiresAt: Date.now() + ttl, results: items });
+      }
+      return items;
+    } catch (error) {
+      if (!options.force) this.recallFailedAt = Date.now();
+      throw error;
+    }
   }
 
   async record(content: string, title?: string): Promise<Record<string, unknown>> {
     await this.resolveCredentials();
     if (!this.memory) throw new Error("Awareness memory id is not configured");
-    return this.request<Record<string, unknown>>(
+    const result = await this.request<Record<string, unknown>>(
       "POST",
       `/memories/${encodeURIComponent(this.memory)}/content`,
       {
@@ -225,6 +266,9 @@ export class AwarenessClient {
         },
       },
     );
+    this.recallCache.clear();
+    this.recallFailedAt = 0;
+    return result;
   }
 
   async registerDevice(runtime?: string) {
