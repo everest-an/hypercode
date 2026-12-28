@@ -693,7 +693,7 @@ function WorkspaceShell({
                 {!!title?.subtitle && <Text style={s.muted}>{title.subtitle}</Text>}
               </View>
               <View style={[s.row, { gap: 8 }]}>
-                {section === "chat" && richThreads && (
+                {section === "chat" && (
                   <IconButton
                     icon={SquarePen}
                     label={t("Start a new side chat")}
@@ -769,7 +769,7 @@ function WorkspaceShell({
               {section === "chat" && <ComputerEntry />}
             </View>
             <View style={{ position: "absolute", right: 0, top: 16 }}>
-              {section === "chat" && richThreads && (
+              {section === "chat" && (
                 <View style={{ position: "absolute", right: 44, top: 0 }}>
                   <IconButton
                     icon={SquarePen}
@@ -841,7 +841,7 @@ function WorkspaceShell({
               }}
             >
               <AgentStatus />
-              {richThreads ? (
+              {richThreads && (
                 <>
                   <ErrorNotice error={threadsError} />
                   {threadsError ? (
@@ -849,47 +849,35 @@ function WorkspaceShell({
                   ) : threadsLoading ? (
                     <ActivityIndicator color={colors.blueDark} />
                   ) : null}
-                  {!threadsLoading && selection.id !== mainId && (
-                    <Text style={[s.small, { textAlign: "center", marginBottom: 8 }]}>
-                      {t("Side chat")}
-                    </Text>
-                  )}
-                  <Suspense
-                    fallback={
-                      <View style={{ paddingVertical: 36, alignItems: "center" }}>
-                        <ActivityIndicator color={colors.blueDark} />
-                      </View>
-                    }
-                  >
-                    {(chatVisited || section === "chat") &&
-                      visited.map((thread) => (
-                        <View
-                          key={thread.id}
-                          style={{ display: selection.id === thread.id ? "flex" : "none", flex: 1 }}
-                        >
-                          <ChatScreen
-                            thread={thread}
-                            active={section === "chat" && selection.id === thread.id}
-                            prompt={selection.id === thread.id ? prompt : undefined}
-                            quote={selection.id === thread.id ? quote : undefined}
-                          />
-                        </View>
-                      ))}
-                  </Suspense>
                 </>
-              ) : (
-                <Suspense
-                  fallback={
-                    <View style={{ paddingVertical: 36, alignItems: "center" }}>
-                      <ActivityIndicator color={colors.blueDark} />
-                    </View>
-                  }
-                >
-                  {(chatVisited || section === "chat") && (
-                    <ChatScreen prompt={prompt} quote={quote} active={section === "chat"} />
-                  )}
-                </Suspense>
               )}
+              {!threadsLoading && selection.id !== mainId && (
+                <Text style={[s.small, { textAlign: "center", marginBottom: 8 }]}>
+                  {t("Side chat")}
+                </Text>
+              )}
+              <Suspense
+                fallback={
+                  <View style={{ paddingVertical: 36, alignItems: "center" }}>
+                    <ActivityIndicator color={colors.blueDark} />
+                  </View>
+                }
+              >
+                {(chatVisited || section === "chat") &&
+                  visited.map((thread) => (
+                    <View
+                      key={thread.id}
+                      style={{ display: selection.id === thread.id ? "flex" : "none", flex: 1 }}
+                    >
+                      <ChatScreen
+                        thread={thread}
+                        active={section === "chat" && selection.id === thread.id}
+                        prompt={selection.id === thread.id ? prompt : undefined}
+                        quote={selection.id === thread.id ? quote : undefined}
+                      />
+                    </View>
+                  ))}
+              </Suspense>
             </View>
           </View>
           {!isWide && (

@@ -255,7 +255,8 @@ export function ChatScreen({
     update: updateComposer,
   } = useComposerSettings();
   const selection = thread || { id: "local", existing: false };
-  const threadId = richThreads ? selection.id : "local-main";
+  const isLocalMain = !richThreads && selection.id === mainId;
+  const threadId = richThreads ? selection.id : isLocalMain ? "local-main" : selection.id;
   const agentId = `hypercode-${threadId}`;
   const { agent, isReady } = useAgent({ agentId, runtimeAgentId: "default", threadId });
   const { copilotkit } = useCopilotKit();
@@ -381,7 +382,7 @@ export function ChatScreen({
               () => copilotkit.connectAgent({ agent }),
               (onError) => copilotkit.subscribe({ onError }),
             );
-        } else {
+        } else if (isLocalMain) {
           const { messages } = await api.request<{ messages: Message[] }>("/api/conversation");
           if (active) agent.setMessages(messages);
         }
@@ -412,7 +413,7 @@ export function ChatScreen({
       replay.unsubscribe();
       if (richThreads) void agent.detachActiveRun().catch(() => {});
     };
-  }, [agent, agentId, api, copilotkit, isReady, historyAttempt, richThreads, selection.existing]);
+  }, [agent, agentId, api, copilotkit, isLocalMain, isReady, historyAttempt, richThreads, selection.existing]);
   useSpeechRecognitionEvent("start", () => {
     voiceActive.current = true;
     setListening(true);
@@ -1099,7 +1100,7 @@ export function ChatScreen({
     }
   }
   const saveHistory = useCallback(async () => {
-    if (richThreads) {
+    if (richThreads || !isLocalMain) {
       setSaveError("");
       return;
     }
@@ -1121,7 +1122,7 @@ export function ChatScreen({
       }
     }
     throw failure;
-  }, [agent, api, richThreads]);
+  }, [agent, api, isLocalMain, richThreads]);
   const localFallback = useCallback(async () => {
     if (!hasLocalAiRuntime()) return false;
     const messages = agent.messages || [];
@@ -1732,7 +1733,7 @@ export function ChatScreen({
             <Text style={[s.small, { paddingLeft: 4 }]}>On this iPhone…</Text>
           </View>
         )}
-        {!richThreads && (
+        {isLocalMain && (
           <>
             {(w.files.some((file) => file.parentId) ||
               w.browsers.some((browser) => browser.status === "active") ||

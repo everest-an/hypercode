@@ -15,6 +15,7 @@ import { statusLabel } from "./agent-ui";
 import { useAgentWorkspace } from "./agent-workspace";
 import { t } from "./i18n";
 import { Button, Card, colors, Empty, ErrorNotice, SectionHeading, s } from "./ui";
+import { useMuseThread } from "./threads";
 import { useWorkspace } from "./workspace";
 
 type MissionFilter = "All" | "Needs you" | "Running" | "Finished";
@@ -337,6 +338,7 @@ function TaskMissionCard({
 export function MissionControlScreen() {
   const { data, error, refresh } = useAgentWorkspace();
   const { navigate, notify } = useWorkspace();
+  const { start: startChat } = useMuseThread();
   const [filter, setFilter] = useState<MissionFilter>("All");
   const [pinned, setPinned] = useState<string[]>([]);
   const [showAllFinished, setShowAllFinished] = useState(false);
@@ -415,7 +417,7 @@ export function MissionControlScreen() {
             {t("Your cloud agent keeps working while this app is closed.")}
           </Text>
         </View>
-        <Button primary icon={Sparkles} onPress={() => navigate("chat")}>
+        <Button primary icon={Sparkles} onPress={() => startChat()}>
           {t("New task")}
         </Button>
       </View>

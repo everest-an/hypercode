@@ -18,7 +18,7 @@ import ShieldCheck from "lucide-react-native/dist/esm/icons/shield-check.js";
 import Trash2 from "lucide-react-native/dist/esm/icons/trash-2.js";
 import X from "lucide-react-native/dist/esm/icons/x.js";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Linking, Platform, Text, View } from "react-native";
+import { ActivityIndicator, Image, Linking, Platform, ScrollView, Text, View } from "react-native";
 import {
   type ActionProposal,
   type Artifact,
@@ -1140,6 +1140,25 @@ interface FileShareView {
   url: string;
 }
 
+function withDownloadParam(value: string) {
+  return `${value}${value.includes("?") ? "&" : "?"}download=1`;
+}
+
+function triggerWebDownload(value: string) {
+  if (typeof document === "undefined") {
+    void Linking.openURL(value);
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = value;
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.download = "";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
 function FileDetail({ file: f }: { file: Artifact }) {
   const { api, refresh, open, close } = useWorkspace();
   const [shares, setShares] = useState<FileShareView[]>([]);
@@ -1173,6 +1192,44 @@ function FileDetail({ file: f }: { file: Artifact }) {
   const isPdf = f.mimeType === "application/pdf";
   const isImage = f.mimeType.startsWith("image/");
   const isHtml = Boolean(previewUrl);
+  const isAudio = f.mimeType.startsWith("audio/");
+  const isVideo = f.mimeType.startsWith("video/");
+  const isText =
+    !isPdf &&
+    !isImage &&
+    !isHtml &&
+    !isAudio &&
+    !isVideo &&
+    (f.mimeType.startsWith("text/") ||
+      f.mimeType === "application/json" ||
+      /\.(?:md|txt|csv|json|log|ya?ml|xml)$/i.test(f.name));
+  const [textPreview, setTextPreview] = useState<string>();
+  const [textError, setTextError] = useState("");
+  const [textLoading, setTextLoading] = useState(false);
+  useEffect(() => {
+    if (!isText) return;
+    let active = true;
+    const controller = new AbortController();
+    setTextLoading(true);
+    setTextError("");
+    void fetch(url, { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Could not load preview (${response.status})`);
+        const text = await response.text();
+        if (active) setTextPreview(text.slice(0, 200_000));
+      })
+      .catch((e) => {
+        if (active && !(e instanceof Error && e.name === "AbortError"))
+          setTextError(e instanceof Error ? e.message : String(e));
+      })
+      .finally(() => {
+        if (active) setTextLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [isText, url]);
   async function fill() {
     setBusy(true);
     setError("");
@@ -1189,13 +1246,14 @@ function FileDetail({ file: f }: { file: Artifact }) {
   async function share() {
     setError("");
     try {
+      const downloadUrl = withDownloadParam(url);
       if (Platform.OS === "web") {
-        await Linking.openURL(url);
+        triggerWebDownload(downloadUrl);
         return;
       }
       const extension = f.name.includes(".") ? f.name.split(".").pop() : "bin";
       const target = `${FileSystem.cacheDirectory}${f.id}.${extension}`;
-      await FileSystem.downloadAsync(url, target, {
+      await FileSystem.downloadAsync(downloadUrl, target, {
         headers: { Authorization: `Bearer ${api.token}` },
       });
       if (await Sharing.isAvailableAsync())
@@ -1269,12 +1327,60 @@ function FileDetail({ file: f }: { file: Artifact }) {
             />
           </Card>
         )
+      ) : isText ? (
+        <Card style={{ gap: 8 }}>
+          <Text style={s.small}>Text preview</Text>
+          {textLoading ? (
+            <ActivityIndicator />
+          ) : textError ? (
+            <ErrorNotice error={textError} />
+          ) : (
+            <ScrollView style={{ maxHeight: 360 }} nestedScrollEnabled>
+              <Text
+                selectable
+                style={{
+                  fontFamily: Platform.OS === "web" ? "monospace" : "Courier",
+                  fontSize: 12,
+                  lineHeight: 18,
+                  color: colors.text,
+                }}
+              >
+                {textPreview ?? ""}
+              </Text>
+            </ScrollView>
+          )}
+          {(textPreview?.length ?? 0) >= 200_000 && (
+            <Text style={s.small}>Preview truncated at 200,000 characters.</Text>
+          )}
+        </Card>
+      ) : isAudio || isVideo ? (
+        Platform.OS === "web" ? (
+          <Card>
+            {isAudio ? (
+              <audio controls src={url} style={{ width: "100%" }} />
+            ) : (
+              <video
+                controls
+                src={url}
+                style={{ width: "100%", maxHeight: 430, borderRadius: 14, background: "#000" }}
+              />
+            )}
+          </Card>
+        ) : (
+          <Card>
+            <Empty
+              icon={FileText}
+              title={isAudio ? "Audio file" : "Video file"}
+              detail="Download or share to play on this device."
+            />
+          </Card>
+        )
       ) : (
         <Card>
           <Empty
             icon={FileText}
             title="File ready to share"
-            detail="Use Save or share to send this file to another app, or attach it to an email."
+            detail="No inline preview for this file type. Download or share it to open in another app."
           />
         </Card>
       )}
@@ -1284,8 +1390,13 @@ function FileDetail({ file: f }: { file: Artifact }) {
             {Platform.OS === "web" ? "Open preview in new tab" : "Open preview"}
           </Button>
         )}
+        {Platform.OS === "web" && !previewUrl && (
+          <Button icon={Globe2} onPress={() => void Linking.openURL(url)}>
+            Open in new tab
+          </Button>
+        )}
         <Button icon={Download} onPress={() => void share()}>
-          {Platform.OS === "web" ? "Open / download" : "Save or share"}
+          {Platform.OS === "web" ? "Download" : "Save or share"}
         </Button>
         <Button
           icon={Send}

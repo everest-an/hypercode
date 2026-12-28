@@ -41,7 +41,9 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
   const handledPrompt = useRef(0);
   const enabled = workspace.runtime.richThreads === true;
   const [selection, setSelection] = useState<Selection>({ id: "local", existing: false });
-  const [visited, setVisited] = useState<Selection[]>([]);
+  const [visited, setVisited] = useState<Selection[]>(() =>
+    enabled ? [] : [{ id: "local", existing: false }],
+  );
   const [mainId, setMainId] = useState("local");
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState("");

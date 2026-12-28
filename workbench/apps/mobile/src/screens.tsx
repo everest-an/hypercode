@@ -949,7 +949,7 @@ export function FilesScreen() {
       const form = new FormData();
       const blob = asset.file ?? (await (await fetch(asset.uri)).blob());
       form.append("file", blob, asset.name);
-      return api.request<Artifact>("/api/files", form);
+      return api.request<Artifact>("/api/files", form, "POST", 180_000);
     }
     const result = await FileSystem.uploadAsync(api.url("/api/files"), asset.uri, {
       httpMethod: "POST",
@@ -1028,10 +1028,10 @@ export function FilesScreen() {
   return (
     <View style={{ gap: 20 }}>
       <View style={[s.between, { gap: 10, flexWrap: "wrap" }]}>
-        <Text style={[s.muted, { flex: 1, marginRight: 15 }]}>
+        <Text style={[s.muted, { flex: 1, minWidth: 180, marginRight: 15 }]}>
           Documents, photos and files, with a little room to work.
         </Text>
-        <View style={[s.row, { gap: 8 }]}>
+        <View style={[s.row, { gap: 8, flexShrink: 0, flexWrap: "wrap" }]}>
           <Button small icon={ImageIcon} busy={busy} onPress={() => void addPhoto()}>
             Add photo
           </Button>

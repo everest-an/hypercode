@@ -358,13 +358,33 @@ export function TabletSidebar({
             </View>
           )
         ) : (
-          <SidebarRow
-            active={section === "chat"}
-            icon={MessageCircle}
-            label={t("Main chat")}
-            detail={w.mode === "sample" ? t("Saved in this workspace") : t("Your conversation")}
-            onPress={() => go("chat")}
-          />
+          <View style={{ gap: 2 }}>
+            <SidebarRow
+              active={section === "chat" && selection.id === mainId}
+              icon={MessageCircle}
+              label={t("Main chat")}
+              detail={w.mode === "sample" ? t("Saved in this workspace") : t("Your conversation")}
+              onPress={() => {
+                dismiss();
+                select({ id: mainId, existing: false });
+              }}
+            />
+            {visited
+              .filter((item) => item.id !== mainId)
+              .map((item, index) => (
+                <SidebarRow
+                  key={item.id}
+                  active={section === "chat" && selection.id === item.id}
+                  icon={MessageCircle}
+                  label={t("Side chat {count}", { count: index + 1 })}
+                  detail={t("Open in this app")}
+                  onPress={() => {
+                    dismiss();
+                    select(item);
+                  }}
+                />
+              ))}
+          </View>
         )}
       </ScrollView>
     </View>

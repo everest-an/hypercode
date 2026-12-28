@@ -261,6 +261,23 @@ export async function createApp(
     list.map((site) => decorateSite(owner, site));
   const recordRum = createRumLogger();
   const origins = new Set([...config.allowedOrigins, new URL(config.publicUrl).origin]);
+  const frameAncestors = [
+    "'self'",
+    ...new Set(
+      [...origins]
+        .map((origin) => {
+          try {
+            return new URL(origin).origin;
+          } catch {
+            return undefined;
+          }
+        })
+        .filter((origin): origin is string => Boolean(origin)),
+    ),
+  ].join(" ");
+  const siteCsp =
+    "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; font-src data: https:; connect-src 'none'; frame-ancestors " +
+    frameAncestors;
   app.use("*", async (c, next) => {
     const started = performance.now();
     const origin = c.req.header("origin");
@@ -758,12 +775,7 @@ export async function createApp(
     c.header("Content-Type", html ? "text/html; charset=utf-8" : found.file.mimeType);
     c.header("Cache-Control", "no-store");
     c.header("X-Content-Type-Options", "nosniff");
-    if (html) {
-      c.header(
-        "Content-Security-Policy",
-        "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; font-src data: https:; connect-src 'none'; frame-ancestors 'self'",
-      );
-    }
+    if (html) c.header("Content-Security-Policy", siteCsp);
     return c.body(new Uint8Array(found.bytes));
   };
   // Public, unguessable-token preview for versioned site projects. HTML runs
@@ -792,11 +804,7 @@ export async function createApp(
       "Content-Disposition",
       `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(file.name)}`,
     );
-    if (mime === "text/html")
-      c.header(
-        "Content-Security-Policy",
-        "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; font-src data: https:; connect-src 'none'; frame-ancestors 'self'",
-      );
+    if (mime === "text/html") c.header("Content-Security-Policy", siteCsp);
     return c.body(new Uint8Array(bytes));
   });
   const platformHosts = new Set(
@@ -1162,10 +1170,11 @@ export async function createApp(
     const file = await files.get(c.get("owner"), c.req.param("id"));
     const mime = file.mimeType || "application/octet-stream";
     const inline =
-      mime === "application/pdf" ||
-      mime === "application/json" ||
-      mime.startsWith("image/") ||
-      mime.startsWith("text/");
+      c.req.query("download") !== "1" &&
+      (mime === "application/pdf" ||
+        mime === "application/json" ||
+        mime.startsWith("image/") ||
+        mime.startsWith("text/"));
     c.header("Content-Type", mime);
     c.header("Accept-Ranges", "bytes");
     c.header(
@@ -1203,10 +1212,7 @@ export async function createApp(
     if (!isHtmlArtifact(file)) throw new AppError("This file has no web preview", 404);
     const bytes = await files.bytes(owner, id);
     c.header("Content-Type", "text/html; charset=utf-8");
-    c.header(
-      "Content-Security-Policy",
-      "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; font-src data: https:; connect-src 'none'; frame-ancestors 'self'",
-    );
+    c.header("Content-Security-Policy", siteCsp);
     c.header("Cache-Control", "no-store");
     c.header("X-Content-Type-Options", "nosniff");
     c.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);

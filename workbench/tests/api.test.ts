@@ -170,6 +170,10 @@ test("HTML artifacts get a signed sandboxed preview while downloads stay octet-s
   assert.match(preview.headers.get("content-type") ?? "", /text\/html/);
   assert.match(preview.headers.get("content-security-policy") ?? "", /sandbox allow-scripts/);
   assert.match(preview.headers.get("content-security-policy") ?? "", /connect-src 'none'/);
+  assert.match(
+    preview.headers.get("content-security-policy") ?? "",
+    /frame-ancestors 'self' http:\/\/localhost:8081 http:\/\/localhost:8787/,
+  );
   assert.equal(await preview.text(), html);
   assert.equal(
     (await app.request(`/api/files/${artifact.id}/preview`)).status,
@@ -186,6 +190,9 @@ test("HTML artifacts get a signed sandboxed preview while downloads stay octet-s
     })
   ).json();
   assert.equal(plain.previewUrl, undefined);
+  const attachment = await app.request(`${plain.url}&download=1`);
+  assert.equal(attachment.status, 200);
+  assert.match(attachment.headers.get("content-disposition") ?? "", /^attachment;/);
   assert.equal(
     (
       await app.request(`/api/files/${plain.id}/preview`, {
