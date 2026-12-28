@@ -377,6 +377,70 @@ test("long task pauses for browser sign-in and resumes with the same signed-in p
   assert.ok(requests.some((request) => request.body.includes("pendingBrowserSignIn")));
 });
 
+test("long tasks track plan steps, durable notes and a verification pass", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-model-plan-"));
+  const db = await createStore();
+  const calls: { name: string; arguments: object }[] = [
+    {
+      name: "set_plan",
+      arguments: { steps: ["Collect facts", "Prepare answer"] },
+    },
+    {
+      name: "update_plan_step",
+      arguments: { stepId: "0", status: "succeeded", detail: "Collected the facts" },
+    },
+    {
+      name: "save_task_note",
+      arguments: { key: "outcome", text: "Keep this durable fact" },
+    },
+    {
+      name: "verify_result",
+      arguments: {
+        passed: true,
+        checks: ["Answer matches the request", "No missing facts"],
+      },
+    },
+    {
+      name: "finish_task",
+      arguments: { summary: "Done with verified answer." },
+    },
+  ];
+  await modelFixture(t, (index) => calls[index]);
+  const server = await createApp(db, {
+    mode: "sample",
+    port: 8787,
+    host: "127.0.0.1",
+    publicUrl: "http://localhost:8787",
+    dataDir: directory,
+    agentBackend: "model",
+    intelligenceApiKey: "test-project-key-never-sent",
+    model: "openai/fixture",
+    googleRedirectUri: "http://localhost:8787/api/google/callback",
+    allowedOrigins: [],
+  });
+  try {
+    const task = await server.agent.createTask("owner", {
+      prompt: "Collect the facts and return a verified answer.",
+    });
+    await server.agent.worker.tick();
+    const result = await server.agent.detail("owner", task.id);
+    assert.equal(result.task.status, "succeeded", result.task.error ?? result.task.question);
+    assert.equal(result.task.plan[0]?.status, "succeeded");
+    assert.equal(result.task.plan[0]?.detail, "Collected the facts");
+    const notes = result.task.state.notes as { key: string; text: string }[];
+    assert.equal(notes[0]?.key, "outcome");
+    assert.equal(notes[0]?.text, "Keep this durable fact");
+    const verification = result.task.state.verification as { passed: boolean; checks: string[] };
+    assert.equal(verification.passed, true);
+    assert.equal(verification.checks.length, 2);
+    assert.ok(result.events.some((event) => event.title === "Verification passed"));
+  } finally {
+    await server.agent.stop();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("cloud trigger task treats a text-only model reply as the result instead of waiting", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "hypercode-model-trigger-text-"));
   const db = await createStore();
