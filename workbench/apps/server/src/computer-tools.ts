@@ -165,5 +165,57 @@ export function computerTools(
         return files.import(owner, name, bytes, `Computer: ${path}`);
       },
     ),
+    ...(root
+      ? [
+          tool(
+            "snapshot_computer_workspace",
+            "Save a git snapshot of this task's private /workspace before risky changes",
+            z.object({
+              message: z.string().trim().min(1).max(200).default("checkpoint"),
+            }),
+            async ({ message }) => {
+              await ensureRoot();
+              const command = await computer.execute(
+                owner,
+                {
+                  cwd: root,
+                  command: `set -e; if [ ! -d .git ]; then git init -q; git config user.email hypercode@local; git config user.name HyperCode; fi; git add -A; git commit -q --allow-empty -m ${shellQuote(message)}; git rev-parse --short HEAD`,
+                },
+                { signal: options.signal },
+              );
+              if (command.status !== "succeeded")
+                return { error: command.stderr || "Workspace snapshot failed" };
+              const commit = command.stdout.trim().split(/\r?\n/).at(-1) ?? "";
+              return { commit, message, status: command.status };
+            },
+          ),
+          tool(
+            "restore_computer_workspace",
+            "Restore this task's private /workspace to a snapshot commit (or latest snapshot when omitted)",
+            z.object({
+              commit: z.string().regex(/^[0-9a-f]{4,40}$/i).optional(),
+            }),
+            async ({ commit }) => {
+              await ensureRoot();
+              const ref = commit ?? "HEAD";
+              const command = await computer.execute(
+                owner,
+                {
+                  cwd: root,
+                  command: `set -e; git reset --hard ${ref}; git clean -fd`,
+                },
+                { signal: options.signal },
+              );
+              if (command.status !== "succeeded")
+                return { error: command.stderr || "Workspace restore failed" };
+              return { restored: ref, status: command.status };
+            },
+          ),
+        ]
+      : []),
   ];
+}
+
+function shellQuote(value: string) {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
 }

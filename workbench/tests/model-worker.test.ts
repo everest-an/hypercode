@@ -8,7 +8,7 @@ import { createStore } from "../apps/server/src/db.ts";
 import { createDemoModel, demoModel } from "../apps/server/src/demo/model.ts";
 import type { ActionProposal } from "../packages/domain/src/index.ts";
 import { browserFixture } from "./helpers/browser.ts";
-import { fixture as computerFixture } from "./helpers/computer.ts";
+import { fixture as computerFixture, ok } from "./helpers/computer.ts";
 import { modelFixture } from "./helpers/model.ts";
 
 test("CopilotKit model worker executes server tools and persists the confirmed outcome", async (t) => {
@@ -434,6 +434,65 @@ test("long tasks track plan steps, durable notes and a verification pass", async
     assert.equal(verification.passed, true);
     assert.equal(verification.checks.length, 2);
     assert.ok(result.events.some((event) => event.title === "Verification passed"));
+  } finally {
+    await server.agent.stop();
+    await db.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("task-scoped computer workspaces support git snapshot and restore tools", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "hypercode-model-snapshot-"));
+  const db = await createStore();
+  const calls: { name: string; arguments: object }[] = [
+    {
+      name: "snapshot_computer_workspace",
+      arguments: { message: "before risky edit" },
+    },
+    {
+      name: "restore_computer_workspace",
+      arguments: { commit: "abc1234" },
+    },
+    {
+      name: "finish_task",
+      arguments: { summary: "Snapshotted and restored." },
+    },
+  ];
+  await modelFixture(t, (index) => calls[index]);
+  const runner = computerFixture({ command: async () => ok("abc1234\n") });
+  const server = await createApp(
+    db,
+    {
+      mode: "sample",
+      port: 8787,
+      host: "127.0.0.1",
+      publicUrl: "http://localhost:8787",
+      dataDir: directory,
+      agentBackend: "model",
+      intelligenceApiKey: "test-project-key-never-sent",
+      model: "openai/fixture",
+      googleRedirectUri: "http://localhost:8787/api/google/callback",
+      allowedOrigins: [],
+      computerEnabled: true,
+    },
+    { docker: runner.runner },
+  );
+  try {
+    const task = await server.agent.createTask("owner", {
+      prompt: "Snapshot the workspace, restore it, and finish.",
+    });
+    await server.agent.worker.tick();
+    const result = await server.agent.detail("owner", task.id);
+    assert.equal(result.task.status, "succeeded", result.task.error ?? result.task.question);
+    const commands = (await server.computer.snapshot("owner")).commands;
+    const snapshot = commands.find((command) => command.command.includes("git commit"));
+    const restore = commands.find((command) => command.command.includes("git reset --hard"));
+    assert.ok(snapshot, "snapshot command ran");
+    assert.ok(restore, "restore command ran");
+    assert.equal(snapshot.cwd, `/workspace/tasks/${task.id}`);
+    assert.equal(restore.cwd, `/workspace/tasks/${task.id}`);
+    assert.match(snapshot.command, /before risky edit/);
+    assert.match(restore.command, /abc1234/);
   } finally {
     await server.agent.stop();
     await db.close();
