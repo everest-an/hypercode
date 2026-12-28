@@ -31,6 +31,15 @@ const KNOWN_TYPES: Record<string, string> = {
 /** Never serve active content inline from the app origin. */
 const ACTIVE_CONTENT = new Set(["image/svg+xml", "text/html", "application/xhtml+xml"]);
 
+/** HTML artifacts keep octet-stream downloads but get a sandboxed preview URL. */
+export function isHtmlArtifact(file: Pick<Artifact, "name" | "mimeType">) {
+  return (
+    file.mimeType === "text/html" ||
+    file.mimeType === "application/xhtml+xml" ||
+    /\.html?$/i.test(file.name)
+  );
+}
+
 /** Best-effort MIME type for files that arrive without one (mail, computer exports). */
 export function mimeForName(name: string): string {
   const extension = extname(name).toLowerCase();
@@ -166,6 +175,15 @@ export class Files {
     return {
       ...file,
       url: this.auth.sign(owner, `/api/files/${file.id}/content`, 24 * 60 * 60 * 1000),
+      ...(isHtmlArtifact(file)
+        ? {
+            previewUrl: this.auth.sign(
+              owner,
+              `/api/files/${file.id}/preview`,
+              24 * 60 * 60 * 1000,
+            ),
+          }
+        : {}),
     };
   }
   async list(owner: string) {

@@ -149,6 +149,53 @@ test("file uploads keep photos and generic files with their MIME type", async ()
   assert.equal(content.headers.get("content-type"), "image/png");
   assert.deepEqual(new Uint8Array(await content.arrayBuffer()), photo);
 });
+test("HTML artifacts get a signed sandboxed preview while downloads stay octet-stream", async () => {
+  const html = "<!doctype html><h1>Preview OK</h1><script>document.body.dataset.ready='1'</script>";
+  const form = new FormData();
+  form.append("file", new Blob([html], { type: "text/html" }), "site.html");
+  const uploaded = await app.request("/api/files", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+  assert.equal(uploaded.status, 201);
+  const artifact: Artifact = await uploaded.json();
+  assert.equal(artifact.mimeType, "application/octet-stream");
+  assert.ok(artifact.previewUrl, "HTML artifacts expose a previewUrl");
+  const download = await app.request(artifact.url);
+  assert.equal(download.status, 200);
+  assert.equal(download.headers.get("content-type"), "application/octet-stream");
+  const preview = await app.request(artifact.previewUrl!);
+  assert.equal(preview.status, 200);
+  assert.match(preview.headers.get("content-type") ?? "", /text\/html/);
+  assert.match(preview.headers.get("content-security-policy") ?? "", /sandbox allow-scripts/);
+  assert.match(preview.headers.get("content-security-policy") ?? "", /connect-src 'none'/);
+  assert.equal(await preview.text(), html);
+  assert.equal(
+    (await app.request(`/api/files/${artifact.id}/preview`)).status,
+    401,
+    "preview requires a signed or authenticated request",
+  );
+  const form2 = new FormData();
+  form2.append("file", new Blob(["plain text"], { type: "text/plain" }), "notes.txt");
+  const plain: Artifact = await (
+    await app.request("/api/files", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+      body: form2,
+    })
+  ).json();
+  assert.equal(plain.previewUrl, undefined);
+  assert.equal(
+    (
+      await app.request(`/api/files/${plain.id}/preview`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    ).status,
+    404,
+  );
+});
+
 test("reviewed sample email persists a receipt, then revocation blocks another proposal", async () => {
   const propose = () =>
     app.request("/api/actions", {

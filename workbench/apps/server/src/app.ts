@@ -28,7 +28,7 @@ import { llmProxyRoutes } from "./engine/llm-proxy.ts";
 import { agentRoutes } from "./engine/routes.ts";
 import { AgentService } from "./engine/service.ts";
 import { AppError } from "./errors.ts";
-import { Files, mimeForName } from "./files.ts";
+import { Files, isHtmlArtifact, mimeForName } from "./files.ts";
 import { GoogleAuth } from "./google-auth.ts";
 import { MailboxService } from "./mailbox.ts";
 import { KnowledgeService } from "./knowledge.ts";
@@ -724,7 +724,7 @@ export async function createApp(
   });
   app.use("/api/*", async (c, next) => {
     const signedRoute =
-      /^\/api\/files\/[^/]+\/content$|^\/api\/browsers\/[^/]+\/(?:preview|console|stream|navigate)$/.test(
+      /^\/api\/files\/[^/]+\/(?:content|preview)$|^\/api\/browsers\/[^/]+\/(?:preview|console|stream|navigate)$/.test(
         c.req.path,
       );
     const owner =
@@ -1054,6 +1054,22 @@ export async function createApp(
     }
     const { stream } = await files.stream(c.get("owner"), file.id, range);
     return c.body(Readable.toWeb(stream) as unknown as ReadableStream);
+  });
+  app.get("/api/files/:id/preview", async (c) => {
+    const owner = c.get("owner");
+    const id = c.req.param("id");
+    const file = await files.get(owner, id);
+    if (!isHtmlArtifact(file)) throw new AppError("This file has no web preview", 404);
+    const bytes = await files.bytes(owner, id);
+    c.header("Content-Type", "text/html; charset=utf-8");
+    c.header(
+      "Content-Security-Policy",
+      "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net https://unpkg.com; font-src data: https:; connect-src 'none'; frame-ancestors 'self'",
+    );
+    c.header("Cache-Control", "no-store");
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Content-Disposition", `inline; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+    return c.body(bytes);
   });
   app.post("/api/files/:id/fill", async (c) => {
     const body = z

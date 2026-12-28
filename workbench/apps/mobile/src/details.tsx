@@ -749,8 +749,10 @@ function FileDetail({ file: f }: { file: Artifact }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const url = api.url(f.url || `/api/files/${f.id}/content`);
+  const previewUrl = f.previewUrl;
   const isPdf = f.mimeType === "application/pdf";
   const isImage = f.mimeType.startsWith("image/");
+  const isHtml = Boolean(previewUrl);
   async function fill() {
     setBusy(true);
     setError("");
@@ -789,7 +791,9 @@ function FileDetail({ file: f }: { file: Artifact }) {
       subtitle={
         isPdf
           ? `${f.pageCount} pages · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`
-          : `${f.mimeType} · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`
+          : isHtml
+            ? `Web page · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`
+            : `${f.mimeType} · ${Math.max(1, Math.round(f.size / 1024))} KB · ${f.source}`
       }
       onClose={close}
       wide
@@ -802,6 +806,23 @@ function FileDetail({ file: f }: { file: Artifact }) {
           style={{ width: "100%", height: 430, borderRadius: 14, backgroundColor: colors.canvas }}
           resizeMode="contain"
         />
+      ) : isHtml ? (
+        Platform.OS === "web" && previewUrl ? (
+          <iframe
+            title="Web preview"
+            src={previewUrl}
+            sandbox="allow-scripts allow-forms allow-popups allow-modals"
+            style={{ height: 560, width: "100%", border: 0, borderRadius: 14, background: "#fff" }}
+          />
+        ) : (
+          <Card>
+            <Empty
+              icon={Globe2}
+              title="Web page ready"
+              detail="Open the sandboxed preview in your browser."
+            />
+          </Card>
+        )
       ) : (
         <Card>
           <Empty
@@ -812,6 +833,11 @@ function FileDetail({ file: f }: { file: Artifact }) {
         </Card>
       )}
       <View style={[s.row, { gap: 10, marginVertical: 18, flexWrap: "wrap" }]}>
+        {previewUrl && (
+          <Button icon={Globe2} onPress={() => void Linking.openURL(previewUrl)}>
+            {Platform.OS === "web" ? "Open preview in new tab" : "Open preview"}
+          </Button>
+        )}
         <Button icon={Download} onPress={() => void share()}>
           {Platform.OS === "web" ? "Open / download" : "Save or share"}
         </Button>

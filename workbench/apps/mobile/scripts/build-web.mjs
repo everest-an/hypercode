@@ -1,4 +1,6 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -24,4 +26,19 @@ const result = spawnSync(
     },
   },
 );
+if (result.status === 0) {
+  // Metro can keep a main bundle filename stable across rebuilds even when its
+  // dynamic-import map changes. Add a content hash query so CDN/browser caches
+  // fetch the new entry files whenever index.html (which is no-cache) reloads.
+  const htmlPath = resolve(root, "dist", "web", "index.html");
+  const html = readFileSync(htmlPath, "utf8").replace(
+    /src="(\/_expo\/static\/js\/web\/[^"?]+\.js)"/g,
+    (match, src) => {
+      const file = resolve(root, "dist", "web", src.replace(/^\//, ""));
+      const hash = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
+      return `src="${src}?v=${hash}"`;
+    },
+  );
+  writeFileSync(htmlPath, html);
+}
 process.exit(result.status ?? 1);

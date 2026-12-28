@@ -1101,11 +1101,13 @@ export function FilesScreen() {
                 )}
                 <View style={{ position: "absolute", bottom: 12, right: 14 }}>
                   <Chip>
-                    {f.mimeType.startsWith("image/")
-                      ? "IMAGE"
-                      : f.mimeType === "application/pdf"
-                        ? "PDF"
-                        : "FILE"}
+                    {f.previewUrl
+                      ? "WEB"
+                      : f.mimeType.startsWith("image/")
+                        ? "IMAGE"
+                        : f.mimeType === "application/pdf"
+                          ? "PDF"
+                          : "FILE"}
                   </Chip>
                 </View>
               </View>

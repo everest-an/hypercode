@@ -48,6 +48,8 @@ export interface Artifact {
   pageCount: number;
   kind?: "pdf" | "image" | "file";
   url: string;
+  /** Signed sandboxed preview URL for HTML artifacts. */
+  previewUrl?: string;
   createdAt: string;
   source: string;
   parentId?: string;
