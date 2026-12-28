@@ -3,7 +3,13 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { TestContext } from "node:test";
 
-type ModelCall = { name: string; arguments: object; /** Assistant text that trails the call in the same step. */ text?: string };
+type ModelCall = {
+  /** Omit name/arguments for a text-only assistant reply. */
+  name?: string;
+  arguments?: object;
+  /** Assistant text that trails a call in the same step, or the whole text-only reply. */
+  text?: string;
+};
 
 // Serve the provider protocol, leaving tool execution and AG-UI event emission to the real SDK.
 export async function modelFixture(
@@ -110,13 +116,15 @@ export async function modelFixture(
       response.write(`data: ${JSON.stringify({ type, ...value })}\n\n`);
     const base = { id: `response-${index}`, created_at: 1000, model: "fixture" };
     emit("response.created", { response: { ...base, status: "in_progress" } });
-    const item = call && {
-      id: `item-${index}`,
-      type: "function_call",
-      call_id: `call-${index}`,
-      name: call.name,
-      arguments: JSON.stringify(call.arguments),
-    };
+    const item = call?.name
+      ? {
+          id: `item-${index}`,
+          type: "function_call",
+          call_id: `call-${index}`,
+          name: call.name,
+          arguments: JSON.stringify(call.arguments ?? {}),
+        }
+      : undefined;
     if (item) {
       emit("response.output_item.added", { output_index: 0, item: { ...item, arguments: "" } });
       emit("response.function_call_arguments.delta", {
@@ -129,27 +137,27 @@ export async function modelFixture(
         item: { ...item, status: "completed" },
       });
     }
-    const textItem =
-      item && call?.text
-        ? {
-            id: `text-${index}`,
-            type: "message",
-            role: "assistant",
-            status: "completed",
-            content: [{ type: "output_text", text: call.text ?? "" }],
-          }
-        : undefined;
+    const textIndex = item ? 1 : 0;
+    const textItem = call?.text
+      ? {
+          id: `text-${index}`,
+          type: "message",
+          role: "assistant",
+          status: "completed",
+          content: [{ type: "output_text", text: call.text }],
+        }
+      : undefined;
     if (textItem && call?.text) {
       emit("response.output_item.added", {
-        output_index: 1,
+        output_index: textIndex,
         item: { ...textItem, content: [] },
       });
       emit("response.output_text.delta", {
         item_id: textItem.id,
-        output_index: 1,
+        output_index: textIndex,
         delta: call.text,
       });
-      emit("response.output_item.done", { output_index: 1, item: textItem });
+      emit("response.output_item.done", { output_index: textIndex, item: textItem });
     }
     emit("response.completed", {
       response: {
