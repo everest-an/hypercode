@@ -1,4 +1,4 @@
-export type ThinkingLevel = "fast" | "balanced" | "deep";
+export type ThinkingLevel = "auto" | "fast" | "balanced" | "deep";
 export type PermissionPreset = "read_only" | "standard" | "autonomous";
 
 export interface ComposerSettings {
@@ -37,6 +37,11 @@ export interface ComposerOptions {
 export const COMPOSER_CONTEXT_DESCRIPTION = "hypercode.composer";
 
 export const THINKING_OPTIONS: ComposerChoice<ThinkingLevel>[] = [
+  {
+    id: "auto",
+    label: "Auto",
+    description: "Fast for everyday tasks, Deep for complex work.",
+  },
   {
     id: "fast",
     label: "Fast",

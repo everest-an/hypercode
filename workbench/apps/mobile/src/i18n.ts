@@ -309,11 +309,13 @@ const ZH: Record<string, string> = {
   "No usable image was found. The answer will continue with text.":
     "未找到可用图片，将继续以文字回答。",
   "Standard": "标准",
+  "Auto": "自动",
   "Fast": "快速",
   "Balanced": "均衡",
   "Deep": "深入",
   "Read only": "只读",
   "Autonomous": "自主",
+  "Fast for everyday tasks, Deep for complex work.": "常规任务快速回答，复杂任务自动深入思考。",
   "Quick, direct answers with the fewest tool steps.": "快速直接地回答，尽可能少用工具步骤。",
   "Normal depth for everyday work.": "适合日常工作的一般深度。",
   "More steps, verification and careful reasoning.": "更多步骤、验证和细致推理。",

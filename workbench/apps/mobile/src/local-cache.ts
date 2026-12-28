@@ -14,6 +14,10 @@ import { readWebCache, writeWebCache } from "./web-storage";
  * The server remains the source of truth. This cache is what makes opening the
  * app fast and keeps history readable while the workspace is unreachable.
  */
+interface StoredComposer extends ComposerSettings {
+  autoDefault?: boolean;
+}
+
 interface CacheFile {
   version: 1;
   savedAt: string;
@@ -21,7 +25,7 @@ interface CacheFile {
   agentWorkspace?: AgentWorkspace;
   conversations: Record<string, unknown[]>;
   outboxes: Record<string, QueuedMessage[]>;
-  composer?: ComposerSettings;
+  composer?: StoredComposer;
 }
 
 const memory = new Map<string, CacheFile>();
@@ -83,7 +87,7 @@ async function read(url: string): Promise<CacheFile> {
           ? (parsed.outboxes as Record<string, QueuedMessage[]>)
           : {},
       ...(parsed.composer && typeof parsed.composer === "object"
-        ? { composer: parsed.composer as ComposerSettings }
+        ? { composer: parsed.composer as StoredComposer }
         : {}),
     };
     memory.set(url, value);
@@ -154,12 +158,19 @@ export async function saveLocalConversation(
 }
 
 export async function loadComposerSettings(url: string): Promise<ComposerSettings | undefined> {
-  return (await read(url)).composer;
+  const composer = (await read(url)).composer;
+  if (!composer) return undefined;
+  // One-time migration: older builds persisted the default "balanced" choice
+  // automatically, so treat that legacy value as the new "auto" default once.
+  if (!composer.autoDefault && composer.thinking === "balanced") {
+    return { ...composer, thinking: "auto" };
+  }
+  return composer;
 }
 
 export async function saveComposerSettings(url: string, composer: ComposerSettings) {
   const value = await read(url);
-  value.composer = composer;
+  value.composer = { ...composer, autoDefault: true };
   return write(url, value);
 }
 

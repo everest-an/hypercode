@@ -19,6 +19,12 @@ import { computerInstructions, computerTools } from "../computer-tools.ts";
 import { videoInstructions, videoTools } from "../video-tools.ts";
 import type { Config } from "../config.ts";
 import { enrichAttachmentMessages } from "./attachments.ts";
+import {
+  chooseAutoThinking,
+  conversationHasToolHistory,
+  hasImageInput,
+  messagePlainText,
+} from "./auto-thinking.ts";
 import { compactMessages } from "./compaction.ts";
 import { searchImages } from "./images.ts";
 import type { AgentService } from "./service.ts";
@@ -37,6 +43,19 @@ const READ_ONLY_TOOLS = new Set([
   "mdhub_list_agents",
   "mdhub_list_tasks",
   "mdhub_get_thread",
+]);
+
+// Auto mode keeps the everyday prompt small by leaving heavy computer mutation
+// tools on the Deep route; explicit Fast/Balanced/Deep modes keep every tool.
+const FAST_AUTO_EXCLUDED_TOOLS = new Set([
+  "start_computer",
+  "stop_computer",
+  "run_computer_command",
+  "write_computer_file",
+  "mkdir_computer",
+  "import_computer_pdf",
+  "export_computer_file",
+  "export_computer_pdf",
 ]);
 
 /** Composer prefs arrive as one AG-UI context entry; keep server-side allowlists. */
@@ -62,7 +81,10 @@ function readComposerSettings(input: RunAgentInput, config: Config): ComposerSet
       ? requestedModel
       : options.defaultModel;
   const thinking =
-    raw?.thinking === "fast" || raw?.thinking === "deep" || raw?.thinking === "balanced"
+    raw?.thinking === "auto" ||
+    raw?.thinking === "fast" ||
+    raw?.thinking === "deep" ||
+    raw?.thinking === "balanced"
       ? raw.thinking
       : "balanced";
   const permission =
@@ -89,6 +111,18 @@ export class ConversationAgent extends AbstractAgent {
     const latest = input.messages.filter((m) => m.role === "user").at(-1);
     const requestKey = `${input.threadId}:${latest?.id ?? input.runId}`;
     const prefs = readComposerSettings(input, this.config);
+    const latestText = messagePlainText(latest?.content);
+    const effectiveThinking =
+      prefs.thinking === "auto"
+        ? chooseAutoThinking(latestText, {
+            hasImages: hasImageInput(latest?.content, latestText),
+            deepSupportsVision: this.config.deepModel
+              ? modelSupportsVision(this.config.deepModel)
+              : true,
+            hasToolHistory: conversationHasToolHistory(input.messages),
+            messageCount: input.messages.length,
+          })
+        : prefs.thinking;
     if (this.config.agentBackend === "sample")
       return new Observable((subscriber) => {
         subscriber.next({
@@ -464,15 +498,15 @@ export class ConversationAgent extends AbstractAgent {
       Math.min(100, Number(process.env.AGENT_MAX_STEPS ?? 40) || 40),
     );
     const maxSteps =
-      prefs.thinking === "fast"
+      effectiveThinking === "fast"
         ? Math.min(baseSteps, 16)
-        : prefs.thinking === "deep"
+        : effectiveThinking === "deep"
           ? Math.min(100, Math.max(baseSteps, 55))
           : baseSteps;
     const thinkingNote =
-      prefs.thinking === "fast"
+      effectiveThinking === "fast"
         ? "\nComposer thinking level: Fast. Answer directly and use the fewest tool calls needed."
-        : prefs.thinking === "deep"
+        : effectiveThinking === "deep"
           ? "\nComposer thinking level: Deep. Work methodically, verify important claims with tools, and consider edge cases before answering."
           : "";
     const permissionNote =
@@ -481,13 +515,18 @@ export class ConversationAgent extends AbstractAgent {
         : prefs.permission === "autonomous"
           ? "\nComposer permission: Autonomous. Carry routine multi-step work through without asking for confirmation; external sends and bookings still require the server's in-app approval."
           : "\nComposer permission: Standard. Use tools needed for the request; lasting external changes still go through in-app approval.";
+    const autoFast = prefs.thinking === "auto" && effectiveThinking === "fast";
     const availableTools =
       prefs.permission === "read_only"
         ? tools.filter((tool) => READ_ONLY_TOOLS.has((tool as { name?: string }).name ?? ""))
-        : tools;
+        : autoFast
+          ? tools.filter(
+              (tool) => !FAST_AUTO_EXCLUDED_TOOLS.has((tool as { name?: string }).name ?? ""),
+            )
+          : tools;
     const requestedModel = prefs.model || this.config.model || "openai/unconfigured";
     const model =
-      prefs.thinking === "deep" &&
+      effectiveThinking === "deep" &&
       this.config.deepModel &&
       requestedModel === (this.config.model || "openai/unconfigured")
         ? this.config.deepModel

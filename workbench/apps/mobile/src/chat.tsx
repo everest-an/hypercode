@@ -1470,7 +1470,7 @@ export function ChatScreen({
     composerChoices.defaultModel.split(/[/:]/).at(-1) ||
     "Default model";
   const thinkingName =
-    composerChoices.thinking.find((option) => option.id === composer.thinking)?.label || "Balanced";
+    composerChoices.thinking.find((option) => option.id === composer.thinking)?.label || "Auto";
   const permissionName =
     composerChoices.permissions.find((option) => option.id === composer.permission)?.label ||
     "Standard";

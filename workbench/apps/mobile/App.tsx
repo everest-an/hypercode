@@ -368,6 +368,39 @@ function WorkspaceApp({
       }
     }
   }, [connection.url]);
+  useEffect(() => {
+    // Warm the lazy screens after the first screen is interactive so switching
+    // tabs and opening details does not wait for a chunk download.
+    const nav = (globalThis as { navigator?: { connection?: { saveData?: boolean } } })
+      .navigator;
+    if (nav?.connection?.saveData) return;
+    let cancelled = false;
+    const warm = () => {
+      if (cancelled) return;
+      void Promise.allSettled([
+        import("./src/screens"),
+        import("./src/details"),
+        import("./src/knowledge"),
+        import("./src/mission-control"),
+      ]);
+    };
+    const scope = globalThis as typeof globalThis & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    const handle =
+      typeof scope.requestIdleCallback === "function"
+        ? scope.requestIdleCallback(warm, { timeout: 2500 })
+        : undefined;
+    const timer = handle === undefined ? setTimeout(warm, 1500) : undefined;
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) clearTimeout(timer);
+      if (handle !== undefined && typeof scope.cancelIdleCallback === "function") {
+        scope.cancelIdleCallback(handle);
+      }
+    };
+  }, []);
   const [section, setSection] = useState<Section>("activity");
   const [detail, setDetail] = useState<Detail>();
   const [toast, setToast] = useState("");

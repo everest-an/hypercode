@@ -44,7 +44,7 @@ export function ComposerSettingsProvider({ children }: { children: ReactNode }) 
   const options = workspace.composer ?? fallbackOptions;
   const [settings, setSettings] = useState<ComposerSettings>(() => ({
     model: options.defaultModel,
-    thinking: "balanced",
+    thinking: "auto",
     permission: "standard",
   }));
   const [hydrated, setHydrated] = useState(false);
@@ -57,7 +57,7 @@ export function ComposerSettingsProvider({ children }: { children: ReactNode }) 
         if (!saved) {
           setSettings({
             model: options.defaultModel,
-            thinking: "balanced",
+            thinking: "auto",
             permission: "standard",
           });
           return;
@@ -66,9 +66,12 @@ export function ComposerSettingsProvider({ children }: { children: ReactNode }) 
         setSettings({
           model: saved.model && allowed.has(saved.model) ? saved.model : options.defaultModel,
           thinking:
-            saved.thinking === "fast" || saved.thinking === "deep" || saved.thinking === "balanced"
+            saved.thinking === "auto" ||
+            saved.thinking === "fast" ||
+            saved.thinking === "deep" ||
+            saved.thinking === "balanced"
               ? saved.thinking
-              : "balanced",
+              : "auto",
           permission:
             saved.permission === "read_only" ||
             saved.permission === "autonomous" ||
