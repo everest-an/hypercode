@@ -79,6 +79,25 @@ import { Button, Card, CheckRow, colors, ErrorNotice, s } from "./ui";
 import { useWorkspace } from "./workspace";
 
 const displayParameters = z.record(z.string(), z.unknown());
+
+/** Downsample microphone Float32 frames to 16 kHz mono PCM16 for streaming ASR. */
+function resamplePcm16(samples: Float32Array, fromRate: number, toRate = 16_000) {
+  if (!samples.length || fromRate <= 0) return new Uint8Array(0);
+  const ratio = fromRate / toRate;
+  const length = Math.max(1, Math.floor(samples.length / ratio));
+  const bytes = new Uint8Array(length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let index = 0; index < length; index += 1) {
+    const position = index * ratio;
+    const left = Math.floor(position);
+    const fraction = position - left;
+    const first = samples[Math.min(left, samples.length - 1)] ?? 0;
+    const second = samples[Math.min(left + 1, samples.length - 1)] ?? first;
+    const value = Math.max(-1, Math.min(1, first + (second - first) * fraction));
+    view.setInt16(index * 2, value < 0 ? value * 0x8000 : value * 0x7fff, true);
+  }
+  return bytes;
+}
 export function WorkspaceTools() {
   const { workspace, section } = useWorkspace();
   useAgentContext({
@@ -477,6 +496,19 @@ export function ChatScreen({
     mime: string;
     base: string;
   } | null>(null);
+  const streamVoice = useRef<{
+    id: string;
+    base: string;
+    partials: AbortController;
+    audioContext: AudioContext;
+    source: MediaStreamAudioSourceNode;
+    processor: ScriptProcessorNode;
+    stream: MediaStream;
+    sendChain: Promise<void>;
+    failed: boolean;
+    lastPartial: string;
+    capturing: boolean;
+  } | null>(null);
   const list = useRef<ScrollView>(null);
   const [queue] = useState(() => new ConversationQueue());
   const outbox = useSyncExternalStore(queue.subscribe, queue.getSnapshot, queue.getSnapshot);
@@ -702,6 +734,204 @@ export function ChatScreen({
       setVoiceTranscribing(false);
     }
   }
+  async function streamStreamPartials(
+    active: NonNullable<typeof streamVoice.current>,
+    controller: AbortController,
+  ) {
+    try {
+      const response = await fetch(api.url(`/api/voice/stream/${active.id}/events`), {
+        headers: { Authorization: `Bearer ${api.token}`, Accept: "text/event-stream" },
+        signal: controller.signal,
+      });
+      if (!response.ok || !response.body) return;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const blocks = buffer.split(/\r?\n\r?\n/);
+        buffer = blocks.pop() ?? "";
+        for (const block of blocks) {
+          const line = block.split(/\r?\n/).find((item) => item.startsWith("data:"));
+          if (!line || streamVoice.current?.id !== active.id) continue;
+          try {
+            const data = JSON.parse(line.slice(5).trim()) as {
+              text?: unknown;
+              error?: unknown;
+            };
+            if (typeof data.error === "string" && data.error) {
+              setComposerError(`Voice input: ${data.error}`);
+              continue;
+            }
+            const text = typeof data.text === "string" ? data.text : "";
+            if (text) {
+              active.lastPartial = text;
+              const next = [active.base, text].filter(Boolean).join(" ").trim();
+              setDraft(next);
+              setInputHeight(44);
+            }
+          } catch {
+            /* partial events are best-effort */
+          }
+        }
+      }
+    } catch {
+      /* stopping dictation aborts this stream */
+    }
+  }
+  async function startStreamVoice() {
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof AudioContext === "undefined"
+    ) {
+      throw new Error("Media recording is not available in this browser");
+    }
+    const started = await api.request<{ id: string }>("/api/voice/stream/start", {}, "POST");
+    let mediaStream: MediaStream | undefined;
+    let audioContext: AudioContext | undefined;
+    let source: MediaStreamAudioSourceNode | undefined;
+    let processor: ScriptProcessorNode | undefined;
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          channelCount: 1,
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      audioContext = new AudioContext();
+      if (audioContext.state === "suspended") await audioContext.resume().catch(() => {});
+      source = audioContext.createMediaStreamSource(mediaStream);
+      processor = audioContext.createScriptProcessor(4096, 1, 1);
+      const context = audioContext;
+      const processorNode = processor;
+      const active: NonNullable<typeof streamVoice.current> = {
+        id: started.id,
+        base: draft.trim(),
+        partials: new AbortController(),
+        audioContext: context,
+        source,
+        processor: processorNode,
+        stream: mediaStream,
+        sendChain: Promise.resolve(),
+        failed: false,
+        lastPartial: "",
+        capturing: true,
+      };
+      processorNode.onaudioprocess = (event) => {
+        if (!active.capturing || streamVoice.current?.id !== active.id) return;
+        const samples = event.inputBuffer.getChannelData(0);
+        const pcm = resamplePcm16(samples, context.sampleRate);
+        if (!pcm.byteLength) return;
+        active.sendChain = active.sendChain.then(async () => {
+          if (active.failed || streamVoice.current?.id !== active.id) return;
+          try {
+            const response = await fetch(api.url(`/api/voice/stream/${active.id}/audio`), {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${api.token}`,
+                "Content-Type": "application/octet-stream",
+              },
+              body: pcm as unknown as BodyInit,
+            });
+            if (!response.ok) {
+              const data = (await response.json().catch(() => ({}))) as { error?: unknown };
+              const raw = data.error;
+              const message =
+                typeof raw === "string"
+                  ? raw
+                  : raw && typeof raw === "object" && "message" in raw
+                    ? String(raw.message ?? "")
+                    : "";
+              throw new Error(message || "Voice stream failed.");
+            }
+          } catch (e) {
+            active.failed = true;
+            setComposerError(`Voice input: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        });
+      };
+      source.connect(processorNode);
+      processorNode.connect(context.destination);
+      streamVoice.current = active;
+      voiceBase.current = active.base;
+      voiceFinal.current = "";
+      voiceActive.current = true;
+      setListening(true);
+      void streamStreamPartials(active, active.partials);
+    } catch (error) {
+      await api.request(`/api/voice/stream/${started.id}/cancel`, {}, "POST").catch(() => {});
+      try {
+        processor?.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+      try {
+        source?.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+      if (audioContext) void audioContext.close().catch(() => {});
+      for (const track of mediaStream?.getTracks() ?? []) track.stop();
+      throw error;
+    }
+  }
+  async function stopStreamVoice(cancel = false) {
+    const active = streamVoice.current;
+    if (!active) return;
+    active.capturing = false;
+    streamVoice.current = null;
+    voiceActive.current = false;
+    setListening(false);
+    active.partials.abort();
+    try {
+      active.processor.onaudioprocess = null;
+      active.processor.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+    try {
+      active.source.disconnect();
+    } catch {
+      /* already disconnected */
+    }
+    for (const track of active.stream.getTracks()) track.stop();
+    void active.audioContext.close().catch(() => {});
+    if (cancel) {
+      await api.request(`/api/voice/stream/${active.id}/cancel`, {}, "POST").catch(() => {});
+      return;
+    }
+    setVoiceTranscribing(true);
+    try {
+      await active.sendChain;
+      if (active.failed) {
+        await api.request(`/api/voice/stream/${active.id}/cancel`, {}, "POST").catch(() => {});
+        return;
+      }
+      const result = await api.request<{ text?: string }>(
+        `/api/voice/stream/${active.id}/finish`,
+        {},
+        "POST",
+        60_000,
+      );
+      const transcript =
+        (typeof result.text === "string" && result.text.trim()) || active.lastPartial.trim();
+      if (transcript) {
+        setDraft([active.base, transcript].filter(Boolean).join(" ").trim());
+        setInputHeight(44);
+      } else {
+        setComposerError("Didn't catch any speech. Try again closer to the microphone.");
+      }
+    } catch (e) {
+      setComposerError(`Voice input: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setVoiceTranscribing(false);
+    }
+  }
   function voiceFileName(mime: string) {
     const type = mime.toLowerCase();
     if (type.includes("mp4") || type.includes("m4a")) return "dictation.m4a";
@@ -826,6 +1056,22 @@ export function ChatScreen({
         active.partials?.abort();
         void api.request(`/api/voice/hex/${active.id}/cancel`, {}, "POST").catch(() => {});
       }
+      const streaming = streamVoice.current;
+      if (streaming) {
+        streamVoice.current = null;
+        streaming.capturing = false;
+        streaming.partials.abort();
+        try {
+          streaming.processor.onaudioprocess = null;
+          streaming.processor.disconnect();
+          streaming.source.disconnect();
+        } catch {
+          /* already disconnected */
+        }
+        for (const track of streaming.stream.getTracks()) track.stop();
+        void streaming.audioContext.close().catch(() => {});
+        void api.request(`/api/voice/stream/${streaming.id}/cancel`, {}, "POST").catch(() => {});
+      }
       const media = mediaVoice.current;
       if (media) {
         mediaVoice.current = null;
@@ -846,6 +1092,10 @@ export function ChatScreen({
         void stopHexVoice();
         return;
       }
+      if (streamVoice.current) {
+        void stopStreamVoice();
+        return;
+      }
       if (mediaVoice.current) {
         void stopMediaVoice();
         return;
@@ -855,7 +1105,11 @@ export function ChatScreen({
     }
     setComposerError("");
     const capabilities = await api
-      .request<{ hex?: { available?: boolean }; transcribe?: { available?: boolean } }>("/api/voice")
+      .request<{
+        hex?: { available?: boolean };
+        transcribe?: { available?: boolean };
+        stream?: { available?: boolean };
+      }>("/api/voice")
       .catch(() => undefined);
     if (capabilities?.hex?.available) {
       try {
@@ -868,6 +1122,23 @@ export function ChatScreen({
         }
       }
     } else if (capabilities?.transcribe?.available && Platform.OS === "web") {
+      if (capabilities.stream?.available) {
+        try {
+          await startStreamVoice();
+          return;
+        } catch (e) {
+          if (e instanceof Error && /permission|denied|not allowed/i.test(e.message)) {
+            setComposerError(
+              "Microphone permission was not granted. Enable it in your browser settings.",
+            );
+            return;
+          }
+          if (e instanceof Error && /monthly voice limit|quota/i.test(e.message)) {
+            setComposerError(`Voice input: ${e.message}`);
+            return;
+          }
+        }
+      }
       try {
         await startMediaVoice();
         return;

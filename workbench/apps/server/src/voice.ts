@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { Store } from "./db.ts";
 import { AppError } from "./errors.ts";
 import { hexVoiceRoutes, hexVoiceStatus } from "./hex-voice.ts";
+import { RealtimeVoiceStream } from "./voice-stream.ts";
 
 const execFileAsync = promisify(execFile);
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -256,6 +257,29 @@ export function voiceRoutes(
 ) {
   const app = new Hono<{ Variables: { owner: string } }>();
   app.route("/hex", hexVoiceRoutes());
+  const realtime = new RealtimeVoiceStream({
+    apiKey: dashscopeKey(),
+    baseUrl: process.env.DASHSCOPE_BASE_URL,
+    realtimeUrl: process.env.DASHSCOPE_REALTIME_URL,
+  });
+
+  async function streamQuota(owner: string) {
+    const billingOwner = options.quotaOwner ? options.quotaOwner(owner) : owner;
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    return { billingOwner, quota: await store.voiceQuotaStatus(billingOwner, monthStart) };
+  }
+
+  function quotaExceeded(quota: Awaited<ReturnType<Store["voiceQuotaStatus"]>>) {
+    return {
+      error: `Monthly voice limit reached (${Math.round(quota.usedSeconds)}/${quota.limitSeconds} seconds). Upgrade your plan or wait until next month.`,
+      code: "VOICE_QUOTA_EXCEEDED",
+      plan: quota.plan,
+      usedSeconds: quota.usedSeconds,
+      limitSeconds: quota.limitSeconds,
+      upgradeUrl: process.env.UPGRADE_URL ?? "",
+    };
+  }
 
   app.get("/", async (c) => {
     const hex = await hexVoiceStatus();
@@ -269,7 +293,70 @@ export function voiceRoutes(
         available: providers.length > 0,
         providers,
       },
+      stream: {
+        available: realtime.available,
+        provider: "qwen3-asr-realtime",
+        sampleRate: 16_000,
+      },
     });
+  });
+
+  app.post("/stream/start", async (c) => {
+    const owner = c.get("owner");
+    checkRate(owner);
+    if (!realtime.available) {
+      throw new AppError("Voice streaming is not configured on this server.", 503);
+    }
+    const body = z
+      .object({ language: z.string().optional() })
+      .parse(await c.req.json().catch(() => ({})));
+    const language = normalizeLanguage(body.language);
+    const { billingOwner, quota } = await streamQuota(owner);
+    if (quota.exceeded) return c.json(quotaExceeded(quota), 402);
+    const started = await realtime.start(owner, { billingOwner, language });
+    return c.json({
+      ...started,
+      provider: "qwen3-asr-realtime",
+      remainingSeconds: Math.max(0, quota.limitSeconds - quota.usedSeconds),
+    });
+  });
+
+  app.get("/stream/:id/events", async (c) => {
+    return realtime.subscribe(c.get("owner"), c.req.param("id"), c.req.raw.signal);
+  });
+
+  app.post("/stream/:id/audio", async (c) => {
+    const raw = await c.req.arrayBuffer();
+    if (raw.byteLength > 256 * 1024) throw new AppError("Audio chunk is too large.", 413);
+    realtime.append(c.get("owner"), c.req.param("id"), new Uint8Array(raw));
+    return c.json({ ok: true });
+  });
+
+  app.post("/stream/:id/finish", async (c) => {
+    const owner = c.get("owner");
+    const { billingOwner, quota } = await streamQuota(owner);
+    const result = await realtime.finish(owner, c.req.param("id"));
+    const seconds = result.seconds;
+    try {
+      await store.recordVoiceCall({
+        owner: result.billingOwner || billingOwner,
+        provider: "qwen3-asr-realtime",
+        seconds,
+      });
+    } catch (error) {
+      console.warn("[Voice] usage metering failed", error instanceof Error ? error.name : "unknown");
+    }
+    return c.json({
+      text: result.text,
+      provider: "qwen3-asr",
+      seconds,
+      remainingSeconds: Math.max(0, quota.limitSeconds - quota.usedSeconds - seconds),
+    });
+  });
+
+  app.post("/stream/:id/cancel", async (c) => {
+    realtime.cancel(c.get("owner"), c.req.param("id"));
+    return c.json({ ok: true });
   });
 
   app.post("/transcribe", async (c) => {
