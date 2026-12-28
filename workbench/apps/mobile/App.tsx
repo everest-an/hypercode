@@ -52,7 +52,7 @@ import {
   ServerUnreachableError,
   SessionExpiredError,
 } from "./src/api";
-import { ChatScreen, WorkspaceTools } from "./src/chat";
+import { WorkspaceTools } from "./src/workspace-tools";
 import { ComposerSettingsProvider } from "./src/composer-context";
 import { ComputerEntry } from "./src/computer";
 import { ComputerDraftProvider } from "./src/computer-drafts";
@@ -90,6 +90,9 @@ const MissionControlScreen = lazy(() =>
   import("./src/mission-control").then((module) => ({ default: module.MissionControlScreen })),
 );
 const Details = lazy(() => import("./src/details").then((module) => ({ default: module.Details })));
+const ChatScreen = lazy(() =>
+  import("./src/chat").then((module) => ({ default: module.ChatScreen })),
+);
 import { Button, colors, ErrorNotice, IconButton, InlineSheetContext, Mascot, s } from "./src/ui";
 import { TabletSidebar } from "./src/tablet-sidebar";
 import { type Detail, useWorkspace, WorkspaceContext } from "./src/workspace";
@@ -382,6 +385,7 @@ function WorkspaceApp({
         import("./src/details"),
         import("./src/knowledge"),
         import("./src/mission-control"),
+        import("./src/chat"),
       ]);
     };
     const scope = globalThis as typeof globalThis & {
@@ -545,6 +549,10 @@ function WorkspaceShell({
   quote?: { id: number; text: string };
 }) {
   const { workspace, section, navigate, open, close } = useWorkspace();
+  const [chatVisited, setChatVisited] = useState(false);
+  useEffect(() => {
+    if (section === "chat") setChatVisited(true);
+  }, [section]);
   const { data } = useAgentWorkspace();
   const {
     selection,
@@ -846,22 +854,41 @@ function WorkspaceShell({
                       {t("Side chat")}
                     </Text>
                   )}
-                  {visited.map((thread) => (
-                    <View
-                      key={thread.id}
-                      style={{ display: selection.id === thread.id ? "flex" : "none", flex: 1 }}
-                    >
-                      <ChatScreen
-                        thread={thread}
-                        active={section === "chat" && selection.id === thread.id}
-                        prompt={selection.id === thread.id ? prompt : undefined}
-                        quote={selection.id === thread.id ? quote : undefined}
-                      />
-                    </View>
-                  ))}
+                  <Suspense
+                    fallback={
+                      <View style={{ paddingVertical: 36, alignItems: "center" }}>
+                        <ActivityIndicator color={colors.blueDark} />
+                      </View>
+                    }
+                  >
+                    {(chatVisited || section === "chat") &&
+                      visited.map((thread) => (
+                        <View
+                          key={thread.id}
+                          style={{ display: selection.id === thread.id ? "flex" : "none", flex: 1 }}
+                        >
+                          <ChatScreen
+                            thread={thread}
+                            active={section === "chat" && selection.id === thread.id}
+                            prompt={selection.id === thread.id ? prompt : undefined}
+                            quote={selection.id === thread.id ? quote : undefined}
+                          />
+                        </View>
+                      ))}
+                  </Suspense>
                 </>
               ) : (
-                <ChatScreen prompt={prompt} quote={quote} active={section === "chat"} />
+                <Suspense
+                  fallback={
+                    <View style={{ paddingVertical: 36, alignItems: "center" }}>
+                      <ActivityIndicator color={colors.blueDark} />
+                    </View>
+                  }
+                >
+                  {(chatVisited || section === "chat") && (
+                    <ChatScreen prompt={prompt} quote={quote} active={section === "chat"} />
+                  )}
+                </Suspense>
               )}
             </View>
           </View>
