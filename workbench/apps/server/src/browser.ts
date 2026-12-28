@@ -21,6 +21,7 @@ const readSchema = z.object({
   title: z.string().max(300),
   text: z.string().max(100_000),
   truncated: z.boolean(),
+  loginRequired: z.boolean().optional(),
 });
 const failureSchema = z.object({
   id: z.string(),
@@ -50,7 +51,29 @@ export type ObservedPage = {
   text: string;
   truncated: boolean;
   mode?: "http";
+  loginRequired?: boolean;
 };
+
+function shapeObserved(page: ObservedPage, limit: number): ObservedPage {
+  return {
+    ...page,
+    text: page.text.slice(0, limit),
+    truncated: page.truncated || page.text.length > limit,
+    ...(page.loginRequired ? { loginRequired: true } : {}),
+  };
+}
+
+function sameSite(a: string, b: string) {
+  try {
+    const first = new URL(a).hostname.replace(/^www\./, "").toLowerCase();
+    const second = new URL(b).hostname.replace(/^www\./, "").toLowerCase();
+    return (
+      first === second || first.endsWith(`.${second}`) || second.endsWith(`.${first}`)
+    );
+  } catch {
+    return false;
+  }
+}
 
 export class BrowserService {
   private readonly queues = new Map<string, Promise<unknown>>();
@@ -212,17 +235,16 @@ export class BrowserService {
   async observe(owner: string, url: string, existingId?: string): Promise<ObservedPage> {
     const limit = browseTextLimit();
     const quick = await this.readOverHttp(url);
-    if (quick) {
-      return {
-        ...quick,
-        text: quick.text.slice(0, limit),
-        truncated: quick.truncated || quick.text.length > limit,
-      };
-    }
+    if (quick && !quick.loginRequired) return shapeObserved(quick, limit);
     const id = existingId ?? (await this.create(owner, url)).id;
     return this.serial(id, async () => {
       if (existingId) await this.openOwned(owner, id, url);
-      return { sessionId: id, ...(await this.readOwned(owner, id)) };
+      const page = await this.readOwned(owner, id);
+      return {
+        sessionId: id,
+        ...page,
+        ...(page.loginRequired || quick?.loginRequired ? { loginRequired: true } : {}),
+      };
     });
   }
   async observeForThread(
@@ -233,18 +255,24 @@ export class BrowserService {
   ): Promise<ObservedPage> {
     signal?.throwIfAborted();
     const limit = browseTextLimit();
-    const quick = await this.readOverHttp(url, signal);
-    if (quick) {
-      return {
-        ...quick,
-        text: quick.text.slice(0, limit),
-        truncated: quick.truncated || quick.text.length > limit,
-      };
+    const existing = await this.db.get<ChatBrowser>(owner, "chat-browsers", threadId);
+    let quick: ObservedPage | undefined;
+    if (existing) {
+      const session = await this.db.get<BrowserSession>(owner, "browsers", existing.sessionId);
+      // Once a thread has signed into a site, keep using that browser profile for
+      // the same site so authenticated pages are readable instead of the login wall.
+      if (!session || !sameSite(session.url, url)) {
+        quick = await this.readOverHttp(url, signal);
+        if (quick && !quick.loginRequired) return shapeObserved(quick, limit);
+      }
+    } else {
+      quick = await this.readOverHttp(url, signal);
+      if (quick && !quick.loginRequired) return shapeObserved(quick, limit);
     }
     // Persist the association before contacting the worker so failed/lost responses
     // and later chat turns keep using the same profile instead of exhausting its limit.
     const association =
-      (await this.db.get<ChatBrowser>(owner, "chat-browsers", threadId)) ??
+      existing ??
       (await this.db.insertIfAbsent(owner, "chat-browsers", {
         id: threadId,
         sessionId: randomUUID(),
@@ -267,9 +295,11 @@ export class BrowserService {
       signal?.throwIfAborted();
       return {
         sessionId: id,
-        ...page,
+        url: page.url,
+        title: page.title,
         text: page.text.slice(0, limit),
         truncated: page.truncated || page.text.length > limit,
+        ...(page.loginRequired || quick?.loginRequired ? { loginRequired: true } : {}),
       };
     });
   }
@@ -358,7 +388,12 @@ export class BrowserService {
     }
     return { files: saved, failures };
   }
-  console(owner: string, id: string) {
-    return browserConsole(this.auth.sign(owner, `/api/browsers/${id}/preview`));
+  console(owner: string, id: string, initialUrl?: string) {
+    return browserConsole({
+      previewUrl: this.auth.sign(owner, `/api/browsers/${id}/preview`),
+      streamUrl: this.auth.sign(owner, `/api/browsers/${id}/stream`),
+      navigateUrl: this.auth.sign(owner, `/api/browsers/${id}/navigate`),
+      initialUrl,
+    });
   }
 }

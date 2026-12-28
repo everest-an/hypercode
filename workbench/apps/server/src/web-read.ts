@@ -1,6 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
-import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
-import { request as httpsRequest } from "node:https";
+import { Agent as HttpAgent, request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { Agent as HttpsAgent, request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import { parse } from "parse5";
@@ -11,6 +11,8 @@ export interface ReadablePage {
   text: string;
   truncated: boolean;
   mode: "http";
+  /** The page is a sign-in/auth wall; the user must take over a real browser session. */
+  loginRequired?: boolean;
 }
 
 export interface WebReadOptions {
@@ -65,6 +67,23 @@ function isPublicIp(address: string): boolean {
     first !== 0x2002 &&
     !(first === 0x3fff && second < 0x1000)
   );
+}
+
+const keepAliveHttp = new HttpAgent({ keepAlive: true, keepAliveMsecs: 30_000, maxSockets: 32 });
+const keepAliveHttps = new HttpsAgent({ keepAlive: true, keepAliveMsecs: 30_000, maxSockets: 32 });
+const dnsCache = new Map<string, { expiresAt: number; addresses: { address: string; family: number }[] }>();
+const DNS_TTL_MS = 60_000;
+
+async function cachedLookup(hostname: string) {
+  const cached = dnsCache.get(hostname);
+  if (cached && cached.expiresAt > Date.now()) return cached.addresses;
+  const addresses = await dnsLookup(hostname, { all: true, verbatim: true });
+  if (dnsCache.size > 200) dnsCache.clear();
+  dnsCache.set(hostname, {
+    expiresAt: Date.now() + DNS_TTL_MS,
+    addresses: addresses.map((entry) => ({ address: entry.address, family: entry.family })),
+  });
+  return addresses;
 }
 
 type HtmlNode = {
@@ -188,20 +207,32 @@ export function extractReadableHtml(html: string, maxChars = 100_000): Extracted
     for (const child of node.childNodes ?? []) findRoots(child);
   };
   findRoots(document);
-  let text = "";
+  const fullOut: string[] = [];
+  collectText(document, fullOut, []);
+  const full = normalizeCollected(fullOut);
+  let focus = "";
   for (const root of roots) {
     const out: string[] = [];
     collectText(root, out, []);
     const candidate = normalizeCollected(out);
-    if (candidate.length > text.length) text = candidate;
+    if (candidate.length > focus.length) focus = candidate;
   }
-  if (text.length < 200) {
-    const out: string[] = [];
-    collectText(document, out, []);
-    text = normalizeCollected(out);
-  }
+  // A <main> wrapper sometimes only holds a small hero while real content sits
+  // in sibling sections; use the focused root only when it carries a meaningful
+  // share of the page text.
+  const text =
+    focus.length >= Math.max(400, Math.floor(full.length * 0.35)) ? focus : full;
   const clipped = text.slice(0, maxChars);
   return { title, text: clipped, truncated: text.length > maxChars };
+}
+
+const LOGIN_PATH =
+  /(?:^|\/)(?:login|log-in|signin|sign-in|sign_in|auth|sso|account\/login)(?:\/|$)/i;
+const LOGIN_HOST = /^(?:login|signin|sign-in|auth|accounts?)\./i;
+
+function looksLikeLogin(html: string, url: URL) {
+  if (/<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(html)) return true;
+  return LOGIN_PATH.test(url.pathname) || LOGIN_HOST.test(url.hostname);
 }
 
 function decodeBody(buffer: Buffer, contentType: string): string {
@@ -309,6 +340,7 @@ function requestOnce(
         {
           method: "GET",
           headers,
+          agent: url.protocol === "https:" ? keepAliveHttps : keepAliveHttp,
           lookup: lookup as never,
           servername: url.protocol === "https:" && !isIP(url.hostname) ? url.hostname : undefined,
         },
@@ -399,7 +431,7 @@ export async function readPublicPage(
   const maxRedirects = Math.max(0, options.maxRedirects ?? 4);
   const cacheTtlMs = Math.max(0, options.cacheTtlMs ?? 10 * 60_000);
   const cacheMaxEntries = Math.max(1, options.cacheMaxEntries ?? 120);
-  const lookupImpl = options.lookup ?? ((hostname: string) => dnsLookup(hostname, { all: true, verbatim: true }));
+  const lookupImpl = options.lookup ?? cachedLookup;
   const cacheKey = new URL(value).toString();
   if (cacheTtlMs > 0) {
     const hit = cachedPage(cacheKey, cacheTtlMs, cacheMaxEntries);
@@ -461,6 +493,7 @@ export async function readPublicPage(
       text: extracted.text,
       truncated: extracted.truncated,
       mode: "http",
+      ...(looksLikeLogin(decoded, response.finalUrl) ? { loginRequired: true } : {}),
     };
   } else {
     const text = decoded.trim().slice(0, maxTextChars);

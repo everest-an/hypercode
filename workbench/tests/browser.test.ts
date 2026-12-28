@@ -194,6 +194,121 @@ test("chat browser reads reuse a persisted owned profile across turns and servic
   await assert.rejects(restarted.get("stranger", firstSessionId), { status: 404 });
 });
 
+test("HTTP login walls hand off to a persistent chat browser session for manual sign-in", async (t) => {
+  const calls: string[] = [];
+  let httpReads = 0;
+  let loggedIn = false;
+  const { db, config } = await browserFixture(t, (path, body) => {
+    calls.push(path);
+    if (path.endsWith("/read"))
+      return {
+        data: loggedIn
+          ? {
+              url: "https://example.org/account",
+              title: "Account",
+              text: "Private account data",
+              truncated: false,
+              loginRequired: false,
+            }
+          : {
+              url: "https://example.org/login",
+              title: "Sign in",
+              text: "Sign in to continue",
+              truncated: false,
+              loginRequired: true,
+            },
+      };
+    return {
+      data: {
+        id: body.id,
+        title: loggedIn ? "Account" : "Sign in",
+        url: body.url,
+        status: "active",
+        updatedAt: new Date().toISOString(),
+      },
+    };
+  });
+  const auth = new Auth(db, config, "test-signing-key");
+  const service = new BrowserService(
+    db,
+    { ...config, browseHttpFirst: true },
+    auth,
+    new Files(db, config, auth),
+    Date.now,
+    {
+      webReader: async () => {
+        httpReads++;
+        return {
+          url: "https://example.org/login",
+          title: "Sign in",
+          text: "Sign in to continue",
+          truncated: false,
+          mode: "http",
+          loginRequired: true,
+        };
+      },
+    },
+  );
+  const first = await service.observeForThread(
+    "owner",
+    "login-thread",
+    "https://example.org/account",
+  );
+  assert.equal(first.loginRequired, true);
+  assert.ok(first.sessionId);
+  assert.equal(httpReads, 1);
+  assert.deepEqual(calls, ["/sessions", `/sessions/${first.sessionId}/read`]);
+  loggedIn = true;
+  const second = await service.observeForThread(
+    "owner",
+    "login-thread",
+    "https://example.org/account",
+  );
+  assert.equal(second.sessionId, first.sessionId);
+  assert.equal(second.text, "Private account data");
+  assert.equal(second.loginRequired, undefined);
+  assert.equal(httpReads, 1, "signed-in same-site reads stay in the browser profile");
+  assert.equal(calls.filter((path) => path === "/sessions").length, 2);
+});
+
+test("signed console grants live stream and navigation without a bearer token", async (t) => {
+  const { db, config } = await browserFixture(t, (path, body) => {
+    if (path.endsWith("/stream")) return { data: {} };
+    return { data: { ...savedSession, id: body.id, url: body.url ?? savedSession.url } };
+  });
+  const { app, auth, agent } = await createApp(db, config);
+  t.after(() => agent.stop());
+  const { token } = await auth.session();
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  await db.put("local-user", "browsers", savedSession);
+  const session = await (
+    await app.request(`/api/browsers/${sessionId}`, { headers })
+  ).json();
+  const html = await (await app.request(session.consoleUrl)).text();
+  const endpoint = (name: string) => {
+    const match = new RegExp(`${name}=("(?:[^"\\\\]|\\\\.)*")`).exec(html);
+    assert.ok(match, `console includes ${name}`);
+    return JSON.parse(match[1]) as string;
+  };
+  const streamUrl = endpoint("streamUrl");
+  assert.match(streamUrl, new RegExp(`/api/browsers/${sessionId}/stream\\?`));
+  const stream = await app.request(streamUrl);
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get("content-type") ?? "", /text\/event-stream/);
+  const navigateUrl = endpoint("navigateUrl");
+  const navigated = await app.request(navigateUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: "https://example.org/next" }),
+  });
+  assert.equal(navigated.status, 200);
+  assert.equal((await navigated.json()).url, "https://example.org/next");
+  assert.equal(
+    (await app.request(streamUrl.replace(/signature=[^&]+/, "signature=" + "0".repeat(64)))).status,
+    403,
+  );
+});
+
 test("chat browser retries failed navigation using the reserved profile", async (t) => {
   const ids: unknown[] = [];
   let failing = true;

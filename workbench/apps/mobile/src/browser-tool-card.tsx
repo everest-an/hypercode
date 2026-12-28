@@ -16,6 +16,7 @@ const observationSchema = z.object({
   title: z.string(),
   url: z.url(),
   mode: z.enum(["http"]).optional(),
+  loginRequired: z.boolean().optional(),
 });
 
 function resultValue(result: unknown) {
@@ -96,6 +97,7 @@ export function BrowserToolCard({
     : !loading && !visited
       ? "The browser did not return a page. Try your request again."
       : "";
+  const needsSignIn = visited?.loginRequired === true;
   return (
     <Card
       style={{ padding: 13, backgroundColor: "#16181C", gap: 12, width: "100%", maxWidth: 440 }}
@@ -113,7 +115,9 @@ export function BrowserToolCard({
                 ? "Browsing paused"
                 : failure
                   ? "Couldn’t read the page"
-                  : siteLabel(visited?.url)}
+                  : needsSignIn
+                    ? "Sign-in needed"
+                    : siteLabel(visited?.url)}
           </Text>
         </View>
         {working ? (
@@ -146,17 +150,19 @@ export function BrowserToolCard({
             </View>
           ) : visited ? (
             <Text style={s.small}>
-              {!sessionId
-                ? "Read directly from the page."
-                : browser && browser.url !== visited.url
-                  ? "Page visited. The browser has moved on."
-                  : browser?.status === "closed"
-                    ? "Session saved. Take control to reopen it."
-                    : browser?.status === "error"
-                      ? "Session needs attention. Take control to reconnect."
-                      : previewFailed
-                        ? "Preview unavailable. You can still take control."
-                        : "Connecting to the saved session…"}
+              {needsSignIn
+                ? "This page needs you to sign in. Take control, finish signing in, then tell HyperCode to continue."
+                : !sessionId
+                  ? "Read directly from the page."
+                  : browser && browser.url !== visited.url
+                    ? "Page visited. The browser has moved on."
+                    : browser?.status === "closed"
+                      ? "Session saved. Take control to reopen it."
+                      : browser?.status === "error"
+                        ? "Session needs attention. Take control to reconnect."
+                        : previewFailed
+                          ? "Preview unavailable. You can still take control."
+                          : "Connecting to the saved session…"}
             </Text>
           ) : null}
         </View>
@@ -169,7 +175,7 @@ export function BrowserToolCard({
           onPress={() => browser && open({ type: "browser", browser })}
           style={{ backgroundColor: "#16181C", minHeight: 38, paddingVertical: 8 }}
         >
-          Take control
+          {needsSignIn ? "Sign in & take control" : "Take control"}
         </Button>
       )}
       {!loading && visited && !sessionId && (

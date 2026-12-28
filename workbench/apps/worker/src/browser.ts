@@ -422,11 +422,30 @@ export async function createBrowserManager(options: {
         // Evaluation is fixed by the worker; callers cannot inject JavaScript.
         const result = await page.evaluate(() => {
           const text = document.body?.innerText ?? "";
+          const hasPasswordField = Array.from(
+            document.querySelectorAll('input[type="password"]'),
+          ).some((element) => {
+            const input = element as HTMLInputElement;
+            const rect = input.getBoundingClientRect();
+            const style = getComputedStyle(input);
+            return (
+              rect.width > 0 &&
+              rect.height > 0 &&
+              style.display !== "none" &&
+              style.visibility !== "hidden"
+            );
+          });
+          const loginPath =
+            /(?:^|\/)(?:login|log-in|signin|sign-in|sign_in|auth|sso|account\/login)(?:\/|$)/i.test(
+              location.pathname,
+            ) ||
+            /^(?:login|signin|sign-in|auth|accounts?)\./i.test(location.hostname);
           return {
             url: location.href,
             title: document.title.slice(0, 300),
             text: text.slice(0, 100_000),
             truncated: text.length > 100_000,
+            loginRequired: hasPasswordField || loginPath,
           };
         });
         await validatePublicUrl(result.url);

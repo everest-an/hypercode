@@ -42,6 +42,8 @@ export interface Config {
   sharedAccounts?: boolean;
   encryptionKey?: string;
   model?: string;
+  /** Stronger model used when the composer thinking level is Deep and the default model is selected. */
+  deepModel?: string;
   /** Optional extra model ids the composer may choose, in addition to model. */
   modelChoices?: string[];
   agentBackend: "sample" | "model" | "agui";
@@ -208,6 +210,7 @@ export function readConfig(): Config {
     sharedAccounts: process.env.SHARED_ACCOUNTS === "1",
     encryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
     model: process.env.MODEL,
+    deepModel: process.env.AGENT_DEEP_MODEL?.trim() || undefined,
     modelChoices: (process.env.AGENT_MODEL_CHOICES ?? "")
       .split(",")
       .map((value) => value.trim())

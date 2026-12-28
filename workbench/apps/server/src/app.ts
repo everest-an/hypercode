@@ -723,7 +723,7 @@ export async function createApp(
   });
   app.use("/api/*", async (c, next) => {
     const signedRoute =
-      /^\/api\/files\/[^/]+\/content$|^\/api\/browsers\/[^/]+\/(?:preview|console)$/.test(
+      /^\/api\/files\/[^/]+\/content$|^\/api\/browsers\/[^/]+\/(?:preview|console|stream|navigate)$/.test(
         c.req.path,
       );
     const owner =
@@ -1133,12 +1133,14 @@ export async function createApp(
     });
   });
   app.get("/api/browsers/:id/console", async (c) => {
-    await browser.get(c.get("owner"), c.req.param("id"));
+    const owner = c.get("owner");
+    const id = c.req.param("id");
+    const session = await browser.get(owner, id);
     c.header(
       "Content-Security-Policy",
-      "default-src 'self'; img-src 'self' blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'",
+      "default-src 'self'; img-src 'self' blob: data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'",
     );
-    return c.html(browser.console(c.get("owner"), c.req.param("id")));
+    return c.html(browser.console(owner, id, session.url));
   });
   app.post("/api/browsers/:id/console", async (c) => {
     await browser.input(c.get("owner"), c.req.param("id"), await c.req.json());
