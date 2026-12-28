@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { BrowserContext, Page } from "playwright";
 import {
   capturePdfDownload,
@@ -25,6 +26,12 @@ type Running = {
   touched: number;
   pending: Set<Promise<void>>;
   downloadError?: boolean;
+  profileDir: string;
+  tempDirectory: string;
+};
+type Spare = {
+  warmDir: string;
+  instance: Running;
 };
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -50,6 +57,7 @@ export async function createBrowserManager(options: {
   const sessions = new Map<string, Session>();
   const running = new Map<string, Running>();
   const queues = new Map<string, Promise<unknown>>();
+  const profileDirs = new Map<string, string>();
   const proxy = await startEgressProxy();
   for (const id of await readdir(dataDir)) {
     if (!SESSION_ID.test(id)) continue;
@@ -58,10 +66,22 @@ export async function createBrowserManager(options: {
         await readFile(join(dataDir, id, "session.json"), "utf8"),
       ) as Session;
       sessions.set(id, { ...stored, id, status: "closed" });
+      const profileMarker = (await readFile(join(dataDir, id, "profile.txt"), "utf8")).trim();
+      if (profileMarker) profileDirs.set(id, profileMarker);
     } catch {
       /* An incomplete first launch has no session metadata to restore. */
     }
     if (sessions.has(id)) await readDownloadFailures(join(dataDir, id), true);
+  }
+  try {
+    const warmRoot = join(dataDir, ".warm");
+    const referenced = new Set([...profileDirs.values()].map((path) => dirname(path)));
+    for (const token of await readdir(warmRoot)) {
+      const dir = join(warmRoot, token);
+      if (!referenced.has(dir)) await rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  } catch {
+    /* no leftover warm profiles */
   }
   const directory = (id: string) => join(dataDir, validateSessionId(id));
   const headless = process.env.WORKER_HEADLESS !== "false";
@@ -99,6 +119,33 @@ export async function createBrowserManager(options: {
       ],
     });
   };
+  async function configureContext(context: BrowserContext) {
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "webdriver", { get: () => undefined });
+      Object.defineProperty(navigator, "languages", { get: () => ["en-US", "en"] });
+      Object.defineProperty(navigator, "plugins", { get: () => [1, 2, 3, 4, 5] });
+    });
+    await context.route("**/*", async (route) => {
+      try {
+        await validatePublicUrl(route.request().url());
+        await route.continue();
+      } catch {
+        await route.abort("blockedbyclient").catch(() => {});
+      }
+    });
+  }
+  async function launchBrowser(profileDir: string, tempDirectory: string) {
+    let context: BrowserContext;
+    try {
+      context = await launch(profileDir, tempDirectory, headless);
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      if (headless || !/x\s*server|display|platform failed to initialize/i.test(message))
+        throw cause;
+      context = await launch(profileDir, tempDirectory, true);
+    }
+    return context;
+  }
   async function persist(session: Session) {
     const path = join(directory(session.id), "session.json");
     await writeFile(`${path}.tmp`, JSON.stringify(session), { mode: 0o600 });
@@ -209,18 +256,30 @@ export async function createBrowserManager(options: {
     return result;
   }
 
+  async function removeSessionArtifacts(id: string) {
+    const profileDir = profileDirs.get(id) ?? join(directory(id), "profile");
+    running.delete(id);
+    sessions.delete(id);
+    profileDirs.delete(id);
+    await rm(directory(id), { recursive: true, force: true });
+    await rm(profileDir, { recursive: true, force: true }).catch(() => {});
+    if (profileDir.startsWith(join(dataDir, ".warm"))) {
+      await rm(dirname(profileDir), { recursive: true, force: true }).catch(() => {});
+    }
+    await rm(join("/tmp", `hypercode-downloads-${id}`), { recursive: true, force: true }).catch(
+      () => {},
+    );
+  }
+
   async function removeSession(id: string) {
     const instance = running.get(id);
     if (instance) {
       await instance.context.close().catch(() => {});
       await Promise.allSettled(instance.pending);
       running.delete(id);
+      await rm(instance.tempDirectory, { recursive: true, force: true }).catch(() => {});
     }
-    sessions.delete(id);
-    await rm(directory(id), { recursive: true, force: true });
-    await rm(join("/tmp", `hypercode-downloads-${id}`), { recursive: true, force: true }).catch(
-      () => {},
-    );
+    await removeSessionArtifacts(id);
     return { id, deleted: true };
   }
 
@@ -231,8 +290,7 @@ export async function createBrowserManager(options: {
       .sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt));
     for (const candidate of candidates) {
       try {
-        await rm(directory(candidate.id), { recursive: true, force: true });
-        sessions.delete(candidate.id);
+        await removeSessionArtifacts(candidate.id);
         console.log(`[worker] evicted oldest saved profile ${candidate.id}`);
         return true;
       } catch {
@@ -240,6 +298,82 @@ export async function createBrowserManager(options: {
       }
     }
     return false;
+  }
+
+  let spare: Spare | undefined;
+  let sparePromise: Promise<void> | undefined;
+  let warmPoolEnabled = false;
+
+  function attachPageEvents(id: string, instance: Running) {
+    const { page, tempDirectory } = instance;
+    page.on("dialog", (dialog) => {
+      void dialog.dismiss();
+    });
+    page.on("download", (download) => {
+      const pending = downloads(id).then((saved) =>
+        capturePdfDownload({
+          directory: directory(id),
+          tempDirectory,
+          download,
+          limitReached: saved.length + instance.pending.size > 20,
+        }),
+      );
+      instance.pending.add(pending);
+      void pending.then(
+        () => instance.pending.delete(pending),
+        () => {
+          instance.downloadError = true;
+          instance.pending.delete(pending);
+        },
+      );
+    });
+  }
+
+  async function ensureSpare() {
+    if (!warmPoolEnabled || spare) return sparePromise;
+    if (sparePromise) return sparePromise;
+    sparePromise = (async () => {
+      const token = randomUUID();
+      const warmDir = join(dataDir, ".warm", token);
+      const profileDir = join(warmDir, "profile");
+      const tempDirectory = join("/tmp", `hypercode-warm-${token}`);
+      try {
+        await mkdir(profileDir, { recursive: true, mode: 0o700 });
+        await mkdir(tempDirectory, { recursive: true, mode: 0o700 });
+        const context = await launchBrowser(profileDir, tempDirectory);
+        try {
+          await configureContext(context);
+          const page = context.pages()[0] ?? (await context.newPage());
+          page.setDefaultTimeout(navigationTimeoutMs);
+          await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
+          spare = {
+            warmDir,
+            instance: {
+              context,
+              page,
+              touched: Date.now(),
+              pending: new Set(),
+              profileDir,
+              tempDirectory,
+            },
+          };
+          console.log("[worker] chromium spare ready");
+        } catch (error) {
+          await context.close().catch(() => {});
+          throw error;
+        }
+      } catch (error) {
+        await rm(warmDir, { recursive: true, force: true }).catch(() => {});
+        await rm(tempDirectory, { recursive: true, force: true }).catch(() => {});
+        console.warn(
+          "[worker] chromium warmup skipped",
+          error instanceof Error ? error.name : "unknown",
+        );
+      } finally {
+        sparePromise = undefined;
+      }
+    })();
+    return sparePromise;
   }
 
   async function createSession(id: string, url: string) {
@@ -274,26 +408,47 @@ export async function createBrowserManager(options: {
         );
     }
     const previous = sessions.get(id);
-    const profileDir = join(directory(id), "profile");
+    if (!previous && !profileDirs.has(id) && spare) {
+      const instance = spare.instance;
+      spare = undefined;
+      instance.touched = Date.now();
+      running.set(id, instance);
+      profileDirs.set(id, instance.profileDir);
+      await mkdir(directory(id), { recursive: true, mode: 0o700 });
+      await writeFile(join(directory(id), "profile.txt"), instance.profileDir, { mode: 0o600 });
+      attachPageEvents(id, instance);
+      const initial: Session = {
+        id,
+        title: "New session",
+        url,
+        status: "active",
+        updatedAt: new Date().toISOString(),
+      };
+      sessions.set(id, initial);
+      await persist(initial);
+      try {
+        const result = await navigate(id, url);
+        void ensureSpare();
+        return result;
+      } catch (error) {
+        await instance.context.close().catch(() => {});
+        await Promise.allSettled(instance.pending);
+        running.delete(id);
+        await removeSessionArtifacts(id);
+        await rm(instance.tempDirectory, { recursive: true, force: true }).catch(() => {});
+        throw error;
+      }
+    }
+    const profileDir = profileDirs.get(id) ?? join(directory(id), "profile");
     const tempDirectory = join("/tmp", `hypercode-downloads-${id}`);
     await mkdir(profileDir, { recursive: true, mode: 0o700 });
     await mkdir(tempDirectory, { recursive: true, mode: 0o700 });
     let context: BrowserContext;
     try {
-      try {
-        context = await launch(profileDir, tempDirectory, headless);
-      } catch (cause) {
-        // A stale tenant can set WORKER_HEADLESS=false while its entrypoint or
-        // Xvfb is unavailable. Headless Chromium is still fully capable of
-        // screenshots and page reads, so fall back instead of failing every
-        // browse request with "Missing X server".
-        const message = cause instanceof Error ? cause.message : String(cause);
-        if (headless || !/x\s*server|display|platform failed to initialize/i.test(message)) throw cause;
-        context = await launch(profileDir, tempDirectory, true);
-      }
+      context = await launchBrowser(profileDir, tempDirectory);
     } catch (cause) {
-      if (!previous) await rm(directory(id), { recursive: true, force: true });
-      await rm(tempDirectory, { recursive: true, force: true });
+      if (!previous) await removeSessionArtifacts(id);
+      await rm(tempDirectory, { recursive: true, force: true }).catch(() => {});
       // The bare sentence made "Chromium was never installed" and "out of memory" look
       // identical, and pointed at a server that was set up fine.
       throw new WorkerError(
@@ -312,46 +467,21 @@ export async function createBrowserManager(options: {
       } catch (error) {
         if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
       }
-      await context.addInitScript(() => {
-        Object.defineProperty(navigator, "webdriver", { get: () => undefined });
-        Object.defineProperty(navigator, "languages", { get: () => ["en-US", "en"] });
-        Object.defineProperty(navigator, "plugins", { get: () => [1, 2, 3, 4, 5] });
-      });
-      await context.route("**/*", async (route) => {
-        try {
-          await validatePublicUrl(route.request().url());
-          await route.continue();
-        } catch {
-          await route.abort("blockedbyclient").catch(() => {});
-        }
-      });
+      await configureContext(context);
       for (const old of context.pages()) await old.close();
       const page = await context.newPage();
       page.setDefaultTimeout(navigationTimeoutMs);
       await page.setExtraHTTPHeaders({ "Accept-Language": "en-US,en;q=0.9" });
-      const instance: Running = { context, page, touched: Date.now(), pending: new Set() };
+      const instance: Running = {
+        context,
+        page,
+        touched: Date.now(),
+        pending: new Set(),
+        profileDir,
+        tempDirectory,
+      };
       running.set(id, instance);
-      page.on("dialog", (dialog) => {
-        void dialog.dismiss();
-      });
-      page.on("download", (download) => {
-        const pending = downloads(id).then((saved) =>
-          capturePdfDownload({
-            directory: directory(id),
-            tempDirectory,
-            download,
-            limitReached: saved.length + instance.pending.size > 20,
-          }),
-        );
-        instance.pending.add(pending);
-        void pending.then(
-          () => instance.pending.delete(pending),
-          () => {
-            instance.downloadError = true;
-            instance.pending.delete(pending);
-          },
-        );
-      });
+      attachPageEvents(id, instance);
       const initial: Session = {
         id,
         title: previous?.title ?? "New session",
@@ -361,7 +491,9 @@ export async function createBrowserManager(options: {
       };
       sessions.set(id, initial);
       await persist(initial);
-      return await navigate(id, url);
+      const result = await navigate(id, url);
+      void ensureSpare();
+      return result;
     } catch (error) {
       await context.close().catch(() => {});
       await Promise.allSettled(running.get(id)?.pending ?? []);
@@ -376,13 +508,13 @@ export async function createBrowserManager(options: {
         sessions.set(id, failed);
         await persist(failed);
       } else {
-        sessions.delete(id);
-        await rm(directory(id), { recursive: true, force: true });
+        await removeSessionArtifacts(id);
       }
-      await rm(tempDirectory, { recursive: true, force: true });
+      await rm(tempDirectory, { recursive: true, force: true }).catch(() => {});
       throw error;
     }
   }
+
   const sweeper = setInterval(() => {
     for (const [id, instance] of running)
       if (Date.now() - instance.touched > idleTimeoutMs) {
@@ -393,32 +525,8 @@ export async function createBrowserManager(options: {
   return {
     /** Launch and close a throwaway Chromium so the first real session is not a cold start. */
     warmup: async () => {
-      const suffix = `${process.pid}-${Date.now()}`;
-      const profile = join("/tmp", `hypercode-warmup-${suffix}`);
-      const temp = join("/tmp", `hypercode-warmup-tmp-${suffix}`);
-      try {
-        await mkdir(profile, { recursive: true, mode: 0o700 });
-        await mkdir(temp, { recursive: true, mode: 0o700 });
-        let context: BrowserContext;
-        try {
-          context = await launch(profile, temp, headless);
-        } catch (cause) {
-          const message = cause instanceof Error ? cause.message : String(cause);
-          if (headless || !/x\s*server|display|platform failed to initialize/i.test(message))
-            throw cause;
-          context = await launch(profile, temp, true);
-        }
-        await context.close();
-        console.log("[worker] chromium warmup ready");
-      } catch (error) {
-        console.warn(
-          "[worker] chromium warmup skipped",
-          error instanceof Error ? error.name : "unknown",
-        );
-      } finally {
-        await rm(profile, { recursive: true, force: true }).catch(() => {});
-        await rm(temp, { recursive: true, force: true }).catch(() => {});
-      }
+      warmPoolEnabled = true;
+      await ensureSpare();
     },
     list: () => [...sessions.values()],
     create: (id: string, url: string) =>
@@ -568,8 +676,19 @@ export async function createBrowserManager(options: {
     },
     close: async () => {
       clearInterval(sweeper);
+      if (sparePromise) await sparePromise.catch(() => {});
       await Promise.allSettled([...queues.values()]);
       await Promise.allSettled([...running.keys()].map(closeSession));
+      if (spare) {
+        const pendingSpare = spare;
+        spare = undefined;
+        await pendingSpare.instance.context.close().catch(() => {});
+        await Promise.allSettled(pendingSpare.instance.pending);
+        await rm(pendingSpare.warmDir, { recursive: true, force: true }).catch(() => {});
+        await rm(pendingSpare.instance.tempDirectory, { recursive: true, force: true }).catch(
+          () => {},
+        );
+      }
       await proxy.close();
     },
   };
