@@ -10,7 +10,7 @@ import {
 import { WorkerError } from "./errors.ts";
 import { validatePublicUrl } from "./network.ts";
 import { startEgressProxy } from "./proxy.ts";
-import { navigationTimeoutMs } from "./timeouts.ts";
+import { navigationTimeoutMs, networkIdleTimeoutMs } from "./timeouts.ts";
 
 export interface Session {
   id: string;
@@ -64,6 +64,41 @@ export async function createBrowserManager(options: {
     if (sessions.has(id)) await readDownloadFailures(join(dataDir, id), true);
   }
   const directory = (id: string) => join(dataDir, validateSessionId(id));
+  const headless = process.env.WORKER_HEADLESS !== "false";
+  const launch = async (profileDir: string, tempDirectory: string, useHeadless: boolean) => {
+    const { chromium } = await import("playwright");
+    return chromium.launchPersistentContext(profileDir, {
+      // Chromium does not need the worker API credential in its environment.
+      env: {
+        HOME: process.env.HOME ?? "/tmp",
+        PATH: process.env.PATH ?? "/usr/bin:/bin",
+        LANG: "C.UTF-8",
+        // Chromium does not need the worker API credential, but headful
+        // mode does need the X display started by the entrypoint.
+        ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
+      },
+      headless: useHeadless,
+      viewport: { width: 1280, height: 800 },
+      locale: "en-US",
+      timezoneId: "Asia/Shanghai",
+      userAgent:
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+      proxy: { server: proxy.url, bypass: "<-loopback>" },
+      serviceWorkers: "allow",
+      acceptDownloads: true,
+      downloadsPath: tempDirectory,
+      timeout: 25_000,
+      args: [
+        "--disable-quic",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        "--disable-extensions",
+        "--disable-dev-shm-usage",
+        "--disable-blink-features=AutomationControlled",
+        "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+        ...(useHeadless ? [] : ["--window-size=1440,900"]),
+      ],
+    });
+  };
   async function persist(session: Session) {
     const path = join(directory(session.id), "session.json");
     await writeFile(`${path}.tmp`, JSON.stringify(session), { mode: 0o600 });
@@ -126,8 +161,13 @@ export async function createBrowserManager(options: {
         timeout: navigationTimeoutMs,
       });
       // SPAs such as ChatGPT finish rendering after domcontentloaded. Do not make
-      // every navigation wait for networkidle, but give the page a short chance.
-      await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
+      // every navigation wait for networkidle, but give the page a short,
+      // configurable chance before returning control to the user or agent.
+      if (networkIdleTimeoutMs > 0) {
+        await page
+          .waitForLoadState("networkidle", { timeout: networkIdleTimeoutMs })
+          .catch(() => {});
+      }
       // Chromium can follow redirects outside Playwright's initial route hook.
       // The proxy blocks those sockets, but its 403 is still an HTTP response:
       // validate the final location so the API does not report it as success.
@@ -224,44 +264,9 @@ export async function createBrowserManager(options: {
     await mkdir(profileDir, { recursive: true, mode: 0o700 });
     await mkdir(tempDirectory, { recursive: true, mode: 0o700 });
     let context: BrowserContext;
-    const headless = process.env.WORKER_HEADLESS !== "false";
-    const launch = async (useHeadless: boolean) => {
-      const { chromium } = await import("playwright");
-      return chromium.launchPersistentContext(profileDir, {
-        // Chromium does not need the worker API credential in its environment.
-        env: {
-          HOME: process.env.HOME ?? "/tmp",
-          PATH: process.env.PATH ?? "/usr/bin:/bin",
-          LANG: "C.UTF-8",
-          // Chromium does not need the worker API credential, but headful
-          // mode does need the X display started by the entrypoint.
-          ...(process.env.DISPLAY ? { DISPLAY: process.env.DISPLAY } : {}),
-        },
-        headless: useHeadless,
-        viewport: { width: 1280, height: 800 },
-        locale: "en-US",
-        timezoneId: "Asia/Shanghai",
-        userAgent:
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-        proxy: { server: proxy.url, bypass: "<-loopback>" },
-        serviceWorkers: "allow",
-        acceptDownloads: true,
-        downloadsPath: tempDirectory,
-        timeout: 25_000,
-        args: [
-          "--disable-quic",
-          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-          "--disable-extensions",
-          "--disable-dev-shm-usage",
-          "--disable-blink-features=AutomationControlled",
-          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
-          ...(useHeadless ? [] : ["--window-size=1440,900"]),
-        ],
-      });
-    };
     try {
       try {
-        context = await launch(headless);
+        context = await launch(profileDir, tempDirectory, headless);
       } catch (cause) {
         // A stale tenant can set WORKER_HEADLESS=false while its entrypoint or
         // Xvfb is unavailable. Headless Chromium is still fully capable of
@@ -269,7 +274,7 @@ export async function createBrowserManager(options: {
         // browse request with "Missing X server".
         const message = cause instanceof Error ? cause.message : String(cause);
         if (headless || !/x\s*server|display|platform failed to initialize/i.test(message)) throw cause;
-        context = await launch(true);
+        context = await launch(profileDir, tempDirectory, true);
       }
     } catch (cause) {
       if (!previous) await rm(directory(id), { recursive: true, force: true });
@@ -371,6 +376,35 @@ export async function createBrowserManager(options: {
   }, 60_000);
   sweeper.unref();
   return {
+    /** Launch and close a throwaway Chromium so the first real session is not a cold start. */
+    warmup: async () => {
+      const suffix = `${process.pid}-${Date.now()}`;
+      const profile = join("/tmp", `hypercode-warmup-${suffix}`);
+      const temp = join("/tmp", `hypercode-warmup-tmp-${suffix}`);
+      try {
+        await mkdir(profile, { recursive: true, mode: 0o700 });
+        await mkdir(temp, { recursive: true, mode: 0o700 });
+        let context: BrowserContext;
+        try {
+          context = await launch(profile, temp, headless);
+        } catch (cause) {
+          const message = cause instanceof Error ? cause.message : String(cause);
+          if (headless || !/x\s*server|display|platform failed to initialize/i.test(message))
+            throw cause;
+          context = await launch(profile, temp, true);
+        }
+        await context.close();
+        console.log("[worker] chromium warmup ready");
+      } catch (error) {
+        console.warn(
+          "[worker] chromium warmup skipped",
+          error instanceof Error ? error.name : "unknown",
+        );
+      } finally {
+        await rm(profile, { recursive: true, force: true }).catch(() => {});
+        await rm(temp, { recursive: true, force: true }).catch(() => {});
+      }
+    },
     list: () => [...sessions.values()],
     create: (id: string, url: string) =>
       serial("create", () => serial(id, () => createSession(id, url))),

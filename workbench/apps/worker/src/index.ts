@@ -15,6 +15,7 @@ const worker = await createWorkerServer({
 });
 worker.server.listen(8790, process.env.WORKER_HOST ?? "127.0.0.1", () => {
   console.log("HyperCode browser worker listening on port 8790");
+  if (process.env.WORKER_WARMUP !== "0") void worker.warmup();
 });
 let stopping = false;
 async function stop() {

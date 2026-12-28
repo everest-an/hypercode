@@ -161,6 +161,7 @@ export async function createWorkerServer(options: {
   server.maxRequestsPerSocket = 100;
   return {
     server,
+    warmup: () => browser.warmup(),
     close: async () => {
       server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
