@@ -22,6 +22,7 @@ import { BrowserService } from "./browser.ts";
 import { registerPushToken } from "./push.ts";
 import { ComputerService, type DockerRunner } from "./computer.ts";
 import { computerRoutes } from "./computer-routes.ts";
+import { ConversationStore } from "./conversations.ts";
 import { assertApiDeploymentConfig, type Config } from "./config.ts";
 import type { Store } from "./db.ts";
 import { llmProxyRoutes } from "./engine/llm-proxy.ts";
@@ -246,6 +247,7 @@ export async function createApp(
   const pairing = new Pairing(config);
   const knowledge = new KnowledgeService(db, files, config);
   const app = new Hono<{ Variables: { owner: string } }>();
+  const conversations = new ConversationStore(db);
   const decorateSite = (owner: string, site: Site): Site => ({
     ...site,
     downloadUrl: auth.sign(owner, `/api/sites/${site.id}/download`, 24 * 60 * 60 * 1000),
@@ -1145,15 +1147,33 @@ export async function createApp(
     }
     return c.json({ threadId: main.threadId, existing: true });
   });
+  app.get("/api/conversations", async (c) =>
+    c.json({ conversations: await conversations.list(c.get("owner")) }),
+  );
+  app.patch("/api/conversations/:id", async (c) => {
+    const body = z
+      .object({
+        title: z.string().trim().min(1).max(160).optional(),
+        archived: z.boolean().optional(),
+      })
+      .parse(await c.req.json());
+    return c.json(await conversations.patch(c.get("owner"), c.req.param("id"), body));
+  });
+  app.delete("/api/conversations/:id", async (c) =>
+    c.json(await conversations.remove(c.get("owner"), c.req.param("id"))),
+  );
   app.get("/api/conversation", async (c) =>
-    c.json((await db.get(c.get("owner"), "conversations", "default")) ?? { messages: [] }),
+    c.json(await conversations.get(c.get("owner"), c.req.query("threadId") ?? "local-main")),
   );
   app.put("/api/conversation", async (c) => {
     const body = await c.req.json();
     const messages = z.array(z.unknown()).max(1000).parse(body.messages);
     for (const message of messages) MessageSchema.parse(message);
-    await db.put(c.get("owner"), "conversations", { id: "default", messages });
-    return c.json({ ok: true });
+    const threadId =
+      typeof body.threadId === "string" && body.threadId.trim()
+        ? body.threadId
+        : c.req.query("threadId") ?? "local-main";
+    return c.json(await conversations.save(c.get("owner"), threadId, messages));
   });
   app.get("/api/files", async (c) => c.json(await files.list(c.get("owner"))));
   app.post("/api/files", async (c) => {

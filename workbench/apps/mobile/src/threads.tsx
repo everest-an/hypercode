@@ -9,10 +9,18 @@ import Plus from "lucide-react-native/dist/esm/icons/plus.js";
 import RefreshCw from "lucide-react-native/dist/esm/icons/refresh-cw.js";
 import Settings2 from "lucide-react-native/dist/esm/icons/settings-2.js";
 import Smartphone from "lucide-react-native/dist/esm/icons/smartphone.js";
-import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { t } from "./i18n";
-import { listLocalConversations } from "./local-cache";
+import { deleteLocalConversation, listLocalConversations } from "./local-cache";
 import { PreferencesPanel } from "./preferences-panel";
 import { Button, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
@@ -24,11 +32,17 @@ function newThreadId() {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-export type Selection = { id: string; existing: boolean; title?: string };
+export type Selection = {
+  id: string;
+  existing: boolean;
+  title?: string;
+  archived?: boolean;
+};
 const ThreadContext = createContext<{
   enabled: boolean;
   selection: Selection;
   visited: Selection[];
+  localThreads: Selection[];
   mainId: string;
   loading: boolean;
   error: string;
@@ -36,7 +50,13 @@ const ThreadContext = createContext<{
   select: (selection: Selection) => void;
   start: () => void;
   claimPrompt: (id: number) => boolean;
+  refreshLocal: () => Promise<void>;
+  renameLocal: (id: string, title: string) => Promise<void>;
+  archiveLocal: (id: string, archived: boolean) => Promise<void>;
+  deleteLocal: (id: string) => Promise<void>;
 } | null>(null);
+
+const serverThreadId = (id: string) => (id === "local" ? "local-main" : id);
 export function ThreadsProvider({ children }: { children: ReactNode }) {
   const { workspace, navigate, api, serverUrl } = useWorkspace();
   const handledPrompt = useRef(0);
@@ -45,31 +65,92 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
   const [visited, setVisited] = useState<Selection[]>(() =>
     enabled ? [] : [{ id: "local", existing: false }],
   );
+  const [localThreads, setLocalThreads] = useState<Selection[]>([]);
   const [mainId, setMainId] = useState("local");
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const refreshLocal = useCallback(async () => {
+    try {
+      const result = await api.request<{
+        conversations: { id: string; title?: string; archived?: boolean }[];
+      }>("/api/conversations", undefined, "GET", 30_000);
+      setLocalThreads(
+        result.conversations.map((item) => ({
+          id: item.id === "local-main" ? "local" : item.id,
+          existing: false,
+          ...(item.title ? { title: item.title } : {}),
+          ...(item.archived ? { archived: true } : {}),
+        })),
+      );
+    } catch {
+      const items = await listLocalConversations(serverUrl).catch(() => []);
+      setLocalThreads(
+        items.map((item) => ({
+          id: item.id,
+          existing: false,
+          ...(item.title ? { title: item.title } : {}),
+        })),
+      );
+    }
+  }, [api, serverUrl]);
+  const renameLocal = useCallback(
+    async (id: string, title: string) => {
+      const updated = await api.request<{ title?: string; archived?: boolean }>(
+        `/api/conversations/${encodeURIComponent(serverThreadId(id))}`,
+        { title },
+        "PATCH",
+      );
+      const patch = (item: Selection) =>
+        item.id === id
+          ? {
+              ...item,
+              ...(updated.title ? { title: updated.title } : { title: undefined }),
+              ...(updated.archived ? { archived: true } : {}),
+            }
+          : item;
+      setLocalThreads((items) => items.map(patch));
+      setVisited((items) => items.map(patch));
+      setSelection((current) => (current.id === id ? patch(current) : current));
+    },
+    [api],
+  );
+  const archiveLocal = useCallback(
+    async (id: string, archived: boolean) => {
+      const updated = await api.request<{ title?: string; archived?: boolean }>(
+        `/api/conversations/${encodeURIComponent(serverThreadId(id))}`,
+        { archived },
+        "PATCH",
+      );
+      const patch = (item: Selection) =>
+        item.id === id
+          ? { ...item, ...(updated.archived ? { archived: true } : { archived: undefined }) }
+          : item;
+      setLocalThreads((items) => items.map(patch));
+      setVisited((items) => items.map(patch));
+      setSelection((current) => (current.id === id ? patch(current) : current));
+    },
+    [api],
+  );
+  const deleteLocal = useCallback(
+    async (id: string) => {
+      await api.request(
+        `/api/conversations/${encodeURIComponent(serverThreadId(id))}`,
+        undefined,
+        "DELETE",
+        30_000,
+      );
+      await deleteLocalConversation(serverUrl, serverThreadId(id)).catch(() => {});
+      setLocalThreads((items) => items.filter((item) => item.id !== id));
+      setVisited((items) => items.filter((item) => item.id !== id));
+      setSelection((current) => (current.id === id ? { id: "local", existing: false } : current));
+    },
+    [api, serverUrl],
+  );
   useEffect(() => {
     if (enabled) return;
-    let active = true;
-    void listLocalConversations(serverUrl).then((items) => {
-      if (!active || !items.length) return;
-      setVisited((current) => {
-        const known = new Set(current.map((item) => item.id));
-        const extra = items
-          .filter((item) => !known.has(item.id))
-          .map((item) => ({
-            id: item.id,
-            existing: false,
-            ...(item.title ? { title: item.title } : {}),
-          }));
-        return extra.length ? [...current, ...extra] : current;
-      });
-    });
-    return () => {
-      active = false;
-    };
-  }, [enabled, serverUrl]);
+    void refreshLocal();
+  }, [enabled, refreshLocal]);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -108,12 +189,17 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
         enabled,
         mainId,
         visited,
+        localThreads,
         loading,
         error,
         retry: () => setAttempt((n) => n + 1),
         selection,
         select,
         start: () => select({ id: newThreadId(), existing: false }),
+        refreshLocal,
+        renameLocal,
+        archiveLocal,
+        deleteLocal,
       }}
     >
       {children}
@@ -130,13 +216,21 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
     enabled,
     selection,
     visited,
+    localThreads,
     mainId,
     loading,
     error: mainError,
     retry,
     select,
     start,
+    refreshLocal,
+    renameLocal,
+    archiveLocal,
+    deleteLocal,
   } = useMuseThread();
+  useEffect(() => {
+    if (!enabled) void refreshLocal();
+  }, [enabled, refreshLocal]);
   const { workspace, open, navigate, refresh } = useWorkspace();
   const threads = useThreads({ agentId: "default", enabled, includeArchived: true, limit: 20 });
   const [editing, setEditing] = useState<string>();
@@ -332,30 +426,92 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
             </Button>
             <View style={[s.between, { marginTop: 12 }]}>
               <Text style={s.heading}>{t("Side chats")}</Text>
+              <Button small onPress={() => setArchived(!archived)}>
+                {archived ? t("Show active") : t("Archived")}
+              </Button>
             </View>
-            {visited
-              .filter((item) => item.id !== mainId)
-              .map((item, index) => (
-                <LinkRow
+            {(() => {
+              const rows = [
+                ...localThreads,
+                ...visited.filter(
+                  (item) =>
+                    item.id !== mainId &&
+                    !localThreads.some((thread) => thread.id === item.id),
+                ),
+              ].filter(
+                (item) => item.id !== mainId && Boolean(item.archived) === archived,
+              );
+              if (!rows.length)
+                return (
+                  <Text style={s.muted}>
+                    {archived
+                      ? t("No archived conversations.")
+                      : t("Keep a separate topic here. Your main chat is always available.")}
+                  </Text>
+                );
+              return rows.map((item, index) => (
+                <View
                   key={item.id}
-                  icon={MessageCircle}
-                  title={item.title || t("Side chat {count}", { count: index + 1 })}
-                  detail={
-                    selection.id === item.id
-                      ? t("Current conversation")
-                      : t("Open in this app")
-                  }
-                  onPress={() => {
-                    select(item);
-                    onClose();
+                  style={{
+                    paddingVertical: 12,
+                    borderBottomWidth: 1,
+                    borderBottomColor: colors.line,
+                    gap: 10,
                   }}
-                />
-              ))}
-            {!visited.some((item) => item.id !== mainId) && (
-              <Text style={s.muted}>
-                {t("Keep a separate topic here. Your main chat is always available.")}
-              </Text>
-            )}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("Open conversation: {name}", {
+                      name: item.title || t("Untitled conversation"),
+                    })}
+                    accessibilityState={{ selected: selection.id === item.id }}
+                    onPress={() => {
+                      select(item);
+                      onClose();
+                    }}
+                    style={[s.row, { gap: 10 }]}
+                  >
+                    <MessageCircle size={19} color={colors.text} />
+                    <Text style={[s.text, { flex: 1 }]}>
+                      {item.title || t("Side chat {count}", { count: index + 1 })}
+                    </Text>
+                  </Pressable>
+                  {editing === item.id && (
+                    <Field label={t("Conversation name")} value={name} onChangeText={setName} />
+                  )}
+                  <View style={[s.row, { gap: 8, flexWrap: "wrap" }]}>
+                    <Button
+                      small
+                      disabled={editing === item.id && !name.trim()}
+                      onPress={() => {
+                        if (editing === item.id) {
+                          void mutate(() => renameLocal(item.id, name.trim()));
+                        } else {
+                          setEditing(item.id);
+                          setName(item.title || "");
+                        }
+                      }}
+                    >
+                      {editing === item.id ? t("Save name") : t("Rename")}
+                    </Button>
+                    <Button
+                      small
+                      icon={Archive}
+                      onPress={() => void mutate(() => archiveLocal(item.id, !item.archived))}
+                    >
+                      {item.archived ? t("Restore") : t("Archive")}
+                    </Button>
+                    <Button
+                      small
+                      danger
+                      onPress={() => void mutate(() => deleteLocal(item.id))}
+                    >
+                      {t("Delete")}
+                    </Button>
+                  </View>
+                </View>
+              ));
+            })()}
             <Text style={s.small}>
               {t("Side chats keep their own conversation context. Your agent’s saved memory is shared.")}
             </Text>

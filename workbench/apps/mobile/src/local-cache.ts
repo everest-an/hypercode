@@ -168,6 +168,13 @@ export async function listLocalConversations(url: string): Promise<LocalConversa
   return items;
 }
 
+export async function deleteLocalConversation(url: string, threadId: string) {
+  const value = await read(url);
+  delete value.conversations[threadId];
+  delete value.outboxes[threadId];
+  return write(url, value);
+}
+
 export async function saveLocalConversation(
   url: string,
   threadId: string,

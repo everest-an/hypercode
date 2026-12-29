@@ -383,9 +383,13 @@ export function ChatScreen({
               () => copilotkit.connectAgent({ agent }),
               (onError) => copilotkit.subscribe({ onError }),
             );
-        } else if (isLocalMain) {
-          const { messages } = await api.request<{ messages: Message[] }>("/api/conversation");
-          if (active) agent.setMessages(messages);
+        } else {
+          const { messages } = await api.request<{ messages: Message[] }>(
+            `/api/conversation?threadId=${encodeURIComponent(threadId)}`,
+          );
+          if (active && Array.isArray(messages) && messages.length) {
+            agent.setMessages(messages);
+          }
         }
         if (active) setLoaded(true);
       } catch (e) {
@@ -1101,7 +1105,7 @@ export function ChatScreen({
     }
   }
   const saveHistory = useCallback(async () => {
-    if (richThreads || !isLocalMain) {
+    if (richThreads) {
       setSaveError("");
       return;
     }
@@ -1110,7 +1114,7 @@ export function ChatScreen({
       try {
         await api.request(
           "/api/conversation",
-          { messages: agent.messages },
+          { threadId, messages: agent.messages },
           "PUT",
           45_000,
         );
@@ -1123,7 +1127,7 @@ export function ChatScreen({
       }
     }
     throw failure;
-  }, [agent, api, isLocalMain, richThreads]);
+  }, [agent, api, richThreads, threadId]);
   const localFallback = useCallback(async () => {
     if (!hasLocalAiRuntime()) return false;
     const messages = agent.messages || [];
@@ -1423,9 +1427,24 @@ export function ChatScreen({
     if ((!loaded && !localSelected) || !messages.length) return;
     const timer = setTimeout(() => {
       void saveLocalConversation(serverUrl, threadId, messages.slice(-200));
+      if (!richThreads && !localSelected) {
+        void api
+          .request(
+            "/api/conversation",
+            { threadId, messages: messages.slice(-200) },
+            "PUT",
+            45_000,
+          )
+          .then(() => setSaveError(""))
+          .catch((e) =>
+            setSaveError(
+              `Conversation could not be saved: ${e instanceof Error ? e.message : String(e)}`,
+            ),
+          );
+      }
     }, 400);
     return () => clearTimeout(timer);
-  }, [messages, loaded, localSelected, serverUrl, threadId]);
+  }, [api, messages, loaded, localSelected, richThreads, serverUrl, threadId]);
   const attachedIds = new Set(attachments.map((file) => file.id));
   const latestUserIndex = messages.reduce(
     (last, message, index) => (message.role === "user" ? index : last),

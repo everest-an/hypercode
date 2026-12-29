@@ -143,6 +143,7 @@ export function TabletSidebar({
   const {
     selection,
     visited,
+    localThreads,
     mainId,
     loading: threadsLoading,
     error: threadsError,
@@ -369,8 +370,15 @@ export function TabletSidebar({
                 select({ id: mainId, existing: false });
               }}
             />
-            {visited
-              .filter((item) => item.id !== mainId)
+            {[
+              ...localThreads,
+              ...visited.filter(
+                (item) =>
+                  item.id !== mainId &&
+                  !localThreads.some((thread) => thread.id === item.id),
+              ),
+            ]
+              .filter((item) => item.id !== mainId && !item.archived)
               .map((item, index) => (
                 <SidebarRow
                   key={item.id}

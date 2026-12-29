@@ -1368,7 +1368,7 @@ export class KnowledgeService {
   }
 
   private async buildWorkspace(owner: string) {
-    const [tasks, goals, ideas, memories, artifacts, fileRecords, mails, events, browsers, conversation] =
+    const [tasks, goals, ideas, memories, artifacts, fileRecords, mails, events, browsers, conversations] =
       await Promise.all([
         this.db.list<AgentTask>(owner, "tasks"),
         this.db.list<Goal>(owner, "goals"),
@@ -1379,7 +1379,7 @@ export class KnowledgeService {
         this.db.list<Mail>(owner, "mail"),
         this.db.list<CalendarEvent>(owner, "events"),
         this.db.list<BrowserSession>(owner, "browsers"),
-        this.db.get<{ messages?: unknown[] }>(owner, "conversations", "default"),
+        this.db.list<{ messages?: unknown[] }>(owner, "conversations"),
       ]);
     const fileTexts = new Map<string, string>();
     const pdfBudget = { remaining: MAX_PDF_EXTRACT };
@@ -1394,7 +1394,7 @@ export class KnowledgeService {
       });
     }
     const messages: { role?: string; text: string }[] = [];
-    for (const raw of conversation?.messages ?? []) {
+    for (const raw of conversations.flatMap((item) => item.messages ?? [])) {
       if (!raw || typeof raw !== "object") continue;
       const message = raw as { role?: string; content?: unknown };
       const content = message.content;
