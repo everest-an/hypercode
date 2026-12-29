@@ -251,8 +251,14 @@ export class AgentService {
         .length >= 100
     )
       throw new AppError("Finish or cancel some tasks before adding more", 409);
+    // Models sometimes mislabel a written report as a document-form task. A
+    // document task only makes sense for a selected email PDF form with a
+    // messageId; without one, run it as a general agent task instead of failing.
+    const messageId =
+      typeof input.input?.messageId === "string" ? input.input.messageId.trim() : "";
+    const kind = input.kind === "document" && !messageId ? "agent" : input.kind;
     const titles =
-      input.kind === "document"
+      kind === "document"
         ? [
             "Find the source document",
             "Fill a new copy",
@@ -260,16 +266,16 @@ export class AgentService {
             "Wait for your decision",
             "Record the outcome",
           ]
-        : input.kind === "monitor"
+        : kind === "monitor"
           ? ["Check the source", "Compare with the last observation", "Report a meaningful change"]
-          : input.kind === "finance"
+          : kind === "finance"
             ? ["Validate transactions", "Calculate the summary", "Save your tracker"]
             : ["Understand the outcome", "Plan the work", "Use connected tools", "Return a result"];
     const task: AgentTask = {
       id,
       title: input.title ?? input.prompt.slice(0, 90),
       prompt: input.prompt,
-      kind: input.kind,
+      kind,
       goalId: input.goalId,
       status: held ? "paused" : "queued",
       plan: titles.map((title, i) => ({ id: String(i), title, status: "pending" })),
@@ -277,7 +283,7 @@ export class AgentService {
       input: input.input,
       state: {
         connectionId: (await this.workspace.connection(owner))?.id ?? null,
-        ...(held && input.kind === "monitor" ? { initializingMonitor: true } : {}),
+        ...(held && kind === "monitor" ? { initializingMonitor: true } : {}),
       },
       createdAt: date(),
       updatedAt: date(),
