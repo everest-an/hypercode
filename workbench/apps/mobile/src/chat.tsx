@@ -257,6 +257,7 @@ export function ChatScreen({
   const selection = thread || { id: "local", existing: false };
   const isLocalMain = !richThreads && selection.id === mainId;
   const threadId = richThreads ? selection.id : isLocalMain ? "local-main" : selection.id;
+  const isMainThread = selection.id === mainId;
   const agentId = `hypercode-${threadId}`;
   const { agent, isReady } = useAgent({ agentId, runtimeAgentId: "default", threadId });
   const { copilotkit } = useCopilotKit();
@@ -1554,7 +1555,7 @@ export function ChatScreen({
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ChatWork />
+      <ChatWork threadId={threadId} includeUnbound={isMainThread} />
       <ScrollView
         ref={list}
         style={{ flex: 1 }}

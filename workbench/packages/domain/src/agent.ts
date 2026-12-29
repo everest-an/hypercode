@@ -29,6 +29,8 @@ export interface AgentTask {
   prompt: string;
   kind: "agent" | "document" | "monitor" | "finance" | "plan";
   status: TaskStatus;
+  /** Conversation thread that created the task, so progress stays in that chat. */
+  threadId?: string;
   goalId?: string;
   plan: TaskStep[];
   evidence: Evidence[];
@@ -136,6 +138,7 @@ export const createTaskSchema = z.object({
   prompt: z.string().trim().min(1).max(12000),
   kind: z.enum(["agent", "document", "monitor", "finance", "plan"]).default("agent"),
   goalId: z.string().optional(),
+  threadId: z.string().trim().min(1).max(200).optional(),
   input: z.record(z.string(), z.unknown()).default({}),
 });
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;

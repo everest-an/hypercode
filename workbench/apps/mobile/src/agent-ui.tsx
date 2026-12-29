@@ -233,10 +233,22 @@ export function TaskCard({
     </Pressable>
   );
 }
-export function ChatWork() {
+export function ChatWork({
+  threadId,
+  includeUnbound = false,
+}: {
+  threadId?: string;
+  includeUnbound?: boolean;
+} = {}) {
   const { data } = useAgentWorkspace();
   const tasks = [...(data?.tasks || [])]
-    .filter(activeTask)
+    .filter(
+      (task) =>
+        activeTask(task) &&
+        (task.threadId
+          ? !threadId || task.threadId === threadId
+          : includeUnbound || !threadId),
+    )
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, 2);
   if (!tasks.length) return null;

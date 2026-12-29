@@ -276,6 +276,7 @@ export class AgentService {
       title: input.title ?? input.prompt.slice(0, 90),
       prompt: input.prompt,
       kind,
+      ...(input.threadId ? { threadId: input.threadId } : {}),
       goalId: input.goalId,
       status: held ? "paused" : "queued",
       plan: titles.map((title, i) => ({ id: String(i), title, status: "pending" })),

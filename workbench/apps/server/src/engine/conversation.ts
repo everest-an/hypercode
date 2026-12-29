@@ -464,7 +464,12 @@ export class ConversationAgent extends AbstractAgent {
         description:
           "Hand a whole job to the durable server worker. It continues when the app closes and pauses for user input or approval. Use document ONLY when the user explicitly asks to fill a selected email PDF form and provide that email's messageId in input.messageId. For reports, research, writing, plans, PPTX/PDF/document deliverables, websites, code, or any other job use agent; finance is only for imported CSV spending analysis and plan only for a goal plan.",
         parameters: createTaskSchema,
-        execute: async (args) => this.service.createTask(this.owner, args, key("task", args)),
+        execute: async (args) =>
+          this.service.createTask(
+            this.owner,
+            { ...args, threadId: input.threadId },
+            key("task", args),
+          ),
       }),
       defineTool({
         name: "agent_status",
