@@ -550,6 +550,11 @@ const ZH: Record<string, string> = {
   "Your cloud agent keeps working while this app is closed.": "即使关闭此应用，你的云端智能体也会继续工作。",
   "{count} task running": "{count} 个任务运行中",
   "{count} tasks running": "{count} 个任务运行中",
+  "Live task progress": "实时任务进展",
+  "Waiting": "等待中",
+  "+{count} more steps": "+ 还有 {count} 步",
+  "Current conversation": "当前对话",
+  "Review requested": "等待审核",
 
 };
 

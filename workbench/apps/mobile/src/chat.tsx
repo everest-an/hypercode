@@ -47,7 +47,7 @@ import {
 } from "react-native";
 import { z } from "zod";
 import type { Artifact } from "../../../packages/domain/src";
-import { ArtifactCard } from "./agent-ui";
+import { ArtifactCard, ChatWork } from "./agent-ui";
 import { useAgentWorkspace } from "./agent-workspace";
 import { AssistantResponse } from "./assistant-response";
 import { BackgroundUpdates } from "./background-updates";
@@ -1554,6 +1554,7 @@ export function ChatScreen({
       style={{ flex: 1 }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
+      <ChatWork />
       <ScrollView
         ref={list}
         style={{ flex: 1 }}

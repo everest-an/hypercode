@@ -142,6 +142,32 @@ export async function loadLocalConversation(url: string, threadId: string): Prom
   return (await read(url)).conversations[threadId] ?? [];
 }
 
+export interface LocalConversationSummary {
+  id: string;
+  title?: string;
+}
+
+/** Cached side conversations for the local-threads mode (cloud). */
+export async function listLocalConversations(url: string): Promise<LocalConversationSummary[]> {
+  const value = await read(url);
+  const items: LocalConversationSummary[] = [];
+  for (const [id, rawMessages] of Object.entries(value.conversations)) {
+    if (id === "local-main" || !Array.isArray(rawMessages) || !rawMessages.length) continue;
+    let title: string | undefined;
+    for (const raw of rawMessages) {
+      if (!raw || typeof raw !== "object") continue;
+      const message = raw as { role?: unknown; content?: unknown };
+      if (message.role !== "user" || typeof message.content !== "string") continue;
+      const text = message.content.trim().replace(/\s+/g, " ");
+      if (!text) continue;
+      title = text.slice(0, 48);
+      break;
+    }
+    items.push({ id, ...(title ? { title } : {}) });
+  }
+  return items;
+}
+
 export async function saveLocalConversation(
   url: string,
   threadId: string,

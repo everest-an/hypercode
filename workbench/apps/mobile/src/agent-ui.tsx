@@ -43,6 +43,7 @@ import type {
   RunEvent,
 } from "../../../packages/domain/src/agent";
 import { useAgentWorkspace } from "./agent-workspace";
+import { t } from "./i18n";
 import { LocalAiCard } from "./local-ai";
 import { PairPhoneCard } from "./pair-phone";
 import { hostOf } from "./pairing";
@@ -110,10 +111,12 @@ export function AgentStatus() {
 export function TaskCard({
   task,
   compact = false,
+  showPlan = false,
   onOpen,
 }: {
   task: AgentTask;
   compact?: boolean;
+  showPlan?: boolean;
   onOpen?: () => void;
 }) {
   const { open } = useWorkspace();
@@ -167,14 +170,63 @@ export function TaskCard({
             />
           </View>
         )}
-        {(task.question || task.result || task.error || next?.title) && (
+        {(task.question || task.result || task.error || (!showPlan && next?.title)) && (
           <Text numberOfLines={compact ? 2 : 4} style={s.muted}>
             {task.question || task.error || resultSummary(task.result || next?.title || "")}
           </Text>
         )}
+        {showPlan && task.plan.length > 0 && (
+          <View style={{ gap: 7 }}>
+            {task.plan.slice(0, 8).map((step, index) => (
+              <View key={step.id} style={[s.row, { gap: 8, alignItems: "flex-start" }]}>
+                <Text
+                  style={[
+                    s.small,
+                    {
+                      width: 18,
+                      color: step.status === "succeeded" ? colors.blueDark : colors.muted,
+                      fontWeight: step.status === "running" ? "700" : "400",
+                    },
+                  ]}
+                >
+                  {step.status === "succeeded" ? "✓" : step.status === "running" ? "●" : `${index + 1}.`}
+                </Text>
+                <View style={{ flex: 1, gap: 2, minWidth: 0 }}>
+                  <Text
+                    numberOfLines={2}
+                    style={[
+                      s.small,
+                      {
+                        color: step.status === "succeeded" ? colors.muted : colors.text,
+                        fontWeight: step.status === "running" ? "600" : "400",
+                      },
+                    ]}
+                  >
+                    {step.title}
+                  </Text>
+                  {step.detail ? (
+                    <Text numberOfLines={2} style={[s.small, { color: colors.muted }]}>
+                      {step.detail}
+                    </Text>
+                  ) : null}
+                </View>
+                {step.status === "running" ? (
+                  <ActivityIndicator size="small" color={colors.blueDark} />
+                ) : step.status === "waiting" ? (
+                  <Text style={[s.small, { color: colors.blueDark }]}>{t("Waiting")}</Text>
+                ) : null}
+              </View>
+            ))}
+            {task.plan.length > 8 && (
+              <Text style={s.small}>
+                {t("+{count} more steps", { count: task.plan.length - 8 })}
+              </Text>
+            )}
+          </View>
+        )}
         {waiting && (
           <Text style={[s.small, { color: colors.blueDark, fontWeight: "600" }]}>
-            {task.status === "waiting_approval" ? "Review requested" : "Your input is needed"}
+            {task.status === "waiting_approval" ? t("Review requested") : t("Your input is needed")}
           </Text>
         )}
       </Card>
@@ -185,13 +237,17 @@ export function ChatWork() {
   const { data } = useAgentWorkspace();
   const tasks = [...(data?.tasks || [])]
     .filter(activeTask)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.createdAt.localeCompare(a.createdAt))
     .slice(0, 2);
   if (!tasks.length) return null;
   return (
-    <View style={{ gap: 10 }}>
+    <View style={{ gap: 9, marginBottom: 8 }}>
+      <View style={[s.row, { gap: 7, paddingHorizontal: 4 }]}>
+        <ActivityIndicator size="small" color={colors.blueDark} />
+        <Text style={s.label}>{t("Live task progress")}</Text>
+      </View>
       {tasks.map((task) => (
-        <TaskCard task={task} key={task.id} compact />
+        <TaskCard task={task} key={task.id} compact showPlan />
       ))}
     </View>
   );

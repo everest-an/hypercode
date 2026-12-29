@@ -12,6 +12,7 @@ import Smartphone from "lucide-react-native/dist/esm/icons/smartphone.js";
 import { createContext, type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { t } from "./i18n";
+import { listLocalConversations } from "./local-cache";
 import { PreferencesPanel } from "./preferences-panel";
 import { Button, colors, ErrorNotice, Field, LinkRow, Sheet, s } from "./ui";
 import { useWorkspace } from "./workspace";
@@ -23,7 +24,7 @@ function newThreadId() {
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
-export type Selection = { id: string; existing: boolean };
+export type Selection = { id: string; existing: boolean; title?: string };
 const ThreadContext = createContext<{
   enabled: boolean;
   selection: Selection;
@@ -37,7 +38,7 @@ const ThreadContext = createContext<{
   claimPrompt: (id: number) => boolean;
 } | null>(null);
 export function ThreadsProvider({ children }: { children: ReactNode }) {
-  const { workspace, navigate, api } = useWorkspace();
+  const { workspace, navigate, api, serverUrl } = useWorkspace();
   const handledPrompt = useRef(0);
   const enabled = workspace.runtime.richThreads === true;
   const [selection, setSelection] = useState<Selection>({ id: "local", existing: false });
@@ -48,6 +49,27 @@ export function ThreadsProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (enabled) return;
+    let active = true;
+    void listLocalConversations(serverUrl).then((items) => {
+      if (!active || !items.length) return;
+      setVisited((current) => {
+        const known = new Set(current.map((item) => item.id));
+        const extra = items
+          .filter((item) => !known.has(item.id))
+          .map((item) => ({
+            id: item.id,
+            existing: false,
+            ...(item.title ? { title: item.title } : {}),
+          }));
+        return extra.length ? [...current, ...extra] : current;
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [enabled, serverUrl]);
   useEffect(() => {
     if (!enabled) return;
     let active = true;
@@ -290,14 +312,52 @@ export function ThreadsSheet({ onClose }: { onClose: () => void }) {
             <LinkRow
               icon={MessageCircle}
               title={t("Main chat")}
-              detail={t("Saved in this workspace")}
+              detail={
+                selection.id === mainId ? t("Current conversation") : t("Your conversation")
+              }
               onPress={() => {
-                navigate("chat");
+                select({ id: mainId, existing: false });
                 onClose();
               }}
             />
-            <Text style={s.muted}>
-              {t("Your conversation is saved in this workspace. You can manage connections in Apps.")}
+            <Button
+              primary
+              icon={Plus}
+              onPress={() => {
+                start();
+                onClose();
+              }}
+            >
+              {t("New side chat")}
+            </Button>
+            <View style={[s.between, { marginTop: 12 }]}>
+              <Text style={s.heading}>{t("Side chats")}</Text>
+            </View>
+            {visited
+              .filter((item) => item.id !== mainId)
+              .map((item, index) => (
+                <LinkRow
+                  key={item.id}
+                  icon={MessageCircle}
+                  title={item.title || t("Side chat {count}", { count: index + 1 })}
+                  detail={
+                    selection.id === item.id
+                      ? t("Current conversation")
+                      : t("Open in this app")
+                  }
+                  onPress={() => {
+                    select(item);
+                    onClose();
+                  }}
+                />
+              ))}
+            {!visited.some((item) => item.id !== mainId) && (
+              <Text style={s.muted}>
+                {t("Keep a separate topic here. Your main chat is always available.")}
+              </Text>
+            )}
+            <Text style={s.small}>
+              {t("Side chats keep their own conversation context. Your agent’s saved memory is shared.")}
             </Text>
           </>
         )}

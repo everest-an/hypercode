@@ -376,7 +376,7 @@ export function TabletSidebar({
                   key={item.id}
                   active={section === "chat" && selection.id === item.id}
                   icon={MessageCircle}
-                  label={t("Side chat {count}", { count: index + 1 })}
+                  label={item.title || t("Side chat {count}", { count: index + 1 })}
                   detail={t("Open in this app")}
                   onPress={() => {
                     dismiss();
