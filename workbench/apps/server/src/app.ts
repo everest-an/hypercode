@@ -452,12 +452,18 @@ export async function createApp(
     const expiresAt = body.trust3ExpiresAt
       ? new Date(body.trust3ExpiresAt).toISOString()
       : null;
-    const updated = await db.setAccountTrust3(body.email.toLowerCase(), body.owner, {
+    const email = body.email.toLowerCase();
+    const route = {
       keyCipher,
       keysCipher,
       groupId: body.trust3GroupId ?? null,
       expiresAt,
-    });
+    };
+    let updated = await db.setAccountTrust3(email, body.owner, route);
+    if (!updated && !config.sharedAccounts) {
+      await db.ensureAccountForTrust3(email, body.owner);
+      updated = await db.setAccountTrust3(email, body.owner, route);
+    }
     if (!updated) return c.json({ error: "account not found" }, 404);
     console.log(
       `[trust3] route ${keyCipher ? "linked" : "cleared"} owner=${body.owner} keys=${suppliedKeys.length} group=${body.trust3GroupId ?? "-"} expires=${expiresAt ?? "-"}`,

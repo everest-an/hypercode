@@ -277,14 +277,36 @@ function trust3RoutePayload(user) {
   };
 }
 
+function tenantTrust3Target(user) {
+  if (!user || !user.slug) return null;
+  const tenant = readRegistry()[user.slug];
+  if (!tenant || !tenant.port) return null;
+  const env = tenantEnv(user.slug);
+  return {
+    url: `http://172.17.0.1:${tenant.port}/api/admin/accounts/trust3`,
+    owner: env.LLM_DEFAULT_OWNER || "tenant",
+  };
+}
+
 async function pushSharedTrust3(user) {
-  if (!user || !user.serverUrl || !user.owner) return;
+  if (!user) return;
   const payload = trust3RoutePayload(user);
   if (!payload) return;
+  if (user.serverUrl && user.owner) {
+    try {
+      await sharedRequest(SHARED_TRUST3_URL, payload);
+    } catch (error) {
+      console.warn(`[trust3] shared route sync skipped: ${error.message}`);
+    }
+    return;
+  }
+  const target = tenantTrust3Target(user);
+  if (!target) return;
   try {
-    await sharedRequest(SHARED_TRUST3_URL, payload);
+    await sharedRequest(target.url, { ...payload, owner: target.owner, email: user.email });
+    console.log(`[trust3] tenant route synced slug=${user.slug} keys=${payload.trust3Keys.length}`);
   } catch (error) {
-    console.warn(`[trust3] shared route sync skipped: ${error.message}`);
+    console.warn(`[trust3] tenant route sync skipped: ${error.message}`);
   }
 }
 
@@ -478,9 +500,9 @@ async function syncTrust3Plans() {
     for (const email of Object.keys(readUsers())) {
       const snapshot = readUsers()[email];
       const linked = snapshot && snapshot.trust3;
-      if (!snapshot || !snapshot.serverUrl || !snapshot.owner || !linked || !linked.userId) {
-        continue;
-      }
+      if (!snapshot || !linked || !linked.userId) continue;
+      const hasSharedTarget = Boolean(snapshot.serverUrl && snapshot.owner);
+      if (!hasSharedTarget && !tenantTrust3Target(snapshot)) continue;
       const paid = active.get(Number(linked.userId)) || null;
       try {
         if (paid) {

@@ -530,6 +530,14 @@ async function syncOnLogin({ email, password, existing }) {
     selected.set(`${entry.groupId ?? "none"}:${entry.keyId}:${entry.expiresAt ?? "none"}`, entry);
   };
   let keyError;
+  let catalogGroups = [];
+  if (balance > 0 || rawKeys.length) {
+    try {
+      catalogGroups = await fetchCatalogGroupIds(cfg);
+    } catch (error) {
+      keyError = error.message;
+    }
+  }
 
   // 1. Active subscription/trial key (existing behavior).
   if (chosenGroup !== null && chosenExpiresAt) {
@@ -567,15 +575,9 @@ async function syncOnLogin({ email, password, existing }) {
 
   // 2. Balance-backed standard keys: all groups in the live Trust3 model catalog.
   if (balance > 0) {
-    let groups = [];
-    try {
-      groups = await fetchCatalogGroupIds(cfg);
-    } catch (error) {
-      keyError = error.message;
-    }
     // Prefer keys the user already owns; create missing managed keys through the
     // trusted admin endpoint (works for externally linked accounts too).
-    for (const groupId of groups) {
+    for (const groupId of catalogGroups) {
       try {
         const key = await ensureAdminApiKey(cfg, userId, groupId, rawKeys);
         if (key && key.apiKey) putKey(key);
@@ -596,6 +598,20 @@ async function syncOnLogin({ email, password, existing }) {
           keyError = fallbackError.message;
         }
       }
+    }
+  }
+
+  // 3. Existing active keys for catalog groups stay routable even when the
+  // balance is temporarily empty; Trust3 enforces balance at request time and
+  // a later top-up must not require another HyperCode sign-in to restore Claude.
+  if (rawKeys.length) {
+    const knownGroups = new Set(catalogGroups);
+    for (const raw of rawKeys) {
+      const key = normalizeUserKey(raw);
+      if (!key) continue;
+      if (knownGroups.size && key.groupId !== null && !knownGroups.has(key.groupId)) continue;
+      if ([...selected.values()].some((entry) => entry.keyId === key.keyId)) continue;
+      putKey(key);
     }
   }
 

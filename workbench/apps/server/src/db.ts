@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -291,6 +292,22 @@ export class Store {
         input.plan ?? "free",
         input.expiresAt ?? null,
       ],
+    );
+  }
+
+  /**
+   * Dedicated tenant stacks authenticate from their workspace access key and do
+   * not have an accounts row. Create a synthetic one so Trust3 routes can be
+   * linked for the tenant quota owner without changing access-key auth.
+   */
+  async ensureAccountForTrust3(email: string, owner: string): Promise<void> {
+    const accessKeyHash = createHash("sha256")
+      .update(`dedicated-trust3:${owner}:${email}`)
+      .digest("hex");
+    await this.db.query(
+      `INSERT INTO accounts(email,owner,access_key_hash,plan) VALUES($1,$2,$3,'free')
+       ON CONFLICT (owner) DO NOTHING`,
+      [email, owner, accessKeyHash],
     );
   }
 

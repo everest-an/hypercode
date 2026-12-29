@@ -96,6 +96,7 @@ services:
       HOME: /data
       HYPERCODE_ACCESS_KEY: ${HYPERCODE_ACCESS_KEY:?}
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?}
+      PROVISION_ADMIN_TOKEN: ${PROVISION_ADMIN_TOKEN:-}
       CPK_INTELLIGENCE_API_KEY: ${CPK_INTELLIGENCE_API_KEY:-}
       # Awareness cloud: shared memory tools + remote triggers for this cloud workspace.
       AWARENESS_API_BASE: ${AWARENESS_API_BASE:-https://awareness.market/api/v1}
